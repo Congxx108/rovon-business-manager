@@ -22,7 +22,7 @@ local 模式用于桌面开发和验证，仍使用经营系统登录。Vercel �
 
 ## 数据归并和切换
 
-supabase/catalog-source/ 保留原手册 SQL。20261211062545_integrate_catalog_data.sql 只新增经营库中的手册表、发号规则和两个手册文件桶。账号、表数据和文件从独立的经核对快照加载。业务端既有的 trade-document-files 桶继续提供私有单据。
+supabase/catalog-source/ 保留原手册 SQL。20261211082902_integrate_catalog_data.sql 新增经营库中的手册表、发号规则和两个手册文件桶。账号、表数据和文件从核对过的快照加载。业务端既有的 trade-document-files 桶继续提供私有单据。工厂的大尺寸整页模板先通过限时地址上传到私有暂存桶，由服务端按原规则生成版面图片并在处理后清除暂存文件。
 
 在工作区外的私有目录运行 scripts/catalog/capture-snapshot.mjs。用 --catalog-env、--business-env 指定两套现有配置文件，用 --expect-catalog、--expect-business 核对项目 ID，用 --output-parent 指定输出目录。脚本只读源表、已验证的经营账号及手册文件，下载全量文件并记录 SHA-256，结束前复读数据和对象清单检查漂移。
 
@@ -30,7 +30,7 @@ supabase/catalog-source/ 保留原手册 SQL。20261211062545_integrate_catalog_
 
 运行 node scripts/catalog/rehearse-consolidation.mjs，顺序传入 snapshot.json 和 approved-owner-map.json 的私有路径。演练在 PGlite 执行真实经营迁移和合并迁移，复制并检查所有文件，然后生成两类 PDF 逐页比较。数据库导入脚本只向空手册表写入，已完整装载同一快照时可重复执行，目标出现差异时会回滚。局部停用发号触发器仅用于事务内写入已发号的历史，并在提交前恢复。演练不会上传数据库数据或文件到云端。
 
-正式切换前，应使用本次核对过的增量 SQL 准备目标，通过单独的文件传输复制并回读所有对象后再导入数据。切换期间只冻结手册编辑、发号、导入和文件写入。重新抓取最终快照，对照对象、产品 ID、台账、报价、规格、设置和授权，再使用 unified 模式启用入口。旧手册保留用于回退，新库一旦发生业务写入，先核对新增和修改记录以及关联文件再回切。
+正式切换前，应用增量迁移，再执行 scripts/catalog/transfer-cloud-objects.mjs。指定 --snapshot、--approval、--business-env 和 --expect-business 四个参数。带 --upload 时只补传缺失的云端对象，不带时只验收。脚本对比云端公开地址的字节、SHA-256 和 MIME，遇到同名内容不同会停止。全部通过后，由受管 SQL 连接执行 catalogImportSql 生成的快照事务。切换期间只冻结手册编辑、发号、导入和文件写入。重新抓取最终快照，对照对象、产品 ID、台账、报价、规格、设置和授权，再使用 unified 模式启用入口。旧手册保留用于回退，新库一旦发生业务写入，先核对新增和修改记录以及关联文件再回切。
 
 回归范围包括 npm run build、npm run lint、test:factory 系列、test:order-numbering 和 test:trade-documents。云端验收需检查真实 Auth 会话、上传限制、全量 PDF 与经营页面并发响应和文件恢复。
 

@@ -203,7 +203,7 @@ assert.equal((await previews.getOrderNumberPreviewAction('2029-11-01')).orderNo,
 assert.deepEqual(await snapshot(),reservedBefore);
 console.log('PASS actual create/edit and preview actions: read-only authenticated previews, invalid dates/read failures, month/year/backfill, 999/1000, reserved aliases, two identical estimates save as distinct final numbers, actual-number success messages, manual numbers and save-and-continue; original items/payment/pre-entered shipment data remain intact.');
 
-await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211080528_save_catalog_order_lines.sql'),'utf8'));
+await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211082907_save_catalog_order_lines.sql'),'utf8'));
 const itemSavePrivileges=(await db.query("select has_function_privilege('anon','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') anon,has_function_privilege('authenticated','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') authenticated,has_function_privilege('service_role','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') service")).rows[0];
 assert.deepEqual(itemSavePrivileges,{anon:false,authenticated:false,service:true});
 const skuForm=orderForm();

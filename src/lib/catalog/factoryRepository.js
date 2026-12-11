@@ -11,6 +11,7 @@ import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 import { factoryNumberingCategory, factoryNumberingEnabled, factorySkuReserved, factorySpecsLocked, isFactorySku, nextFactorySku, validFactorySpecs } from '@/lib/catalog/factorySku';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
+import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage';
 
 const root = () => catalogLocalRoot();
 async function readJson(name, fallback) {
@@ -291,11 +292,15 @@ export async function saveFactorySettings(input) {
     return persistFactorySettings(settings, previous);
   });
 }
-export async function saveFactoryTemplate(category, slot, file, expectedUpdatedAt) {
+export async function checkFactoryTemplateTarget(category, slot, expectedUpdatedAt) {
   checkSettingsVersion(expectedUpdatedAt, await readFactorySettings());
   if (!taxonomyOf((await readTaxonomySettings()).registry).categories.some(c => c.key === category) || !['cover', 'about', 'backCover'].includes(slot)) throw new Error('模板品类或页型无效。');
+}
+
+export async function saveFactoryTemplate(category, slot, file, expectedUpdatedAt) {
+  await checkFactoryTemplateTarget(category, slot, expectedUpdatedAt);
   // Explicit factory uploads only; do not inherit/crop legacy A4 backgrounds.
-  if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 20 * 1024 * 1024) throw new Error('整页模板请选择 20MB 内 JPG、PNG 或 WebP 图片。');
+  validateFactoryTemplateImage(file);
   const sharp = (await import('sharp')).default;
   const source = Buffer.from(await file.arrayBuffer());
   const meta = await sharp(source, { limitInputPixels: 40e6 }).metadata();

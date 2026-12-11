@@ -9,6 +9,7 @@ import { taxonomyOf, reconcileFactoryFilters } from '@/lib/catalog/factoryTaxono
 import { factoryOrderCode, factoryProductLabel, factorySkuReserved, factoryVariantLabel, requestedFactoryVariant } from '@/lib/catalog/factorySku';
 import { normalizeAppearance } from '@/lib/catalog/factoryAppearance';
 import { catalogFetch as fetch, logoutCatalogSession, SESSION_RESTORED, setCatalogWorkspaceUser } from '@/lib/catalog/catalogSession';
+import { MAX_INLINE_TEMPLATE_BYTES, validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage';
 const FactoryTaxonomy = dynamic(() => import('./FactoryTaxonomy'), { loading: () => <p>加载分类配置…</p> });
 import FactoryFilters from './FactoryFilters';
 import FactoryProductEditor from './FactoryProductEditor';
@@ -38,7 +39,7 @@ async function prepareImage(file) {
   } finally { bitmap.close(); }
 }
 
-export default function CatalogWorkspace({ userId }) {
+export default function CatalogWorkspace({ userId, directTemplateUpload }) {
   const [tab, setTab] = useState('library');
   const [products, setProducts] = useState([]), [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
@@ -274,9 +275,25 @@ export default function CatalogWorkspace({ userId }) {
     setBusy(true); setError('');
     try {
       const prepared = slot ? file : await prepareImage(file);
-      const form = new FormData(); form.append('image', prepared);
-      if (slot) { form.append('slot', slot); form.append('category', templateCategory); form.append('updatedAt', JSON.stringify(settings.updatedAt)); }
-      const data = await api('/api/catalog/factory/images', { method: 'POST', body: form });
+      const endpoint = '/api/catalog/factory/images';
+      const template = { slot, category: templateCategory, updatedAt: settings?.updatedAt };
+      if (slot) validateFactoryTemplateImage(prepared);
+      let data;
+      if (slot && directTemplateUpload && prepared.size > MAX_INLINE_TEMPLATE_BYTES) {
+        const { uploadId, url } = await api(endpoint, json('POST', {
+          action: 'prepare-template', ...template, size: prepared.size, type: prepared.type,
+        }));
+        const uploaded = await window.fetch(url, {
+          method: 'PUT', body: prepared, credentials: 'omit', redirect: 'error',
+          headers: { 'Content-Type': prepared.type, 'x-upsert': 'false' },
+        });
+        if (!uploaded.ok) throw new Error('模板上传到存储失败，请重试。');
+        data = await api(endpoint, json('POST', { action: 'save-template', ...template, uploadId }));
+      } else {
+        const form = new FormData(); form.append('image', prepared);
+        if (slot) { form.append('slot', slot); form.append('category', templateCategory); form.append('updatedAt', JSON.stringify(settings.updatedAt)); }
+        data = await api(endpoint, { method: 'POST', body: form });
+      }
       if (slot) { setSettings(data); setSavedSettings(JSON.stringify(data)); clearPdf(); setNotice('品类模板已保存；导出完整适配图片，不裁切。'); }
       else setDraft(d => ({ ...d, images: [...d.images, data.url], mainImage: d.mainImage || data.url }));
     } catch (e) { if (slot && e.status === 409) { setSettingsConflict(true); window.scrollTo({ top: 0 }); } setError(e.message); } finally { setBusy(false); }

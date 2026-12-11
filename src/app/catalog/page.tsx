@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { authorizeCatalogUser } from "@/lib/catalog/auth";
-import { catalogEnabled } from "@/lib/catalog/dataSource";
+import { catalogEnabled, getDataSource } from "@/lib/catalog/dataSource";
 import CatalogWorkspace from "./CatalogWorkspace";
 import SessionRecovery from "./SessionRecovery";
 import "./catalog.css";
@@ -30,7 +30,7 @@ export default async function CatalogPage() {
 
   return (
     <div className="catalog-workspace">
-      <CatalogWorkspace userId={user.id} />
+      <CatalogWorkspace userId={user.id} directTemplateUpload={getDataSource() === "unified"} />
       <SessionRecovery userId={user.id} email={user.email ?? ""} />
     </div>
   );
