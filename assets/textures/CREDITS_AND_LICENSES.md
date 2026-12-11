@@ -13,7 +13,7 @@ Updated 2026-10-07. The deployed PNG swatches are decorative stock references us
 
 All four prepared PNGs are 405×80 px and reused without further recolouring. The source photos were retained unchanged in ROVON_Texture_Review_Handoff.zip under texture-sources/. The current local extraction is tmp/texture-handoff/ROVON_Texture_Review_Handoff/texture-sources/ relative to the project root. This ignored temporary archive is a reproduction prerequisite, not a production deployment requirement.
 
-Deploy the four PNGs and this credits file. The renderer deduplicates swatches per PDF and attaches this document as TEXTURE_CREDITS_AND_LICENSES.md when stock textures are used. Custom-only PDFs do not attach these stock credits. Source processing details and historical checksums remain in docs/design/textures/texture-placement.json and manifest.json; their labels and paths describe the original handoff. Current layout rules are in the [aesthetic 1.3 specification](../../docs/design/ROVON_产品手册美学设计规范.md), implementation in [PROJECT_CONTEXT](../../PROJECT_CONTEXT.md), and historical checks in [verification records](../../docs/VERIFICATION.md).
+Deploy the four PNGs with this credits file. The renderer deduplicates swatches per PDF and attaches this document as TEXTURE_CREDITS_AND_LICENSES.md when stock textures are used. Custom-only PDFs do not attach these stock credits. Source processing details and historical checksums are recorded in the original texture review handoff.
 
 ## Synthetic PU leather HC1
 Photographer: Holger Casselmann.

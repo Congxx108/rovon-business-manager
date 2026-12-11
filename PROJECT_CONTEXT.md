@@ -4,6 +4,13 @@
 
 本文档用于在新对话、新任务或上下文压缩后快速恢复项目背景。后续改动前应优先阅读本文档、`CHANGELOG.md`、`README.md`、`AGENT.md`，再查看具体代码文件。
 
+## 产品手册合并与统一导航（2026-12-11）
+
+- 经营系统承载原手册的工厂品、尾货女包、分类、统计、出册与模板。统一侧栏在「数据检查」下方依原顺序呈现六个入口，手机从同一页头切换。入口可直接打开，登录后回到相应模块。
+- 正式环境使用 `CATALOG_DATA_SOURCE=unified`。经营系统 Auth 用户 ID 和 `catalog_staff` 控制手册权限。旧入口跳转至经营系统，原业务数据保留在冻结写入的源库。
+- 订单明细与外贸单据可按工厂规格选款并保存当时的货号、规格、品名和人民币参考价。已关联货号的订单经编辑页维护明细，月度订单编号与工厂货号各自分配。
+- 迁移核对 226 款工厂品、227 条货号台账、108 条尾货记录、6 项设置和 338 个文件；正式工厂合册 71 页、18 项目录链接，尾货 PDF 16 页。旧网址、版本、存储桶及回退边界见 [产品手册整合](docs/CATALOG_INTEGRATION.md)。
+
 ## 每日潜客统计下线（2026-12-11）
 
 - WA1～WA4 与已接入的社媒在 SaleSmartly 统一统计潜客。移除 ROVON 的每日潜客页面及导入导出，以及 Dashboard 潜客和群增长趋势、数据检查摘要、测试数据清理中的潜客操作。
@@ -90,7 +97,7 @@
 - 项目名称：ROVON 经营管理系统
 - 项目目标：用轻量 Web 系统替代 Excel/Airtable 中已经验证过的核心经营管理需求，提升订单录入、客户跟进、发货和销售统计效率。
 - 主要使用者：外贸业务负责人和助理。
-- 业务场景：女包、书包、男包等箱包外贸业务的订单记录、发货跟进、客户统计和 Dashboard 总览。
+- 业务场景：箱包外贸业务的订单、发货、客户统计、外贸单据，以及工厂产品和尾货女包的手册管理。
 - 当前技术栈：
   - Next.js 16.2.9 App Router
   - React 19.2.4
@@ -109,7 +116,7 @@
   - `npm run build`
 - 部署方式：
   - GitHub 推送后由 Vercel 自动部署。
-  - Vercel 环境变量必须配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`。
+  - 生产配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 和 `CATALOG_DATA_SOURCE=unified`。
 - 数据库/后端服务：
   - 使用 Supabase PostgreSQL。
   - 使用 Supabase Auth 邮箱密码登录。
@@ -151,6 +158,7 @@
 - 登录页：`/login`
 - 全局布局：`src/components/app-shell.tsx`
 - 导航组件：`src/components/nav-client.tsx`
+- 手册的六项路径和选中状态由 `src/lib/catalog/navigation.ts` 与 `src/components/catalog-navigation.tsx` 管理。手册页面使用 `src/app/catalog`，API 位于 `src/app/api/catalog`。
 - Auth 相关：`src/app/auth/actions.ts`、`src/lib/auth.ts`、`src/lib/supabase/server.ts`
 - 登录保护：`src/proxy.ts`
 - 代码现状：项目已接入 Supabase Auth；未登录访问管理页会跳转登录页。
@@ -307,7 +315,13 @@ Migration 文件：
 - `20260628123000_add_order_payment_details.sql`
 - `20260917070334_add_daily_leads_whatsapp3.sql`
 - `20260918025512_add_whatsapp4_whatsapp_only_leads.sql`
+- `20261008033128_optional_trade_documents.sql`
+- `20261012102757_monthly_order_numbers.sql`
+- `20261012104117_activate_monthly_order_numbers.sql`
 - `20261211053845_drop_retired_daily_leads.sql`
+- `20261211082902_integrate_catalog_data.sql`
+- `20261211082907_save_catalog_order_lines.sql`
+- `20261211083521_stage_catalog_template_uploads.sql`
 
 主要表：
 
@@ -315,9 +329,10 @@ Migration 文件：
   - 订单基础字段、销售额、取消/退款、付款、发货、备注。
   - `sales_amount_effective_rmb` 是生成列：取消/退款为 0，否则等于 `sales_amount_rmb`。
 - `order_items`
-  - 一笔订单的多个产品明细行。
+  - 一笔订单的多个产品明细行，关联手册规格时带 `catalog_snapshot`。
 - `customers`
   - 由订单汇总生成的客户统计和人工跟进字段。
+- 手册表与文件桶见 [运行和数据位置](docs/CATALOG_INTEGRATION.md#运行和数据位置)。
 
 关键函数：
 

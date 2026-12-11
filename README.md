@@ -1,6 +1,6 @@
 # ROVON 经营管理系统
 
-轻量级经营管理系统第一阶段，用 Next.js + TypeScript + Supabase 替代 Airtable 中已经验证过的核心需求。
+面向箱包外贸业务的经营管理系统，覆盖订单、客户、发货、外贸单据和产品手册。 [正式系统](https://rovon-business-manager.vercel.app/)
 
 ## 已包含模块
 
@@ -13,13 +13,13 @@
 - 客户详情/跟进：客户详情展示基础信息、自动统计、跟进信息和匹配订单；跟进字段可人工维护。
 - 数据检查：检查订单、客户、发货数据。测试数据清理提供订单预览和确认。
 
-## 产品手册工作台
+## 产品手册
 
-用经营系统账号进入同域工作台。预览配置和数据隔离见 [产品手册整合](docs/CATALOG_INTEGRATION.md)。
+使用已获手册权限的经营系统账号登录。桌面侧栏「数据检查」下方直接显示工厂产品库、工厂产品结构统计、品类与材质管理、尾货女包、产品手册和品牌与模板设置。手机端从同一页头切换。工厂规格可用于新增订单以及 PI、CI、装箱单。 [打开手册](https://rovon-business-manager.vercel.app/catalog) · [权限、部署及迁移验收](docs/CATALOG_INTEGRATION.md)
 
 ## 每日潜客统计已下线
 
-WA1～WA4 和已接入的社媒账号统一在 SaleSmartly 的「报告 → 客户分析」查看新增潜客。ROVON 用于订单、客户复购与跟进、发货、销售分析和外贸单据。
+WA1～WA4 和已接入的社媒账号统一在 SaleSmartly 的「报告 → 客户分析」查看新增潜客。ROVON 用于订单、客户复购与跟进、发货、销售分析、外贸单据和产品手册。
 
 2026-01-06 至 2026-11-24 的 222 条历史记录保存在 `ROVON_daily_leads_2026-12-11.csv`，涵盖 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。Supabase 迁移 `20261211053845_drop_retired_daily_leads.sql` 已删除 `daily_leads` 表及专用函数。
 
@@ -119,13 +119,14 @@ npm run dev
 
 ## Vercel 部署
 
-在 Vercel Project Settings 里配置：
+经营仓库的 `main` 触发 Vercel 项目 `rovon-business-manager` 的生产部署。项目根目录使用 Next.js 配置，环境变量如下。
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `CATALOG_DATA_SOURCE=unified`
 
-然后使用 Vercel 自动识别 Next.js 项目部署即可。
+新环境按迁移历史补齐对应 SQL。Vercel 部署负责应用构建，Supabase 迁移由数据库维护流程单独执行。生产登记版本与验证方法见 [产品手册整合](docs/CATALOG_INTEGRATION.md#生产切换和验收记录)。
 
 ## 创建登录账号
 
@@ -134,23 +135,7 @@ npm run dev
 3. 进入 Users。
 4. 点击 Add user。
 5. 输入邮箱和密码。
-6. Email Confirm 可按 Supabase 当前项目设置处理。
-7. 创建后，这个账号即可登录系统。
-8. 不要开放公开注册；本系统没有提供注册页面，只允许 Supabase Auth 中已创建的用户登录。
-
-## 部署到 Vercel 的环境变量
-
-需要在 Vercel Project Settings 的 Environment Variables 中设置：
-
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY`
-
-提醒：
-
-- `SUPABASE_SERVICE_ROLE_KEY` 只能配置在 Vercel Environment Variables 中，不能写入代码。
-- 不要截图公开 service role key。
-- `SUPABASE_SERVICE_ROLE_KEY` 不能放入 `NEXT_PUBLIC_` 变量，否则会暴露到浏览器端。
+6. 经营系统使用管理员创建的账号。产品手册权限要求已验证邮箱，并在经营库的 `catalog_staff` 登记该 Auth 用户 ID 和启用状态。
 
 ## 数据备份建议
 
@@ -163,7 +148,7 @@ npm run dev
 
 1. 当前系统使用 `SUPABASE_SERVICE_ROLE_KEY` 在服务端读写数据。
 2. 如果只在本地电脑使用，风险相对较低，但仍要保护好 `.env.local`。
-3. 如果部署到 Vercel 并给助理使用，必须先增加登录保护。
+3. 部署验收检查登录保护和手册成员授权。助理通过经营系统账号访问已授权模块。
 4. 不要把没有登录保护的经营管理系统公开给任何人访问。
 5. `SUPABASE_SERVICE_ROLE_KEY` 不能暴露到浏览器端，不能放入任何 `NEXT_PUBLIC_` 环境变量。
 
@@ -176,6 +161,7 @@ npm run dev
 5. 未登录访问 `/dashboard` 会跳转到 `/login`。
 6. 已登录后能访问 Dashboard、订单、客户、外贸单据和数据检查页面。
 7. 点击左侧导航底部的退出登录后，不能继续访问系统页面。
+8. 手册成员可从统一导航直达六项，普通经营账号使用已授权的经营模块。
 
 ## 部署上线后注意事项
 

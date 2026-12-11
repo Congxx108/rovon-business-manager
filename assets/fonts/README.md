@@ -1,6 +1,6 @@
 # 工厂 PDF 字体资源
 
-更新：2026-10-07。工厂英文正文使用以下七个静态TTF；映射由lib/factoryAppearance.js定义，嵌入由lib/factoryFonts.js完成。默认字号与可编辑范围见 [美学1.3规范](../../docs/design/ROVON_产品手册美学设计规范.md)。新材质默认Lato400标题/Lato700货号，可选择既有字体组合。
+更新：2026-12-11。工厂英文正文使用以下七个静态 TTF。字体映射由 `src/lib/catalog/factoryAppearance.js` 定义，嵌入由 `src/lib/catalog/factoryFonts.js` 完成。新材质默认使用 Lato 400 标题和 Lato 700 货号，可选择既有字体组合。 [产品手册美学规范](https://github.com/Congxx108/rovon-catalog-manager/blob/main/docs/design/ROVON_%E4%BA%A7%E5%93%81%E6%89%8B%E5%86%8C%E7%BE%8E%E5%AD%A6%E8%AE%BE%E8%AE%A1%E8%A7%84%E8%8C%83.md)
 
 | 文件 | 实际字重 | 用途 | PDF嵌入 |
 | --- | --- | --- | --- |
@@ -32,6 +32,6 @@ Cormorant完整嵌入是必要例外：fontkit对子集复合轮廓的处理曾�
 
 ## 部署和校验
 
-资源从项目assets/fonts读取，与CATALOG_LOCAL_ROOT无关，不依赖Windows系统字体或在线下载。next.config.mjs显式追踪工厂路由的TTF及OFL；缺所需字体或文件损坏时导出明确停止，不静默回退。
+资源由应用从 `assets/fonts` 读取。经营系统的 `next.config.ts` 为 `/api/catalog/factory/pdf` 和 `/api/catalog/factory/fonts` 显式追踪字体和授权文件。导出使用这些随应用部署的字体，文件缺失或损坏时会提示并停止。
 
-docs/design/manifest.json保留原交接包的文件清单，fonts/条目映射到本目录可核对SHA256；它不是当前整个项目的清单。部分有效PDF字体子集可能不含OS/2，PDF核验需检查嵌入流，源文件另核对权重，不以子集缺OS/2认定字重错误。
+历史交接包的 `docs/design/manifest.json` 记录源字体及其 SHA-256，可用 `fonts/` 条目核对本目录。PDF 验收分别检查嵌入流与源字体权重；有效字体子集可能省略 OS/2。
