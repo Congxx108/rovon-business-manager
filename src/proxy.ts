@@ -8,6 +8,7 @@ const protectedPrefixes = [
   "/customers",
   "/data-check",
   "/data-cleanup",
+  "/catalog",
 ];
 
 export async function proxy(request: NextRequest) {
@@ -62,5 +63,6 @@ export const config = {
     "/customers/:path*",
     "/data-check/:path*",
     "/data-cleanup/:path*",
+    "/catalog/:path*",
   ],
 };

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { logoutAction } from "@/app/auth/actions";
 import { MobileNav, SideNav } from "@/components/nav-client";
 import { getCurrentUser } from "@/lib/auth";
+import { catalogEnabled } from "@/lib/catalog/dataSource";
 
 export async function AppShell({ children, wide = false, maxWidthClassName }: { children: React.ReactNode; wide?: boolean; maxWidthClassName?: string }) {
   const user = await getCurrentUser();
@@ -19,7 +20,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName }: { 
             </div>
           </div>
         </Link>
-        <SideNav />
+        <SideNav showCatalog={catalogEnabled()} />
         <UserPanel email={email} />
       </aside>
       <div className="md:pl-64">
@@ -35,7 +36,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName }: { 
               </button>
             </form>
           </div>
-          <MobileNav />
+          <MobileNav showCatalog={catalogEnabled()} />
         </header>
       <main className={`mx-auto w-full ${maxWidthClassName ?? (wide ? "max-w-none" : "max-w-[1480px]")} px-4 py-6 md:px-8 md:py-8`}>{children}</main>
       </div>

@@ -8,7 +8,20 @@
     "start": "next start",
     "lint": "eslint",
     "test:trade-documents": "node scripts/test-trade-documents.mjs",
-    "test:order-numbering": "node scripts/test-order-numbering.mjs"
+    "test:order-numbering": "node scripts/test-order-numbering.mjs",
+    "test:factory": "node scripts/catalog/test-factory.mjs",
+    "test:factory-table-import": "node scripts/catalog/test-factory-table-import.mjs",
+    "test:factory-numbering": "node scripts/catalog/test-factory-numbering.mjs",
+    "test:factory-filters": "node scripts/catalog/test-factory-filters.mjs",
+    "test:factory-order": "node scripts/catalog/test-factory-order.mjs",
+    "test:factory-selection": "node scripts/catalog/test-factory-selection.mjs",
+    "test:factory-category-prices": "node scripts/catalog/test-factory-category-prices.mjs",
+    "test:factory-delete": "node scripts/catalog/test-factory-delete.mjs",
+    "test:factory-currencies": "node scripts/catalog/test-factory-currencies.mjs",
+    "test:factory-analytics": "node scripts/catalog/test-factory-analytics.mjs",
+    "test:factory-taxonomy": "node scripts/catalog/test-factory-taxonomy.mjs",
+    "test:factory-textures": "node scripts/catalog/test-factory-textures.mjs",
+    "test:factory-settings": "node scripts/catalog/test-factory-settings.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",
@@ -19,7 +32,8 @@
     "pdf-lib": "1.17.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "recharts": "^3.9.0"
+    "recharts": "^3.9.0",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",

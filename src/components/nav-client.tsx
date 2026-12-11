@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Users } from "lucide-react";
+import { BookOpen, ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Users } from "lucide-react";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -12,16 +12,19 @@ const navItems = [
   { href: "/data-check", label: "数据检查", icon: ClipboardCheck },
 ];
 
-export function SideNav() {
+const catalogNav = { href: "/catalog", label: "产品手册", icon: BookOpen };
+
+export function SideNav({ showCatalog = false }: { showCatalog?: boolean }) {
   const pathname = usePathname();
 
   return (
     <nav className="mt-7 space-y-1.5">
-      {navItems.map((item) => {
+      {(showCatalog ? [...navItems, catalogNav] : navItems).map((item) => {
         const Icon = item.icon;
+        const NavLink = item.href === "/catalog" ? "a" : Link;
         const active = isActivePath(pathname, item.href);
         return (
-          <Link
+          <NavLink
             key={item.href}
             href={item.href}
             className={`group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition duration-150 ${
@@ -34,23 +37,24 @@ export function SideNav() {
               <Icon className="h-4 w-4" />
             </span>
             {item.label}
-          </Link>
+          </NavLink>
         );
       })}
     </nav>
   );
 }
 
-export function MobileNav() {
+export function MobileNav({ showCatalog = false }: { showCatalog?: boolean }) {
   const pathname = usePathname();
 
   return (
     <nav className="mt-3 flex gap-2 overflow-x-auto pb-1">
-      {navItems.map((item) => {
+      {(showCatalog ? [...navItems, catalogNav] : navItems).map((item) => {
         const Icon = item.icon;
+        const NavLink = item.href === "/catalog" ? "a" : Link;
         const active = isActivePath(pathname, item.href);
         return (
-          <Link
+          <NavLink
             key={item.href}
             href={item.href}
             className={`flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition ${
@@ -59,7 +63,7 @@ export function MobileNav() {
           >
             <Icon className="h-4 w-4" />
             {item.label}
-          </Link>
+          </NavLink>
         );
       })}
     </nav>
