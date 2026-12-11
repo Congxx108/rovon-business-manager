@@ -40,7 +40,13 @@ const oldFetch = globalThis.fetch;
 const readRuntimeTable = table => db.query('select * from public.' + table);
 const record = async table => (await db.query("select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') as value from " + table + " t")).rows[0].value;
 const summarizeBusiness = async () => ({
-  tables: await Promise.all(plainTables.map(name => record('public.' + name))),
+  tables: await Promise.all(plainTables.map(async name => {
+    const rows = await record('public.' + name);
+    if (name === 'order_items') for (const row of rows) {
+      if (row.catalog_snapshot === null) delete row.catalog_snapshot;
+    }
+    return rows;
+  })),
   bucket: (await db.query("select * from storage.buckets where id='trade-document-files'")).rows,
 });
 
@@ -84,7 +90,9 @@ try {
     [trade.id, trade.revision, 'versions/' + trade.id + '/' + randomUUID() + '.pdf', hash('isolated-pdf')]);
   const baseline = await summarizeBusiness();
 
-  await db.exec(await readFile(path.join(migrationDir, catalogMigration), 'utf8'));
+  for (const file of migrationNames.filter(name => name >= catalogMigration)) {
+    await db.exec(await readFile(path.join(migrationDir, file), 'utf8'));
+  }
   const invalid = structuredClone(plan);
   invalid.rows.products[0].price_rmb = -1;
   await assert.rejects(db.exec(catalogImportSql(invalid)), /check constraint/);

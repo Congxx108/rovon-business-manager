@@ -1,3 +1,5 @@
+import type { CatalogLine } from "@/lib/catalog/sales-selection";
+
 export type Order = {
   id: string;
   order_no: string;
@@ -35,6 +37,7 @@ export type OrderItem = {
   quantity: number;
   sales_amount_rmb: number;
   sort_order: number;
+  catalog_snapshot?: CatalogLine | null;
   created_at: string;
   updated_at: string;
 };

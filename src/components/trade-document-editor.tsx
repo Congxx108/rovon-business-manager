@@ -1,4 +1,7 @@
 "use client";
+
+import { CatalogPicker } from "@/components/catalog-picker";
+import { catalogChoiceKey, catalogTradeFields, type CatalogLine } from "@/lib/catalog/sales-selection";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -176,6 +179,7 @@ export function TradeDocumentEditor({
   versions = [],
   sourceId = null,
   initialOrderId = "",
+  catalogAvailable = false,
 }: {
   initial?: TradeDocument;
   initialData: TradeData;
@@ -185,6 +189,7 @@ export function TradeDocumentEditor({
   versions?: TradeVersion[];
   sourceId?: string | null;
   initialOrderId?: string;
+  catalogAvailable?: boolean;
 }) {
   const router = useRouter(),
     [saved, setSaved] = useState(initial),
@@ -204,6 +209,7 @@ export function TradeDocumentEditor({
     [bankOpen, setBankOpen] = useState(
       !initialData.bank_profile_id || !!initialData.bank_override,
     );
+  const [catalogIndex, setCatalogIndex] = useState<number | null>(null);
   const locked = saved?.status === "void",
     disabled = !!busy || locked;
   function change(next: TradeData) {
@@ -218,13 +224,29 @@ export function TradeDocumentEditor({
   }
   function updateItem(
     index: number,
-    key: keyof TradeData["items"][number],
+    key: Exclude<keyof TradeData["items"][number], "catalog_snapshot">,
     value: string,
   ) {
     patch(
       "items",
       data.items.map((x, i) => (i === index ? { ...x, [key]: value } : x)),
     );
+  }
+  function pickCatalogLine(line: CatalogLine) {
+    if (catalogIndex === null) return;
+    const old = data.items[catalogIndex];
+    const selected = old.catalog_snapshot && catalogChoiceKey(old.catalog_snapshot) === catalogChoiceKey(line)
+      ? old.catalog_snapshot : line;
+    const suggested = catalogTradeFields(selected);
+    const prior = old.catalog_snapshot ? catalogTradeFields(old.catalog_snapshot) : null;
+    patch("items", data.items.map((item, index) => index === catalogIndex ? {
+      ...item,
+      description: !item.description || item.description === prior?.description ? suggested.description : item.description,
+      chinese_name: !item.chinese_name || item.chinese_name === prior?.chinese_name ? suggested.chinese_name : item.chinese_name,
+      model: !item.model || item.model === prior?.model ? suggested.model : item.model,
+      catalog_snapshot: selected,
+    } : item));
+    setCatalogIndex(null);
   }
   function updateGroup(
     index: number,
@@ -596,6 +618,7 @@ export function TradeDocumentEditor({
               : "成交单价按本单填写；从订单带入的资料需要补充英文描述、规格与单价。"
           }
         >
+          <CatalogPicker open={catalogIndex !== null} onClose={() => setCatalogIndex(null)} onPick={pickCatalogLine} />
           <div className="space-y-4">
             {data.items.map((item, i) => (
               <div
@@ -603,7 +626,13 @@ export function TradeDocumentEditor({
                 className="rounded-lg border border-slate-200 bg-slate-50/60 p-3"
               >
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">商品 {i + 1}</h3>
+                  <div>
+                    <h3 className="text-sm font-semibold">商品 {i + 1}</h3>
+                    {item.catalog_snapshot && <p className="mt-1 text-xs text-slate-600"><strong>{item.catalog_snapshot.orderCode}</strong> {item.catalog_snapshot.specification}{type !== "packing" && item.catalog_snapshot.referenceCny !== null && " · 参考 ¥" + item.catalog_snapshot.referenceCny + " / 件"}</p>}
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-1">
+                    {catalogAvailable && <Button type="button" variant="secondary" onClick={() => setCatalogIndex(i)}>{item.catalog_snapshot ? "换款" : "从产品库选款"}</Button>}
+                    {item.catalog_snapshot && <Button type="button" variant="ghost" onClick={() => patch("items", data.items.map((row, index) => index === i ? { ...row, catalog_snapshot: undefined } : row))}>取消关联</Button>}
                   <Button
                     variant="ghost"
                     disabled={data.items.length === 1}
@@ -616,6 +645,7 @@ export function TradeDocumentEditor({
                   >
                     移除
                   </Button>
+                  </div>
                 </div>
                 {type !== "packing" ? (
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)_auto]">

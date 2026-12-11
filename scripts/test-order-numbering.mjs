@@ -91,9 +91,17 @@ console.log('PASS database: historical business/IDs/timestamps/linked items/docu
 
 // Execute the real import actions against the same isolated database.
 const cache=new Map();let refreshes=0,previewAuthenticated=true,previewReadError=false;
+const sampleCatalog = { productId: 'a0c617ad-c8df-4ae5-bffe-42b05eacae58', suffix: 2, orderCode: '4001-2', catalogSku: 'CW-4001', title: 'Test bag', specification: 'Large', category: '胸腰包', categoryEnglish: 'Chest bag', referenceCny: 52 };
+let latestCatalog = sampleCatalog;
 const client={
- rpc:async(name,args)=>{try {return{data:(await db.query('select * from '+name+'($1)',[args.p_numbers])).rows,error:null};}catch(e){return{data:null,error:{message:e.message}};}},
- from(table){let mode,records,ids,column='order_id',single=false;const builder={
+ rpc:async(name,args)=>{try {
+   if(name==='save_order_with_catalog_items') {
+     const result=await db.query('select public.save_order_with_catalog_items($1,$2,$3,$4) as record',[args.p_order_id,args.p_expected_at,args.p_order,args.p_items]);
+     return {data:result.rows[0].record,error:null};
+   }
+   return{data:(await db.query('select * from '+name+'($1)',[args.p_numbers])).rows,error:null};
+ }catch(e){return{data:null,error:{message:e.message,code:e.code}};}},
+ from(table){let mode,records,ids,column='order_id',single=false,catalogOnly=false;const builder={
   upsert(value){mode='upsert';records=value;return builder;},
   insert(value){mode='insert';records=Array.isArray(value)?value:[value];return builder;},
   update(value){mode='update';records=[value];return builder;},
@@ -101,12 +109,15 @@ const client={
   in(key,value){column=key;ids=value;return builder;},
   eq(key,value){column=key;ids=[value];return builder;},
   select(){return builder;},
+  not(){catalogOnly=true;return builder;},
+  limit(){return builder;},
   single(){single=true;return builder;},
   maybeSingle(){single=true;return builder;},
   async then(resolve){try{
    if(!mode){
     if(previewReadError)throw new Error('TEST read failure');
-    const result=(await db.query('select * from '+table+' where '+column+'=any($1::text[])',[ids])).rows;
+    const arrayType=table==='order_items'?'uuid':'text';
+    const result=(await db.query('select * from '+table+' where '+column+'=any($1::'+arrayType+'[])'+(catalogOnly?' and catalog_snapshot is not null limit 1':''),[ids])).rows;
     return resolve({data:single?result[0]??null:result,error:null});
    }
    if(mode==='delete'){await db.query('delete from '+table+' where '+column+'=any($1::uuid[])',[ids]);return resolve({data:null,error:null});}
@@ -114,11 +125,11 @@ const client={
    const result=[];
    for(const record of records){const keys=Object.keys(record);const columns=keys.join(',');const values=keys.map(k=>record[k]);const placeholders=keys.map((_,i)=>'$'+(i+1)).join(',');const conflict=mode==='upsert'?' on conflict(order_no) do update set '+keys.map(k=>k+'=excluded.'+k).join(','):'';result.push(...(await db.query('insert into '+table+'('+columns+') values('+placeholders+')'+conflict+' returning *',values)).rows);}
    return resolve({data:single?result[0]:result,error:null});
-  }catch(e){return resolve({data:null,error:{message:e.message}});}}
+  }catch(e){return resolve({data:null,error:{message:e.message,code:e.code}});}}
  };return builder;}
 };
 function load(relative){if(cache.has(relative))return cache.get(relative);const exports={};cache.set(relative,exports);let output=ts.transpileModule(requireSource(relative),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
- const localRequire=id=>id==='next/cache'?{revalidatePath:()=>{}}:id==='next/navigation'?{redirect:url=>{throw new Error('REDIRECT:'+url);}}:id==='@/lib/auth'?{requireUser:async()=>{if(!previewAuthenticated)throw new Error('REDIRECT:/login');return{id:'TEST user'};}}:id==='@/lib/customers'?{refreshCustomersFromOrders:async()=>{refreshes++;}}:id==='@/lib/supabase/admin'?{getSupabaseAdminClient:()=>client}:id.startsWith('@/')?load('src/'+id.slice(2)+'.ts'):{};
+ const localRequire=id=>id==='next/cache'?{revalidatePath:()=>{}}:id==='next/navigation'?{redirect:url=>{throw new Error('REDIRECT:'+url);}}:id==='@/lib/auth'?{requireUser:async()=>{if(!previewAuthenticated)throw new Error('REDIRECT:/login');return{id:'TEST user'};}}:id==='@/lib/customers'?{refreshCustomersFromOrders:async()=>{refreshes++;}}:id==='@/lib/supabase/admin'?{getSupabaseAdminClient:()=>client}:id==='@/lib/catalog/sales-selection-server'?{catalogSnapshots:async(choices,previous)=>choices.map((choice,index)=>{if(!choice)return null;if(previous[index]?.suffix===choice.suffix&&previous[index]?.productId===choice.productId)return previous[index];if(latestCatalog?.suffix===choice.suffix&&latestCatalog?.productId===choice.productId)return latestCatalog;throw new Error('SKU unavailable');})}:id.startsWith('@/')?load('src/'+id.slice(2)+'.ts'):{};
  new Function('require','exports',output)(localRequire,exports);return exports;}
 const sources=new Map();for(const relative of ['src/app/orders/import/actions.ts','src/lib/order-numbers.ts','src/lib/imports.ts','src/lib/csv.ts','src/lib/payment.ts','src/lib/shipping.ts','src/lib/countries.ts','src/lib/country-detection.ts'])sources.set(relative,await fs.readFile(path.join(root,relative),'utf8'));
 function requireSource(relative){return sources.get(relative)??readFileSync(path.join(root,relative),'utf8');}
@@ -191,4 +202,36 @@ const reservedBefore=await snapshot();
 assert.equal((await previews.getOrderNumberPreviewAction('2029-11-01')).orderNo,'R2911-002','deleted/reserved aliases are skipped without consuming numbers');
 assert.deepEqual(await snapshot(),reservedBefore);
 console.log('PASS actual create/edit and preview actions: read-only authenticated previews, invalid dates/read failures, month/year/backfill, 999/1000, reserved aliases, two identical estimates save as distinct final numbers, actual-number success messages, manual numbers and save-and-continue; original items/payment/pre-entered shipment data remain intact.');
+
+await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211080528_save_catalog_order_lines.sql'),'utf8'));
+const itemSavePrivileges=(await db.query("select has_function_privilege('anon','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') anon,has_function_privilege('authenticated','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') authenticated,has_function_privilege('service_role','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') service")).rows[0];
+assert.deepEqual(itemSavePrivileges,{anon:false,authenticated:false,service:true});
+const skuForm=orderForm();
+skuForm.set('customer_name','TEST link catalog');
+skuForm.set('item_catalog_choice',JSON.stringify({productId:sampleCatalog.productId,suffix:2}));
+await assert.rejects(saveActions.createOrder(skuForm),/REDIRECT:.*saved=1/);
+const linked=(await db.query("select *,updated_at::text as exact_version from orders where customer_name='TEST link catalog'")).rows[0];
+const firstLine=(await db.query('select * from order_items where order_id=$1',[linked.id])).rows[0];
+assert.deepEqual(firstLine.catalog_snapshot,sampleCatalog);
+assert.equal(Number(linked.sales_amount_rmb),220,'reference price must not overwrite the deal');
+latestCatalog=null;
+skuForm.set('item_id',firstLine.id);
+skuForm.set('order_updated_at',linked.exact_version);
+skuForm.set('item_sales_amount_rmb','195');
+await assert.rejects(saveActions.updateOrder(linked.id,skuForm),/REDIRECT:.*saved=1/);
+await assert.rejects(saveActions.updateOrder(linked.id,skuForm),error=>decodeURIComponent(error.message).includes('订单已在其他页面更新'));
+const editedLink=(await db.query('select * from order_items where order_id=$1',[linked.id])).rows[0];
+assert.equal(editedLink.id,firstLine.id);
+assert.deepEqual(editedLink.catalog_snapshot,sampleCatalog,'existing snapshots survive a retired SKU');
+assert.equal(Number(editedLink.sales_amount_rmb),195);
+const csvAttempt=await actions.importOrdersAction(null,form([{...row,order_no:linked.order_no}]));
+assert.equal(csvAttempt.ok,false);
+assert.match(csvAttempt.message,/已关联货号/);
+await assert.rejects(db.query('update public.orders set quantity=0 where id=$1',[linked.id]),/已关联货号/);
+await assert.rejects(db.query('delete from public.order_items where id=$1',[firstLine.id]),/包含货号/);
+const atomicBefore=await snapshot();
+const failed=await client.rpc('save_order_with_catalog_items',{p_order_id:null,p_expected_at:null,p_order:{...linked,order_no:null},p_items:[{product_line:'女包',quantity:1,sales_amount_rmb:15,sort_order:0,catalog_snapshot:{invalid:1}}]});
+assert.ok(failed.error);
+assert.deepEqual(await snapshot(),atomicBefore,'a failed line save cannot commit the order or consume its number');
+console.log('PASS catalog sale: atomic order and items, preserved link/quote after retirement, stale-edit and CSV guards, unchanged negotiated amount');
 await db.close();

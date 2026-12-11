@@ -1,3 +1,4 @@
+import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { FormField } from "@/components/form-field";
@@ -55,7 +56,8 @@ export default async function EditOrderPage({
         </FormSection>
 
         <FormSection title="产品与金额">
-          <OrderItemsInput defaultItems={orderItemsResult.data} />
+          <input type="hidden" name="order_updated_at" value={order.updated_at} />
+          <OrderItemsInput defaultItems={orderItemsResult.data} catalogAvailable={catalogEnabled()} />
         </FormSection>
 
         <FormSection title="付款状态" description="付款和取消/退款信息会保留记录；取消/退款订单不计入销售、数量和客户统计。">

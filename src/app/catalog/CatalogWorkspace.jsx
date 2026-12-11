@@ -546,7 +546,11 @@ function VariantQuotes({ p, plan, copy }) {
       <strong>{factoryVariantLabel(p, v) || `尺寸 ${i + 1}`} · {quotes?.[0] || '报价待完善'}</strong>
       <small className="block text-slate-500">{quotes?.[1]}{v.l && v.h && v.w ? ` · L${v.l} × H${v.h} × W${v.w} cm` : ''}</small>
       <small className="block text-slate-500">原价：{Number(v.priceCny) > 0 ? `CNY ${Number(v.priceCny).toFixed(2)} / pc` : '价格待填写'}</small>
-      <CopyOrderCode code={factoryOrderCode(p, v)} copy={copy} />
+      <div className="f-actions">
+        <CopyOrderCode code={factoryOrderCode(p, v)} copy={copy} />
+        {factoryOrderCode(p, v) && <><a className="f-button" href={"/orders/new?product=" + encodeURIComponent(p.id) + "&suffix=" + (v.suffix || 0)} target="_blank" rel="noreferrer">新增订单</a>
+          <a className="f-button" href={"/trade-documents/new?type=pi&product=" + encodeURIComponent(p.id) + "&suffix=" + (v.suffix || 0)} target="_blank" rel="noreferrer">制作 PI</a></>}
+      </div>
     </div>;
   })}</div>;
 }

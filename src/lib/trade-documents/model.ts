@@ -1,3 +1,5 @@
+import { normalizeCatalogLine, type CatalogLine } from "../catalog/sales-selection";
+
 export const DOCUMENT_TYPES = {
   pi: "PI 形式发票",
   ci: "CI 商业发票",
@@ -48,6 +50,7 @@ export type TradeItem = {
   brand: string;
   battery: string;
   packing_group: string;
+  catalog_snapshot?: CatalogLine;
 };
 export type PackingGroup = {
   id: string;
@@ -320,6 +323,7 @@ export function normalizeTradeData(value: unknown): TradeData {
       brand: str(x.brand, "品牌", 100),
       battery: str(x.battery, "电池信息", 50),
       packing_group: str(x.packing_group, "装箱组", 80),
+      ...(x.catalog_snapshot ? { catalog_snapshot: normalizeCatalogLine(x.catalog_snapshot) } : {}),
     };
   });
   const groups = v.packing_groups.map((raw, i): PackingGroup => {

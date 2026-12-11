@@ -1,3 +1,4 @@
+import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { AppShell } from "@/components/app-shell";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
@@ -12,19 +13,22 @@ import { SHIPPING_METHODS, SHIPPING_STATUSES } from "@/lib/shipping";
 export default async function NewOrderPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; saved?: string; shippingWarning?: string; savedOrderNo?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; shippingWarning?: string; savedOrderNo?: string; product?: string; suffix?: string }>;
 }) {
-  const { error, saved, shippingWarning, savedOrderNo } = await searchParams;
+  const { error, saved, shippingWarning, savedOrderNo, product, suffix } = await searchParams;
   const orderDate = todayString();
   const initialPreview = await getOrderNumberPreviewAction(orderDate);
+  const selected = product
+    ? await (await import("@/lib/catalog/sales-selection-server")).catalogDraftSelection(product, suffix)
+    : null;
 
   return (
     <AppShell>
       <PageHeader title="新增订单" description="订单保存后会自动刷新客户统计；取消/退款订单不计入销售、数量和复购统计。" />
 
-      {error ? (
+      {error || selected?.error ? (
         <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {error}
+          {error || selected?.error}
         </div>
       ) : null}
       {saved ? (
@@ -49,7 +53,8 @@ export default async function NewOrderPage({
         </FormSection>
 
         <FormSection title="产品与金额">
-          <OrderItemsInput />
+          <OrderItemsInput key={product ? product + ":" + suffix : "manual"} catalogAvailable={catalogEnabled()}
+            defaultItems={selected?.line ? [{ id: "", product_line: "", quantity: 0, sales_amount_rmb: 0, catalog_snapshot: selected.line }] : undefined} />
         </FormSection>
 
         <FormSection title="付款状态" description="付款和取消/退款信息会保留记录；取消/退款订单不计入销售、数量和客户统计。">

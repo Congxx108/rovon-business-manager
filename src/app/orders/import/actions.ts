@@ -66,6 +66,18 @@ export async function importOrdersAction(_previousState: OrderImportState | null
   if (new Set(identities).size !== identities.length) {
     return { ok: false, message: "CSV 中同一订单出现多次（可能同时包含新旧编号），请每个订单只保留一行后再导入。" };
   }
+  const existingIds = Array.from(new Set(Array.from(resolved.values(), row => row.order_id)));
+  for (let offset = 0; offset < existingIds.length; offset += 100) {
+    const { data: linked, error: lookupError } = await supabase.from("order_items")
+      .select("order_id").in("order_id", existingIds.slice(offset, offset + 100))
+      .not("catalog_snapshot", "is", null).limit(1);
+    if (lookupError?.code === "42703") break; // The catalog migration has not been applied.
+    if (lookupError) return { ok: false, message: "无法核对已有订单的货号关联，请稍后重试。" };
+    if (linked?.length) return {
+      ok: false,
+      message: "CSV 中有已关联货号的订单，请将这些订单移出本次 CSV，并在订单编辑中更新明细。",
+    };
+  }
   const payload = validRows.map((row) => ({
     order_no: resolved.get(row.order_no)?.order_no ?? row.order_no,
     order_date: row.order_date,

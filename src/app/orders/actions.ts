@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { isItemId, normalizeCatalogChoice, type CatalogLine } from "@/lib/catalog/sales-selection";
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { PAYMENT_CURRENCIES, RMB_PAYMENT_METHODS } from "@/lib/payment";
 import { needsShippingInfoReminder, normalizeShippingMethod, normalizeShippingStatus } from "@/lib/shipping";
@@ -112,7 +114,49 @@ async function replaceOrderItems(orderId: string, items: ParsedOrderItem[]) {
   if (insertError) throw new Error(insertError.message);
 }
 
+async function saveCatalogOrder(
+  id: string | null,
+  values: Record<string, unknown>,
+  items: ParsedOrderItem[],
+  formData: FormData,
+) {
+  const supabase = getSupabaseAdminClient();
+  const ids = formData.getAll("item_id");
+  const submitted = formData.getAll("item_catalog_choice");
+  if (submitted.length !== formData.getAll("item_product_line").length) throw new Error("产品明细选款不完整，请刷新后重试");
+  const choices = items.map(item => {
+    const choice = submitted[item.sort_order];
+    return typeof choice === "string" && choice ? normalizeCatalogChoice(JSON.parse(choice)) : null;
+  });
+  const previous = new Map<string, CatalogLine>();
+  if (id && choices.some(Boolean)) {
+    const { data, error } = await supabase.from("order_items").select("id,catalog_snapshot").eq("order_id", id);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) if (row.catalog_snapshot) previous.set(row.id, row.catalog_snapshot);
+  }
+  const existingIds = items.map(item => {
+    const rowId = ids[item.sort_order];
+    if (!rowId) return null;
+    if (typeof rowId !== "string" || !isItemId(rowId)) throw new Error("产品明细标识不正确，请刷新后重试");
+    return rowId;
+  });
+  const snapshots = choices.some(Boolean)
+    ? await (await import("@/lib/catalog/sales-selection-server")).catalogSnapshots(
+      choices, existingIds.map(rowId => rowId ? previous.get(rowId) ?? null : null),
+    ) : [];
+  const { data, error } = await supabase.rpc("save_order_with_catalog_items", {
+    p_order_id: id,
+    p_expected_at: id ? textValue(formData, "order_updated_at") : null,
+    p_order: values,
+    p_items: items.map((item, index) => ({ ...item, id: existingIds[index], catalog_snapshot: snapshots[index] ?? null })),
+  });
+  if (error) throw new Error(error.message);
+  if (!data?.id) throw new Error("未返回订单 ID");
+  return data as { id: string; order_no: string };
+}
+
 export async function createOrder(formData: FormData) {
+  await requireUser();
   const supabase = getSupabaseAdminClient();
   const orderDate = textValue(formData, "order_date");
   const customerName = textValue(formData, "customer_name");
@@ -146,14 +190,19 @@ export async function createOrder(formData: FormData) {
     remark: textValue(formData, "remark"),
   };
 
-  const { data: insertedOrder, error } = await supabase.from("orders").insert(payload).select("id,order_no").single();
-  if (error) redirectWithOrderError(`订单保存失败：${error.message}`);
-  if (!insertedOrder?.id) redirectWithOrderError("订单保存失败：未返回订单 ID");
-
+  let insertedOrder: { id: string; order_no: string };
   try {
-    await replaceOrderItems(insertedOrder.id, items);
-  } catch (itemError) {
-    redirectWithOrderError(`订单明细保存失败：${itemError instanceof Error ? itemError.message : "未知错误"}`);
+    if (formData.has("item_catalog_choice")) {
+      insertedOrder = await saveCatalogOrder(null, payload, items, formData);
+    } else {
+      const { data, error } = await supabase.from("orders").insert(payload).select("id,order_no").single();
+      if (error) throw new Error(error.message);
+      if (!data?.id) throw new Error("未返回订单 ID");
+      insertedOrder = data;
+      await replaceOrderItems(insertedOrder.id, items);
+    }
+  } catch (error) {
+    redirectWithOrderError("订单保存失败：" + (error instanceof Error ? error.message : "未知错误"));
   }
 
   await refreshCustomersFromOrders();
@@ -170,6 +219,7 @@ export async function createOrder(formData: FormData) {
 }
 
 export async function updateOrder(id: string, formData: FormData) {
+  await requireUser();
   const supabase = getSupabaseAdminClient();
   const orderDate = textValue(formData, "order_date");
   const customerName = textValue(formData, "customer_name");
@@ -187,31 +237,31 @@ export async function updateOrder(id: string, formData: FormData) {
   if (!country) redirectWithEditOrderError(id, "国家/渠道不能为空");
   if (payment.deposit_amount_rmb < 0) redirectWithEditOrderError(id, "定金金额不能小于 0");
 
-  const { error } = await supabase
-    .from("orders")
-    .update({
-      order_no: textValue(formData, "order_no"),
-      order_date: orderDate,
-      customer_name: customerName ?? contact,
-      contact,
-      country,
-      product_line: summary.productLine,
-      quantity: summary.quantity,
-      sales_amount_rmb: summary.salesAmountRmb,
-      order_status: "已成交",
-      ...payment,
-      ...shipping,
-      is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
-      remark: textValue(formData, "remark"),
-    })
-    .eq("id", id);
-
-  if (error) redirectWithEditOrderError(id, `订单更新失败：${error.message}`);
-
+  const payload = {
+    order_no: textValue(formData, "order_no"),
+    order_date: orderDate,
+    customer_name: customerName ?? contact,
+    contact,
+    country,
+    product_line: summary.productLine,
+    quantity: summary.quantity,
+    sales_amount_rmb: summary.salesAmountRmb,
+    order_status: "已成交",
+    ...payment,
+    ...shipping,
+    is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
+    remark: textValue(formData, "remark"),
+  };
   try {
-    await replaceOrderItems(id, items);
-  } catch (itemError) {
-    redirectWithEditOrderError(id, `订单明细保存失败：${itemError instanceof Error ? itemError.message : "未知错误"}`);
+    if (formData.has("item_catalog_choice")) {
+      await saveCatalogOrder(id, payload, items, formData);
+    } else {
+      const { error } = await supabase.from("orders").update(payload).eq("id", id);
+      if (error) throw new Error(error.message);
+      await replaceOrderItems(id, items);
+    }
+  } catch (error) {
+    redirectWithEditOrderError(id, "订单更新失败：" + (error instanceof Error ? error.message : "未知错误"));
   }
 
   await refreshCustomersFromOrders();

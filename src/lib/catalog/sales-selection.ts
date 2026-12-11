@@ -1,0 +1,59 @@
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type CatalogChoice = { productId: string; suffix: 0 | 1 | 2 };
+
+export type CatalogLine = CatalogChoice & {
+  catalogSku: string;
+  orderCode: string;
+  title: string;
+  category: string;
+  categoryEnglish: string;
+  specification: string;
+  referenceCny: number | null;
+};
+
+export type CatalogOption = CatalogLine & { previousSku: string };
+
+export function normalizeCatalogChoice(input: unknown): CatalogChoice {
+  const row = input as Partial<CatalogChoice> | null;
+  if (!row || typeof row.productId !== "string" || !uuid.test(row.productId) ||
+      (row.suffix !== 0 && row.suffix !== 1 && row.suffix !== 2)) {
+    throw new Error("产品货号或规格标识不正确，请重新选款。");
+  }
+  return { productId: row.productId, suffix: row.suffix };
+}
+
+export function isItemId(value: string) {
+  return uuid.test(value);
+}
+
+export function catalogChoiceKey(choice: CatalogChoice) {
+  return choice.productId + ":" + choice.suffix;
+}
+export function normalizeCatalogLine(input: unknown): CatalogLine {
+  const choice = normalizeCatalogChoice(input);
+  const row = input as Record<string, unknown>;
+  const fields = ["catalogSku", "orderCode", "title", "category", "categoryEnglish", "specification"] as const;
+  const text = Object.fromEntries(fields.map(key => {
+    const value = row[key];
+    if (typeof value !== "string" || value.length > 240 || /[\r\n\u0000]/.test(value)) {
+      throw new Error("商品快照格式不正确，请重新选款。");
+    }
+    return [key, value];
+  })) as Pick<CatalogLine, typeof fields[number]>;
+  const price = row.referenceCny;
+  if (!text.catalogSku || !text.orderCode ||
+      (price !== null && !(typeof price === "number" && Number.isFinite(price) && price > 0))) {
+    throw new Error("商品快照格式不正确，请重新选款。");
+  }
+  return { ...choice, ...text, referenceCny: price as number | null };
+}
+
+export function catalogTradeFields(line: CatalogLine) {
+  const englishTitle = /^[\x20-\x7e]+$/.test(line.title);
+  return {
+    description: englishTitle ? line.title : line.categoryEnglish,
+    chinese_name: englishTitle ? "" : line.title.slice(0, 100),
+    model: [line.orderCode, line.specification].filter(Boolean).join(" · ").slice(0, 100),
+  };
+}

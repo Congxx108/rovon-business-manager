@@ -10,9 +10,9 @@ import { PDFDocument } from "pdf-lib";
 const require = createRequire(import.meta.url),
   root = path.resolve(import.meta.dirname, ".."),
   temp = await fs.mkdtemp(path.join(os.tmpdir(), "rovon-trade-tests-"));
-for (const name of ["model", "pdf"]) {
+for (const name of ["model", "pdf", "sales-selection"]) {
   const source = await fs.readFile(
-    path.join(root, "src/lib/trade-documents", name + ".ts"),
+    path.join(root, name === "sales-selection" ? "src/lib/catalog" : "src/lib/trade-documents", name + ".ts"),
     "utf8",
   );
   let js = ts.transpileModule(source, {
@@ -24,6 +24,7 @@ for (const name of ["model", "pdf"]) {
   }).outputText;
   js = js
     .replaceAll('require("./model")', 'require("./model.cjs")')
+    .replaceAll('require("../catalog/sales-selection")', 'require("./sales-selection.cjs")')
     .replace(
       /require\("(\.\.\/\.\.\/\.\.\/assets\/[^"]+)"\)/g,
       (_, p) =>
@@ -202,11 +203,11 @@ const migration = await fs.readFile(
   "utf8",
 );
 await db.exec(migration);
-const save = async (id, rev, type, no, json = data, order = null) =>
+const save = async (id, rev, type, no, json = data, order = null, source = null) =>
   (
     await db.query(
       "select public.save_trade_document($1,$2,$3,$4,$5,$6,$7,$8::jsonb) as doc",
-      [id, rev, type, no, "2026-10-08", order, null, JSON.stringify(json)],
+      [id, rev, type, no, "2026-10-08", order, source, JSON.stringify(json)],
     )
   ).rows[0].doc;
 let doc = await save(null, 0, "pi", "TEST-PI");
@@ -268,6 +269,114 @@ const privileges = (
   )
 ).rows[0];
 assert.deepEqual(privileges, { fn: false, tbl: false });
+const linkedProduct = {
+  id: randomUUID(), numbered: true, specsLocked: true, sku: "4001", legacySku: "OLD-CW",
+  businessLine: "factory", listed: true, category: "chest", title: "Test chest bag", variantType: "size",
+  variants: [
+    { suffix: 1, name: "Small", l: 20, h: 10, w: 8, priceCny: 42 },
+    { suffix: 2, name: "Large", l: 30, h: 15, w: 9, priceCny: 53 },
+  ],
+};
+let authorizedForNewCatalog = true;
+const shared = require(path.join(temp, "sales-selection.cjs"));
+const requests = new Map();
+function readFixtureModule(file, imports = {}) {
+  const exports = {};
+  const source = requests.get(file);
+  const code = ts.transpileModule(source, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
+  } }).outputText;
+  const injectedRequire = name => {
+    if (!(name in imports)) throw new Error("Unwired test import " + name);
+    return imports[name];
+  };
+  new Function("require", "exports", code)(injectedRequire, exports);
+  return exports;
+}
+for (const name of [
+  "src/lib/catalog/sales-selection-server.ts", "src/lib/catalog/factorySku.js",
+  "src/app/api/trade-documents/route.ts", "src/lib/trade-documents/http.ts",
+]) requests.set(name, await fs.readFile(path.join(root, name), "utf8"));
+const skuFunctions = readFixtureModule("src/lib/catalog/factorySku.js");
+const selection = readFixtureModule("src/lib/catalog/sales-selection-server.ts", {
+  "server-only": {},
+  "@/lib/catalog/sales-selection": shared,
+  "@/lib/catalog/factorySku": skuFunctions,
+  "@/lib/catalog/auth": { requireAuthorizedUser: async () => {
+    if (!authorizedForNewCatalog) throw new Error("No catalog permission");
+  } },
+  "@/lib/catalog/factoryRepository": { readFactoryProducts: async () => [linkedProduct] },
+  "@/lib/catalog/factoryTaxonomyRepository": { readTaxonomySettings: async () => ({
+    registry: { categories: [{ key: "chest", skuPrefix: "CW", zh: "胸腰包", en: "Chest Bags" }] },
+  }) },
+});
+const candidate = await selection.catalogSalesOptions();
+assert.deepEqual(candidate.map(option => option.orderCode), ["4001-1","4001-2"]);
+const orderItemId = randomUUID();
+await db.exec("create table public.order_items(id uuid primary key,order_id uuid,catalog_snapshot jsonb)");
+const fixtureClient = {
+  from() {
+    return {
+      select() { return this; },
+      async eq(_key, id) {
+        return { data: (await db.query("select * from public.order_items where order_id=$1",[id])).rows, error: null };
+      },
+    };
+  },
+  async rpc(_name, args) {
+    return { data: await save(args.p_id, args.p_revision, args.p_type, args.p_no, args.p_data, args.p_order_id, args.p_source_id), error: null };
+  },
+};
+const adminModule = { getSupabaseAdminClient: () => fixtureClient };
+const http = readFixtureModule("src/lib/trade-documents/http.ts",{
+  "server-only": {}, "next/server": require("next/server"),
+  "@/lib/auth": { getCurrentUser: async () => ({ id: "fixture" }) },
+});
+const actualPost = readFixtureModule("src/app/api/trade-documents/route.ts",{
+  "next/server": require("next/server"),
+  "@/lib/supabase/admin": adminModule,
+  "@/lib/trade-documents/http": http,
+  "@/lib/trade-documents/model": m,
+  "@/lib/catalog/sales-selection-server": selection,
+  "@/lib/catalog/sales-selection": shared,
+  "@/lib/trade-documents/server": {
+    requireUuid: id => id,
+    revision: value => Number(value),
+    readDocument: async id => (await db.query("select * from public.trade_documents where id=$1",[id])).rows[0],
+  },
+}).POST;
+const selectedLine = { ...candidate[1], referenceCny: 2 };
+const linkedData = { ...data, items: [{ ...data.items[0], catalog_snapshot: selectedLine }] };
+async function postDocument(extra) {
+  const response = await actualPost(new Request("http://localhost/api/trade-documents", {
+    method: "POST", headers: { origin: "http://localhost", "content-type": "application/json" },
+    body: JSON.stringify({ document_type: "pi", document_date: "2026-10-08", data: linkedData, ...extra }),
+  }));
+  const body = await response.json();
+  assert.equal(response.status, 200, body.error);
+  return body.document;
+}
+const pickedPi = await postDocument({});
+assert.equal(pickedPi.data.items[0].catalog_snapshot.referenceCny, 53, "do not trust price from the submitted browser form");
+assert.equal(pickedPi.data.items[0].catalog_snapshot.suffix, 2);
+assert.equal(pickedPi.data.items[0].unit_price, linkedData.items[0].unit_price, "preserve negotiated document price");
+linkedProduct.listed = false;
+authorizedForNewCatalog = false;
+const editedPi = await postDocument({ id:pickedPi.id, revision:pickedPi.revision });
+assert.deepEqual(editedPi.data.items[0].catalog_snapshot, pickedPi.data.items[0].catalog_snapshot);
+const copiedCi = await postDocument({ document_type:"ci",source_document_id:editedPi.id });
+assert.deepEqual(copiedCi.data.items[0].catalog_snapshot, pickedPi.data.items[0].catalog_snapshot);
+assert.equal(copiedCi.source_document_id,editedPi.id);
+const packing = await postDocument({ document_type:"packing",source_document_id:editedPi.id });
+assert.equal(packing.source_document_id,editedPi.id);
+assert.deepEqual(packing.data.items[0].catalog_snapshot, pickedPi.data.items[0].catalog_snapshot);
+await db.query("insert into public.order_items values($1,$2,$3)",
+  [orderItemId,"00000000-0000-0000-0000-000000000001",{...pickedPi.data.items[0].catalog_snapshot,referenceCny:48}]);
+const fromOrder = await postDocument({ document_type:"ci",order_id:"00000000-0000-0000-0000-000000000001",
+  data:{...linkedData,items:[{...linkedData.items[0],id:orderItemId}]} });
+assert.equal(fromOrder.data.items[0].catalog_snapshot.referenceCny,48);
+assert.deepEqual((await db.query("select quantity,amount from public.orders")).rows,[{quantity:100,amount:"500"}]);
+console.log("PASS actual catalog and document routes: dual SKU, authoritative prices, negotiated amounts, retired SKU snapshots, PI/CI/packing copies, and order handoff without changing business totals.");
 await db.close();
 for (const type of ["pi", "ci", "packing"]) {
   const snapshot = {

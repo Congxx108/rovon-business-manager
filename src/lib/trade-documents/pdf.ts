@@ -169,7 +169,8 @@ function values(
       const p = g ? packingTotals(g) : null;
       Object.assign(v, {
         [`A${r}`]: String(start + i + 1),
-        [`C${r}`]: item.description,
+        [`C${r}`]: item.catalog_snapshot && !item.description.includes(item.catalog_snapshot.orderCode)
+          ? item.description + " (" + item.catalog_snapshot.orderCode + ")" : item.description,
         [`D${r}`]: item.chinese_name,
         [`E${r}`]: item.material,
         [`F${r}`]: item.hs_code,

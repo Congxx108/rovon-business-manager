@@ -6,7 +6,8 @@ import {
   normalizeTradeData,
   validDate,
 } from "@/lib/trade-documents/model";
-import { requireUuid, revision } from "@/lib/trade-documents/server";
+import { readDocument, requireUuid, revision } from "@/lib/trade-documents/server";
+import { catalogChoiceKey, type CatalogLine } from "@/lib/catalog/sales-selection";
 export async function POST(request: Request) {
   return tradeApi(request, async () => {
     const body = await readBody(request);
@@ -15,19 +16,46 @@ export async function POST(request: Request) {
       typeof body.document_no === "string" ? body.document_no.trim() : "";
     if (no.length > 100 || /[\r\n\u0000]/.test(no))
       throw new Error("单据编号不正确");
+    const id = body.id ? requireUuid(body.id) : null;
+    const orderId = body.order_id ? requireUuid(body.order_id) : null;
+    const sourceId = body.source_document_id ? requireUuid(body.source_document_id) : null;
+    const draft = normalizeTradeData(body.data);
+    const choices = draft.items.map(item => item.catalog_snapshot ?? null);
+    if (choices.some(Boolean)) {
+      const retained = new Map<string, CatalogLine[]>();
+      function retain(itemId: string, snapshot?: CatalogLine) {
+        if (snapshot) retained.set(itemId, [...(retained.get(itemId) ?? []), snapshot]);
+      }
+      if (id) (await readDocument(id)).data.items.forEach(item => retain(item.id, item.catalog_snapshot));
+      if (sourceId && sourceId !== id) (await readDocument(sourceId)).data.items
+        .forEach(item => retain(item.id, item.catalog_snapshot));
+      if (orderId && draft.items.some(item => item.catalog_snapshot && !retained.has(item.id))) {
+        const { data: orderItems, error: orderError } = await getSupabaseAdminClient()
+          .from("order_items").select("id,catalog_snapshot").eq("order_id", orderId);
+        if (orderError) throw new Error("关联订单的商品明细读取失败");
+        for (const item of orderItems ?? []) retain(item.id, item.catalog_snapshot);
+      }
+      const { catalogSnapshots } = await import("@/lib/catalog/sales-selection-server");
+      const snapshots = await catalogSnapshots(choices, draft.items.map(item => {
+        const choice = item.catalog_snapshot;
+        return choice ? retained.get(item.id)?.find(value => catalogChoiceKey(value) === catalogChoiceKey(choice)) ?? null : null;
+      }));
+      draft.items.forEach((item, index) => {
+        const saved = snapshots[index];
+        if (saved) item.catalog_snapshot = saved;
+      });
+    }
     const { data, error } = await getSupabaseAdminClient().rpc(
       "save_trade_document",
       {
-        p_id: body.id ? requireUuid(body.id) : null,
+        p_id: id,
         p_revision: revision(body.revision ?? 0),
         p_type: body.document_type,
         p_no: no,
         p_date: validDate(body.document_date, "单据日期"),
-        p_order_id: body.order_id ? requireUuid(body.order_id) : null,
-        p_source_id: body.source_document_id
-          ? requireUuid(body.source_document_id)
-          : null,
-        p_data: normalizeTradeData(body.data),
+        p_order_id: orderId,
+        p_source_id: sourceId,
+        p_data: draft,
       },
     );
     if (error)

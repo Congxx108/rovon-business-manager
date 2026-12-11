@@ -8,10 +8,12 @@ import { detectCountryFromContact } from "@/lib/country-detection";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { PAYMENT_CURRENCIES, RMB_PAYMENT_METHODS, formatPaymentCurrency, suggestPaymentCurrency } from "@/lib/payment";
 import type { OrderItem } from "@/lib/types";
+import { catalogChoiceKey } from "@/lib/catalog/sales-selection";
+import { CatalogPicker } from "@/components/catalog-picker";
 
 const productLineOptions = ["女包", "书包", "男包", "混合", "其他"];
 
-type OrderItemDraft = Pick<OrderItem, "id" | "product_line" | "quantity" | "sales_amount_rmb">;
+type OrderItemDraft = Pick<OrderItem, "id" | "product_line" | "quantity" | "sales_amount_rmb" | "catalog_snapshot">;
 
 export function CustomerAutocompleteFields({
   defaultCustomerName = "",
@@ -234,7 +236,12 @@ function CustomerDropdown({
   );
 }
 
-export function OrderItemsInput({ defaultItems }: { defaultItems?: OrderItemDraft[] }) {
+export function OrderItemsInput({ defaultItems, catalogAvailable = false }: {
+  defaultItems?: OrderItemDraft[];
+  catalogAvailable?: boolean;
+}) {
+  const [pickIndex, setPickIndex] = useState<number | null>(null);
+  const hasCatalogFields = catalogAvailable || !!defaultItems?.some(item => item.catalog_snapshot);
   const [items, setItems] = useState<OrderItemDraft[]>(
     defaultItems?.length
       ? defaultItems
@@ -273,18 +280,27 @@ export function OrderItemsInput({ defaultItems }: { defaultItems?: OrderItemDraf
               <tr key={`${item.id}-${index}`} className={tableRowClassName}>
                 <td className="px-3 py-2">
                   <input type="hidden" name="item_id" value={item.id} />
+                  {hasCatalogFields && <input type="hidden" name="item_catalog_choice" value={item.catalog_snapshot ? JSON.stringify({ productId: item.catalog_snapshot.productId, suffix: item.catalog_snapshot.suffix }) : ""} />}
                   <select
                     name="item_product_line"
+                    required={Boolean(item.catalog_snapshot)}
                     value={item.product_line}
                     onChange={(event) => updateItem(index, { product_line: event.target.value })}
                     className={inputClassName}
                   >
+                    <option value="" disabled>请选择统计类目</option>
+                    {item.product_line && !productLineOptions.includes(item.product_line) && <option value={item.product_line}>{item.product_line}</option>}
                     {productLineOptions.map((option) => (
                       <option key={option} value={option}>
                         {option}
                       </option>
                     ))}
                   </select>
+                  {item.catalog_snapshot && <p className="mt-1 text-xs text-slate-700"><strong>{item.catalog_snapshot.orderCode}</strong> {item.catalog_snapshot.specification}{item.catalog_snapshot.referenceCny !== null && " · 参考 ¥" + item.catalog_snapshot.referenceCny + " / 件"}</p>}
+                  {(catalogAvailable || item.catalog_snapshot) && <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                    {catalogAvailable && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => setPickIndex(index)}>{item.catalog_snapshot ? "换款" : "从产品库选款"}</button>}
+                    {item.catalog_snapshot && <button type="button" className="text-slate-600 hover:underline" onClick={() => updateItem(index, { catalog_snapshot: null })}>取消关联</button>}
+                  </div>}
                 </td>
                 <td className="px-3 py-2">
                   <input
@@ -322,6 +338,17 @@ export function OrderItemsInput({ defaultItems }: { defaultItems?: OrderItemDraf
           </tbody>
         </table>
       </div>
+      <CatalogPicker
+        open={pickIndex !== null}
+        onClose={() => setPickIndex(null)}
+        onPick={line => {
+          if (pickIndex !== null) {
+            const previous = items[pickIndex].catalog_snapshot;
+            updateItem(pickIndex, { catalog_snapshot: previous && catalogChoiceKey(previous) === catalogChoiceKey(line) ? previous : line });
+          }
+          setPickIndex(null);
+        }}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Button
           type="button"

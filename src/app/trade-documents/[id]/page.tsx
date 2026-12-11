@@ -1,3 +1,4 @@
+import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
@@ -37,6 +38,7 @@ export default async function EditTradeDocumentPage({
         key={doc.id}
         initial={doc}
         initialData={doc.data}
+        catalogAvailable={catalogEnabled()}
         type={doc.document_type}
         settings={settings.data}
         orders={orders.data}

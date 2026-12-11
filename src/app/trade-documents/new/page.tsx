@@ -1,3 +1,5 @@
+import { catalogEnabled } from "@/lib/catalog/dataSource";
+import { catalogTradeFields } from "@/lib/catalog/sales-selection";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
@@ -18,7 +20,7 @@ export const dynamic = "force-dynamic";
 export default async function NewTradeDocumentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; order?: string; copy?: string }>;
+  searchParams: Promise<{ type?: string; order?: string; copy?: string; product?: string; suffix?: string }>;
 }) {
   await requireUser();
   const p = await searchParams,
@@ -30,6 +32,9 @@ export default async function NewTradeDocumentPage({
   let data = newTradeData(settings.data),
     orderId = p.order ?? "",
     sourceId: string | null = null;
+  const selected = !p.copy && !orderId && p.product
+    ? await (await import("@/lib/catalog/sales-selection-server")).catalogDraftSelection(p.product, p.suffix)
+    : null;
   if (p.copy) {
     const source = await readDocument(requireUuid(p.copy));
     data = structuredClone(source.data);
@@ -49,8 +54,10 @@ export default async function NewTradeDocumentPage({
     data.buyer.phone = order.contact ?? "";
     const items = await getOrderItemsByOrderId(order);
     data.items = items.data.map((x, i) => ({
-      ...emptyItem(`item-${i + 1}`),
-      description: x.product_line ?? "",
+      ...emptyItem(x.catalog_snapshot && x.id ? x.id : "item-" + (i + 1)),
+      ...(x.catalog_snapshot ? {
+        ...catalogTradeFields(x.catalog_snapshot), catalog_snapshot: x.catalog_snapshot,
+      } : { description: x.product_line ?? "" }),
       quantity: String(x.quantity),
     }));
     if (!data.items.length) data.items = [emptyItem("item-1")];
@@ -58,6 +65,7 @@ export default async function NewTradeDocumentPage({
     if (!orderResult.data.some((x) => x.id === order.id))
       orderResult.data.unshift(order);
   }
+  if (selected?.line) data.items = [{ ...emptyItem("item-1"), ...catalogTradeFields(selected.line), catalog_snapshot: selected.line }];
   if (orderId && !orderResult.data.some((x) => x.id === orderId)) {
     const result = await getOrderById(orderId);
     if (result.data) orderResult.data.unshift(result.data);
@@ -72,9 +80,11 @@ export default async function NewTradeDocumentPage({
             : "可独立制作，也可选择关联已有订单。"
         }
       />
+      {selected?.error && <p role="alert" className="mb-4 text-sm text-amber-800">{selected.error}</p>}
       <TradeDocumentEditor
-        key={`${type}:${p.copy ?? ""}:${p.order ?? ""}`}
+        key={[type, p.copy, p.order, p.product, p.suffix].join(":")}
         initialData={data}
+        catalogAvailable={catalogEnabled()}
         type={type}
         settings={settings.data}
         orders={orderResult.data}
