@@ -1,5 +1,6 @@
 import { MobileNav, ShellLink, ShellLogout, SideNav } from "@/components/nav-client";
 import { getCurrentUser } from "@/lib/auth";
+import { getPendingShippingCount } from "@/lib/data";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { authorizeCatalogUser } from "@/lib/catalog/auth";
 
@@ -9,7 +10,10 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
   maxWidthClassName?: string;
   catalogAccess?: boolean;
 }) {
-  const user = await getCurrentUser();
+  const [user, pendingShippingCount] = await Promise.all([
+    getCurrentUser(),
+    getPendingShippingCount(),
+  ]);
   const email = user?.email ?? "未识别账号";
   const showCatalog = catalogAccess ?? (
     catalogEnabled() && user
@@ -29,7 +33,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
             </div>
           </div>
         </ShellLink>
-        <SideNav showCatalog={showCatalog} />
+        <SideNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
         <UserPanel email={email} />
       </aside>
       <div className="md:pl-64">
@@ -43,9 +47,9 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
               退出
             </ShellLogout>
           </div>
-          <MobileNav showCatalog={showCatalog} />
+          <MobileNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
         </header>
-      <main id="main-content" className={`mx-auto w-full ${maxWidthClassName ?? (wide ? "max-w-none" : "max-w-[1480px]")} px-4 py-6 md:px-8 md:py-8`}>{children}</main>
+        <main id="main-content" className={`mx-auto w-full ${maxWidthClassName ?? (wide ? "max-w-none" : "max-w-[1480px]")} px-4 py-6 md:px-8 md:py-8`}>{children}</main>
       </div>
     </div>
   );

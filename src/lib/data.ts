@@ -34,6 +34,24 @@ function cleanFilter(value?: string) {
   return value && value.trim() ? value.trim() : undefined;
 }
 
+export async function getPendingShippingCount(): Promise<number | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  try {
+    const supabase = getSupabaseAdminClient();
+    const { count, error } = await supabase
+      .from("orders")
+      .select("id", { count: "exact", head: true })
+      .eq("is_refund_or_cancelled", false)
+      .in("shipping_status", [...PENDING_SHIPPING_STATUSES]);
+
+    if (error) return null;
+    return typeof count === "number" ? count : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]>> {
   if (!isSupabaseConfigured()) return emptyResult([]);
 

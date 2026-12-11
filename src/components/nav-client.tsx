@@ -2,30 +2,90 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ComponentPropsWithoutRef, type MouseEvent } from "react";
-import { BarChart3, BookOpen, ClipboardCheck, ClipboardList, FileText, LayoutDashboard, Package, Settings, Users } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentType, type MouseEvent } from "react";
+import {
+  BarChart3,
+  BookOpen,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
+  FileText,
+  LayoutDashboard,
+  Package,
+  Settings,
+  Users,
+} from "lucide-react";
 import { logoutAction } from "@/app/auth/actions";
 import { useCatalogNavigation } from "@/components/catalog-navigation";
-import { catalogHref, catalogModules, type CatalogModule } from "@/lib/catalog/navigation";
+import { catalogHref, type CatalogModule } from "@/lib/catalog/navigation";
 
-const businessItems = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/orders", label: "订单管理", icon: ClipboardList },
-  { href: "/trade-documents", label: "外贸单据", icon: FileText },
-  { href: "/customers", label: "客户管理", icon: Users },
-  { href: "/data-check", label: "数据检查", icon: ClipboardCheck },
-];
-
-const catalogIcons = {
-  library: Package, analytics: BarChart3, taxonomy: Settings,
-  legacy: Package, catalog: BookOpen, settings: Settings,
+type NavItem = {
+  href: string;
+  label: string;
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  module?: CatalogModule;
+  badgeCount?: number | null;
 };
 
-const catalogItems = catalogModules.map(({ key, label }) => ({
-  href: catalogHref(key), label, icon: catalogIcons[key], module: key,
-}));
+type NavGroup = {
+  id: string;
+  label: string;
+  defaultOpen: boolean;
+  items: NavItem[];
+};
 
-type NavItem = typeof businessItems[number] & { module?: CatalogModule };
+const dashboardItem: NavItem = {
+  href: "/dashboard",
+  label: "Dashboard",
+  icon: LayoutDashboard,
+};
+
+function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | null): NavGroup[] {
+  const groups: NavGroup[] = [
+    {
+      id: "sales",
+      label: "销售与履约",
+      defaultOpen: true,
+      items: [
+        { href: "/orders", label: "订单管理", icon: ClipboardList, badgeCount: pendingShippingCount },
+        { href: "/trade-documents", label: "外贸单据", icon: FileText },
+        { href: "/customers", label: "客户管理", icon: Users },
+      ],
+    },
+  ];
+
+  if (showCatalog) {
+    groups.push({
+      id: "catalog",
+      label: "产品与手册",
+      defaultOpen: true,
+      items: [
+        { href: catalogHref("library"), label: "工厂产品库", icon: Package, module: "library" },
+        { href: catalogHref("catalog"), label: "产品手册", icon: BookOpen, module: "catalog" },
+        { href: catalogHref("legacy"), label: "尾货女包", icon: Package, module: "legacy" },
+        { href: catalogHref("analytics"), label: "工厂产品结构统计", icon: BarChart3, module: "analytics" },
+      ],
+    });
+  }
+
+  const systemItems: NavItem[] = [];
+  if (showCatalog) {
+    systemItems.push(
+      { href: catalogHref("taxonomy"), label: "品类与材质管理", icon: Settings, module: "taxonomy" },
+      { href: catalogHref("settings"), label: "品牌与模板设置", icon: Settings, module: "settings" },
+    );
+  }
+  systemItems.push({ href: "/data-check", label: "数据检查", icon: ClipboardCheck });
+
+  groups.push({
+    id: "system",
+    label: "系统与配置",
+    defaultOpen: true,
+    items: systemItems,
+  });
+
+  return groups;
+}
 
 export function ShellLink({ href, module, ...props }: Omit<ComponentPropsWithoutRef<"a">, "href"> & {
   href: string;
@@ -67,33 +127,118 @@ export function ShellLogout({ className, buttonClassName, children }: {
   );
 }
 
+const businessRoutePrefixes = ["/dashboard", "/orders", "/trade-documents", "/customers", "/data-check"];
+
 function useActiveHref() {
   const pathname = usePathname();
   const navigation = useCatalogNavigation();
   if (pathname === "/catalog" && navigation) return catalogHref(navigation.module);
-  return businessItems.find(({ href }) => pathname === href || pathname.startsWith(href + "/"))?.href;
+  if (pathname === "/data-cleanup" || pathname.startsWith("/data-cleanup/")) return "/data-check";
+  return businessRoutePrefixes.find(href => pathname === href || pathname.startsWith(href + "/"));
 }
 
-export function SideNav({ showCatalog = false }: { showCatalog?: boolean }) {
+export function SideNav({
+  showCatalog = false,
+  pendingShippingCount = null,
+}: {
+  showCatalog?: boolean;
+  pendingShippingCount?: number | null;
+}) {
   const activeHref = useActiveHref();
+  const groups = buildNavGroups(showCatalog, pendingShippingCount);
+
+  const [manualToggle, setManualToggle] = useState<{ route: string | undefined; states: Record<string, boolean> }>({
+    route: activeHref,
+    states: {},
+  });
+
+  const routeStates = manualToggle.route === activeHref ? manualToggle.states : {};
+
+  function isGroupOpen(group: NavGroup, groupHasActive: boolean) {
+    if (group.id in routeStates) return routeStates[group.id];
+    return group.defaultOpen || groupHasActive;
+  }
+
+  function toggleGroup(group: NavGroup, groupHasActive: boolean) {
+    const currentOpen = isGroupOpen(group, groupHasActive);
+    setManualToggle(prev => ({
+      route: activeHref,
+      states: {
+        ...(prev.route === activeHref ? prev.states : {}),
+        [group.id]: !currentOpen,
+      },
+    }));
+  }
+
   return (
-    <nav aria-label="主要导航" className="mb-4 mt-7 min-h-0 space-y-1.5 overflow-y-auto overscroll-contain p-0.5 -mx-0.5">
-      {businessItems.map(item => <NavEntry key={item.href} item={item} active={activeHref === item.href} />)}
-      {showCatalog && (
-        <div role="group" aria-label="产品手册模块" className="!mt-3 space-y-1.5 border-t border-slate-200 pt-3">
-          {catalogItems.map(item => <NavEntry key={item.href} item={item} active={activeHref === item.href} />)}
-        </div>
-      )}
+    <nav aria-label="主要导航" className="mb-4 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain p-0.5 -mx-0.5">
+      <div className="space-y-1.5">
+        <NavEntry item={dashboardItem} active={activeHref === dashboardItem.href} />
+      </div>
+
+      <div className="mt-4 space-y-4">
+        {groups.map(group => {
+          const groupHasActive = group.items.some(item => item.href === activeHref);
+          const isOpen = isGroupOpen(group, groupHasActive);
+          return (
+            <div key={group.id} role="group" aria-label={group.label}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => toggleGroup(group, groupHasActive)}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition duration-150 ${
+                  groupHasActive && !isOpen
+                    ? "text-blue-700 hover:bg-blue-50/70"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  {group.label}
+                  {groupHasActive && !isOpen ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />
+                  ) : null}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-150 ${isOpen ? "rotate-0" : "-rotate-90"}`}
+                  aria-hidden
+                />
+              </button>
+              {isOpen ? (
+                <div className="mt-1 space-y-1.5">
+                  {group.items.map(item => (
+                    <NavEntry key={item.href} item={item} active={activeHref === item.href} />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     </nav>
   );
 }
 
-export function MobileNav({ showCatalog = false }: { showCatalog?: boolean }) {
+export function MobileNav({
+  showCatalog = false,
+  pendingShippingCount = null,
+}: {
+  showCatalog?: boolean;
+  pendingShippingCount?: number | null;
+}) {
   const activeHref = useActiveHref();
+  const groups = buildNavGroups(showCatalog, pendingShippingCount);
+  const businessItems = [dashboardItem, ...(groups.find(g => g.id === "sales")?.items ?? []), { href: "/data-check", label: "数据检查", icon: ClipboardCheck }];
+  const catalogItems = [
+    ...(groups.find(g => g.id === "catalog")?.items ?? []),
+    ...(groups.find(g => g.id === "system")?.items.filter(item => item.module) ?? []),
+  ];
+
   return (
     <div className="mt-3 space-y-2">
       <MobileRibbon items={businessItems} activeHref={activeHref} label="经营导航" />
-      {showCatalog && <MobileRibbon items={catalogItems} activeHref={activeHref} label="产品手册模块" />}
+      {showCatalog && catalogItems.length > 0 ? (
+        <MobileRibbon items={catalogItems} activeHref={activeHref} label="产品手册模块" />
+      ) : null}
     </div>
   );
 }
@@ -114,19 +259,34 @@ function MobileRibbon({ items, activeHref, label }: { items: NavItem[]; activeHr
 
 function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boolean; mobile?: boolean }) {
   const Icon = item.icon;
+  const hasBadge = typeof item.badgeCount === "number" && item.badgeCount > 0;
   const linkStyle = mobile
     ? "flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition " +
       (active ? "border-blue-700 bg-blue-700 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")
     : "group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition duration-150 " +
       (active ? "bg-blue-50 text-blue-700 shadow-inner shadow-blue-100 ring-1 ring-blue-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950");
+
   return (
     <ShellLink href={item.href} module={item.module} aria-current={active ? "page" : undefined} className={linkStyle}>
-      {mobile ? <Icon className="h-4 w-4" aria-hidden="true" /> : (
+      {mobile ? (
+        <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      ) : (
         <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition ${active ? "bg-blue-100" : "bg-slate-100 group-hover:bg-white"}`}>
-          <Icon className="h-4 w-4" aria-hidden="true" />
+          <Icon className="h-4 w-4" aria-hidden />
         </span>
       )}
-      {item.label}
+      <span className={mobile ? "" : "min-w-0 flex-1 truncate"}>{item.label}</span>
+      {hasBadge ? (
+        <span
+          className={`tabular-nums rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${
+            mobile
+              ? active ? "bg-white/20 text-white" : "bg-amber-100 text-amber-800"
+              : active ? "bg-blue-200/80 text-blue-900" : "bg-amber-100 text-amber-800"
+          }`}
+        >
+          {item.badgeCount}
+        </span>
+      ) : null}
     </ShellLink>
   );
 }
