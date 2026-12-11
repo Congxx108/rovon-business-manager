@@ -27,10 +27,12 @@ export async function authorizeCatalogUser(user) {
   const email = user.email?.trim().toLowerCase();
   if (!email || !user.email_confirmed_at) throw failure(403, '请使用已验证邮箱的账号。');
 
+  const unified = getDataSource() === 'unified';
+  const identity = unified ? { user_id: 'eq.' + user.id } : { email: 'eq.' + email };
   let profiles;
   try {
-    const query = new URLSearchParams({ select: 'email,role,active', email: 'eq.' + email, limit: '2' });
-    profiles = await readTable('profiles', query);
+    const query = new URLSearchParams({ select: 'role,active', ...identity, limit: '2' });
+    profiles = await readTable(unified ? 'catalog_staff' : 'profiles', query);
   } catch {
     throw failure(503, '产品手册授权暂时不可用，请稍后重试。');
   }

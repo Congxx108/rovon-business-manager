@@ -7,13 +7,13 @@ import {
   requireAuthorizedUser,
 } from "@/lib/catalog/auth";
 
-import { getDataSource } from "@/lib/catalog/dataSource";
+import { isSupabaseMode } from "@/lib/catalog/dataSource";
 
 const headers = { "Cache-Control": "no-store" };
 
 export async function GET(request: Request) {
   try {
-    return Response.json({ user: await requireAuthorizedUser(request), dataSource: getDataSource() }, { headers });
+    return Response.json({ user: await requireAuthorizedUser(request), dataSource: isSupabaseMode() ? "supabase" : "local" }, { headers });
   } catch (error) {
     return authErrorResponse(error);
   }

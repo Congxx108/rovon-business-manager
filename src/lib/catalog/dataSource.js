@@ -1,9 +1,10 @@
 export function getDataSource() {
-  return process.env.CATALOG_DATA_SOURCE === 'supabase' ? 'supabase' : 'local';
+  const source = process.env.CATALOG_DATA_SOURCE;
+  return source === 'unified' || source === 'supabase' ? source : 'local';
 }
 
 export function isSupabaseMode() {
-  return getDataSource() === 'supabase';
+  return getDataSource() !== 'local';
 }
 
 export function catalogEnabled() {

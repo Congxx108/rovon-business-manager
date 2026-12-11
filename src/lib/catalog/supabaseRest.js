@@ -1,19 +1,23 @@
+import { getDataSource } from './dataSource.js';
+
 const DEFAULT_PRODUCTS_BUCKET = "product-images";
 const DEFAULT_TEMPLATES_BUCKET = "catalog-assets";
 
 export function getSupabaseConfig() {
-  const url = String(process.env.CATALOG_SUPABASE_URL || "").replace(/\/$/, "");
-  const serviceRoleKey = process.env.CATALOG_SUPABASE_SERVICE_ROLE_KEY;
+  const unified = getDataSource() === 'unified';
+  const endpoint = unified ? process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL : process.env.CATALOG_SUPABASE_URL;
+  const url = String(endpoint || '').replace(/\/$/, '');
+  const serviceRoleKey = unified ? process.env.SUPABASE_SERVICE_ROLE_KEY : process.env.CATALOG_SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !serviceRoleKey) {
-    throw new Error("Supabase mode requires CATALOG_SUPABASE_URL and CATALOG_SUPABASE_SERVICE_ROLE_KEY.");
+    throw new Error('手册数据连接未配置。');
   }
 
   return {
     url,
     serviceRoleKey,
-    productsBucket: process.env.CATALOG_SUPABASE_PRODUCTS_BUCKET || DEFAULT_PRODUCTS_BUCKET,
-    templatesBucket: process.env.CATALOG_SUPABASE_TEMPLATES_BUCKET || DEFAULT_TEMPLATES_BUCKET
+    productsBucket: unified ? "catalog-product-images" : process.env.CATALOG_SUPABASE_PRODUCTS_BUCKET || DEFAULT_PRODUCTS_BUCKET,
+    templatesBucket: unified ? "catalog-template-assets" : process.env.CATALOG_SUPABASE_TEMPLATES_BUCKET || DEFAULT_TEMPLATES_BUCKET
   };
 }
 
