@@ -16,11 +16,11 @@
 
 ## 数据库与上线顺序
 
-1. 备份 orders、order_items、customers、daily_leads、trade_documents、trade_document_versions、trade_document_settings；备份与真实新旧号对照放工作区外私有目录，不提交 Git。
+1. 备份 orders、order_items、customers、trade_documents、trade_document_versions、trade_document_settings；备份与真实新旧号对照放工作区外私有目录，不提交 Git。
 2. 应用 `20261012102757_monthly_order_numbers.sql`：添加兼容列、counter、aliases 与服务端 RPC/触发器；保留原时间编号规则，兼容新程序的空编号保存。此步不转换历史。
 3. 部署新程序并确认 Vercel Production 成功，确保 CSV 已按新旧 aliases 解析内部 ID/明细。
 4. 应用 `20261012104117_activate_monthly_order_numbers.sql`：在订单表锁与事务内，按订单日期、创建时间、ID 顺序转换历史编号并激活月度取号。只在转换期间暂停 `set_orders_updated_at`，同一事务恢复；订单全部非编号字段/时间戳在提交前逐项检查，否则回滚。
-5. 对照迁移前备份验证每个订单 ID/业务字段/时间戳、其他六张业务表与单据/PDF 完整；检查新旧别名、counter 接续、服务端 RPC、权限与线上搜索/筛选/页面。
+5. 对照迁移前备份验证每个订单 ID/业务字段/时间戳、其他业务表与单据/PDF 完整；检查新旧别名、counter 接续、服务端 RPC、权限与线上搜索/筛选/页面。
 
 取号通过单个月份行的 `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` 串行化；手工短号也参与同一月份锁。aliases 使用唯一主键，删除订单只把映射的 order_id 置空，保留号段预留。两张新表启用 RLS，不对 anon/authenticated 开放；新增函数均 SECURITY INVOKER 且固定 search_path，仅服务端 service_role 可执行。
 

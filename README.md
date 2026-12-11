@@ -17,7 +17,7 @@
 
 WA1～WA4 和已接入的社媒账号统一在 SaleSmartly 的「报告 → 客户分析」查看新增潜客。ROVON 用于订单、客户复购与跟进、发货、销售分析和外贸单据。
 
-已导出 222 条历史记录（2026-01-06 至 2026-11-24），文件为 `ROVON_daily_leads_2026-12-11.csv`，包含 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。 Supabase 的 `daily_leads` 表和既有迁移保留作历史存档。
+2026-01-06 至 2026-11-24 的 222 条历史记录保存在 `ROVON_daily_leads_2026-12-11.csv`，涵盖 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。Supabase 迁移 `20261211053845_drop_retired_daily_leads.sql` 已删除 `daily_leads` 表及专用函数。
 
 ## 本地运行
 
@@ -55,7 +55,7 @@ npm run dev
 
 ## Supabase migration
 
-本项目的初始化 migration 位于：
+按顺序执行 `supabase/migrations` 中的迁移。初始化迁移文件如下。
 
 ```text
 supabase/migrations/20260627052249_init_rovon_core.sql
