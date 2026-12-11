@@ -7,18 +7,17 @@ import type { DataCleanupPreview } from "@/lib/data";
 
 export function CleanupClient({ preview }: { preview: DataCleanupPreview }) {
   const [state, formAction, pending] = useActionState<DataCleanupState | null, FormData>(cleanupTestDataAction, null);
-  const hasCleanupTargets = preview.testOrders.length > 0 || preview.testDailyLeads.length > 0;
+  const hasCleanupTargets = preview.testOrders.length > 0;
 
   return (
     <div className="space-y-5">
-      <section className="grid gap-3 md:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-2">
         <SummaryCard label="将清理的测试订单" value={formatNumber(preview.testOrders.length)} />
-        <SummaryCard label="将清理的每日潜客" value={formatNumber(preview.testDailyLeads.length)} />
         <SummaryCard label="受影响客户数量" value={formatNumber(preview.affectedCustomerCount)} />
       </section>
 
       <section className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-        清理规则只匹配明确测试数据：订单编号以 TEST- 或 IMPORT- 开头、客户名包含 Test、备注包含“测试”；每日潜客只匹配 2026-06-25 到 2026-06-28 的测试日期记录。请先核对下面明细。
+        请先核对下方订单。清理规则匹配订单编号以 TEST- 或 IMPORT- 开头、客户名包含 Test 或备注包含“测试”的订单。
       </section>
 
       <form action={formAction} className="rounded-md border border-slate-200 bg-white p-5">
@@ -31,7 +30,7 @@ export function CleanupClient({ preview }: { preview: DataCleanupPreview }) {
           />
         </label>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-slate-600">清理后会刷新客户统计，并重算每日潜客增量。</p>
+          <p className="text-sm text-slate-600">清理订单后会刷新客户统计。</p>
           <button
             type="submit"
             disabled={!hasCleanupTargets || pending}
@@ -48,7 +47,7 @@ export function CleanupClient({ preview }: { preview: DataCleanupPreview }) {
           {state.summary ? (
             <span>
               {" "}
-              删除订单 {formatNumber(state.summary.deletedOrders)} 条，删除每日潜客 {formatNumber(state.summary.deletedDailyLeads)} 条，刷新客户{" "}
+              删除订单 {formatNumber(state.summary.deletedOrders)} 条，刷新客户{" "}
               {formatNumber(state.summary.refreshedCustomers)} 位。
             </span>
           ) : null}
@@ -56,7 +55,6 @@ export function CleanupClient({ preview }: { preview: DataCleanupPreview }) {
       ) : null}
 
       <OrdersPreviewTable rows={preview.testOrders} />
-      <DailyLeadsPreviewTable rows={preview.testDailyLeads} />
     </div>
   );
 }
@@ -102,49 +100,6 @@ function OrdersPreviewTable({ rows }: { rows: DataCleanupPreview["testOrders"] }
             <tr>
               <td className="px-4 py-6 text-slate-500" colSpan={7}>
                 没有匹配到测试订单。
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
-function DailyLeadsPreviewTable({ rows }: { rows: DataCleanupPreview["testDailyLeads"] }) {
-  return (
-    <section className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-      <div className="border-b border-slate-200 px-4 py-3 font-semibold">将清理的每日潜客明细</div>
-      <table className="w-full min-w-[940px] text-left text-sm">
-        <thead className="bg-slate-50 text-xs text-slate-500">
-          <tr>
-            <th className="px-4 py-3 font-medium">日期</th>
-            <th className="px-4 py-3 font-medium">Facebook</th>
-            <th className="px-4 py-3 font-medium">WhatsApp1</th>
-            <th className="px-4 py-3 font-medium">WhatsApp2</th>
-            <th className="px-4 py-3 font-medium">WhatsApp3</th>
-            <th className="px-4 py-3 font-medium">WhatsApp4</th>
-            <th className="px-4 py-3 font-medium">女包群</th>
-            <th className="px-4 py-3 font-medium">双肩包群</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="border-t border-slate-100">
-              <td className="px-4 py-3">{row.stat_date}</td>
-              <td className="px-4 py-3">{formatNumber(row.facebook_leads)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp1)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp2)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp3)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp4)}</td>
-              <td className="px-4 py-3">{formatNumber(row.handbag_group)}</td>
-              <td className="px-4 py-3">{formatNumber(row.backpack_group)}</td>
-            </tr>
-          ))}
-          {!rows.length ? (
-            <tr>
-              <td className="px-4 py-6 text-slate-500" colSpan={8}>
-                没有匹配到测试每日潜客记录。
               </td>
             </tr>
           ) : null}

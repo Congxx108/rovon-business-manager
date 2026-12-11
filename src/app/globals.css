@@ -176,10 +176,6 @@ body {
   container: business-form / inline-size;
 }
 
-.daily-entry-panel {
-  container: business-form / inline-size;
-}
-
 .business-form .form-section {
   padding: 16px;
 }
@@ -191,9 +187,7 @@ body {
 
 .business-field-grid,
 .customer-identity-grid,
-.customer-stat-grid,
-.daily-reset-grid,
-.daily-stat-grid {
+.customer-stat-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
@@ -202,14 +196,11 @@ body {
 
 .business-field-grid > *,
 .business-field-grid > .contents > *,
-.customer-identity-grid > *,
-.daily-reset-grid > *,
-.daily-stat-grid > * {
+.customer-identity-grid > * {
   min-width: 0;
 }
 
-.business-field-full,
-.daily-stat-grid > .business-form-actions {
+.business-field-full {
   grid-column: 1 / -1;
 }
 
@@ -227,20 +218,7 @@ body {
   }
 
   .customer-identity-grid,
-  .customer-stat-grid,
-  .daily-stat-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .daily-stat-grid > .business-form-actions {
-    grid-column: auto;
-  }
-
-  .daily-reset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .daily-override-grid {
+  .customer-stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
@@ -251,20 +229,6 @@ body {
   }
 }
 
-@container business-form (min-width: 52rem) {
-  .daily-stat-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .daily-facebook-field {
-    grid-column: span 2;
-  }
-
-  .daily-edit-cumulative-grid > .daily-facebook-field {
-    grid-column: span 3;
-  }
-}
-
 @container business-form (min-width: 60rem) {
   .order-basic-grid {
     grid-template-columns: 0.9fr 0.9fr 1.1fr 1.3fr 0.9fr;
@@ -272,18 +236,6 @@ body {
 
   .customer-stat-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-
-/* Only the list's quick entry uses one row when eight fields fit comfortably. */
-@container business-form (min-width: 96rem) {
-  .daily-quick-entry-grid {
-    grid-template-columns: minmax(160px, 1.1fr) repeat(4, minmax(120px, 1fr)) minmax(190px, 1.25fr) repeat(2, minmax(120px, 1fr)) max-content;
-    align-items: end;
-  }
-
-  .daily-quick-entry-grid > .daily-facebook-field {
-    grid-column: auto;
   }
 }
 

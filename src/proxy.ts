@@ -6,7 +6,6 @@ const protectedPrefixes = [
   "/orders",
   "/trade-documents",
   "/customers",
-  "/daily-leads",
   "/data-check",
   "/data-cleanup",
 ];
@@ -61,7 +60,6 @@ export const config = {
     "/orders/:path*",
     "/trade-documents/:path*",
     "/customers/:path*",
-    "/daily-leads/:path*",
     "/data-check/:path*",
     "/data-cleanup/:path*",
   ],

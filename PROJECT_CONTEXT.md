@@ -1,8 +1,13 @@
 # ROVON 经营管理系统项目上下文
 
-最后整理日期：2026-10-15
+最后整理日期：2026-12-11
 
 本文档用于在新对话、新任务或上下文压缩后快速恢复项目背景。后续改动前应优先阅读本文档、`CHANGELOG.md`、`README.md`、`AGENT.md`，再查看具体代码文件。
+
+## 每日潜客统计下线（2026-12-11）
+
+- WA1～WA4 与已接入的社媒在 SaleSmartly 统一统计潜客。移除 ROVON 的每日潜客页面及导入导出，以及 Dashboard 潜客和群增长趋势、数据检查摘要、测试数据清理中的潜客操作。
+- 已导出 222 条历史记录（2026-01-06 至 2026-11-24），文件为 `ROVON_daily_leads_2026-12-11.csv`，包含 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。 Supabase 的 `daily_leads` 与既有迁移留存用于历史核对。
 
 ## 订单物流单号/货运单号搜索（2026-10-15）
 
@@ -97,9 +102,9 @@
 ## 1. 项目基本信息
 
 - 项目名称：ROVON 经营管理系统
-- 项目目标：用轻量 Web 系统替代 Excel/Airtable 中已经验证过的核心经营管理需求，提升订单录入、客户跟进、销售统计、每日潜客统计和广告投放决策效率。
+- 项目目标：用轻量 Web 系统替代 Excel/Airtable 中已经验证过的核心经营管理需求，提升订单录入、客户跟进、发货和销售统计效率。
 - 主要使用者：外贸业务负责人和助理。
-- 业务场景：女包、书包、男包等箱包外贸业务的订单记录、发货跟进、客户统计、每日潜客统计、Dashboard 总览。
+- 业务场景：女包、书包、男包等箱包外贸业务的订单记录、发货跟进、客户统计和 Dashboard 总览。
 - 当前技术栈：
   - Next.js 16.2.9 App Router
   - React 19.2.4
@@ -137,7 +142,7 @@
 - 更清晰地判断销售额、订单数、销售数量。
 - 更好地跟进老客户和潜在客户。
 - 避免漏发货和重复发货。
-- 支持每日潜客和 WhatsApp 群增加数统计。
+- WA1～WA4 新增潜客统计统一在 SaleSmartly 查看。
 - 为广告投放和业务决策提供 Dashboard。
 
 明确不属于当前范围的模块：
@@ -179,9 +184,6 @@
   - 销售数量趋势
   - 国家销售额排行
   - 国家销售额占比
-  - 每日潜客增长趋势
-  - 女包群每日增加趋势
-  - 双肩包群每日增加趋势
   - 需要跟进客户列表
 - 当前代码现状：
   - Dashboard period 类型包括 `default_12m`、`this_month`、`last_30d`、`last_90d`、`this_year`、`custom`。
@@ -295,45 +297,17 @@
   - 修改客户人工字段时，不应随意调用 `refresh_customers_from_orders()`，否则可能被订单汇总结果覆盖。
   - 近5日已跟进客户模块是回顾模块，不是待跟进提醒；不改变跟进优先级计算。
 
-### 3.8 每日潜客统计
+### 3.8 每日潜客历史存档
 
-- 列表页：`/daily-leads`
-- 新增页：`/daily-leads/new`
-- 编辑页：`/daily-leads/[id]/edit`
-- 导入页：`/daily-leads/import`
-- 字段：
-  - `stat_date`
-  - `facebook_leads`
-  - `whatsapp1`
-  - `whatsapp2`
-  - `whatsapp3`
-  - `whatsapp4`
-  - `total_increase`
-  - `handbag_group`
-  - `handbag_group_increase`
-  - `backpack_group`
-  - `backpack_group_increase`
-  - override 和换群标记字段
-- 代码现状：
-  - 每日潜客增加数通过数据库函数 `recalculate_daily_leads()` 全量重算。
-  - 支持手动 override 增加数，用于换群、历史数据修正、WhatsApp2 / WhatsApp3 / WhatsApp4 中途启用等情况。
-  - Dashboard 图表使用最终的 `total_increase`、`handbag_group_increase`、`backpack_group_increase`。
-  - WhatsApp1～4 是最终有效潜客池；`total_increase` 只统计四个 WhatsApp 的每日增量；Facebook 后台潜客保留为辅助指标，不参与总潜客增加计算。自动总潜客增加 = 四个 WhatsApp 累计数之和减去上一条日期记录的对应合计；首条自动值为 0，非空 override（含 0、负数）优先。
-  - 快速录入、新增、同日期更新、编辑、历史表格、CSV 模板/预览/导出均支持 WhatsApp1～4。录入和历史表格中 WhatsApp1～4 前置，Facebook 为辅助指标。
-  - 旧 CSV 的 WhatsApp4 缺列或空白：同日期保留已有值，新日期默认 0；显式 0 正常写入。WhatsApp3 缺列按 0 的原行为保留。导入始终保留已有非空 override（包括 0）和备注；CSV 增加数默认仅校验，确认符合新口径后才勾选为尚无 override 的字段填入人工值。
-  - 编辑页写入现有手动修正字段；新增页的同日期确认只更新累计数，保留已有 override。
-  - WhatsApp3 migration 仅添加字段和替换函数，不主动调用重算或修改旧业务字段；生产 migration 已于 2026-09-17 应用，原有 179 条记录字段指纹保持一致；该次应用部署已完成。
-  - FB增加和FB占比由 `src/lib/daily-lead-metrics.ts` 在查询层派生，历史表格和导出使用；列表额外读取一条前序记录，避免显示边界算错。首条 FB增加为 0，比例分母使用最终 total_increase；分母非正、非有限值、FB负增长或比例超过100%时显示 `-`，不新增持久化字段。
-  - 20260918025512_add_whatsapp4_whatsapp_only_leads.sql 增加 WhatsApp4（integer / NOT NULL / DEFAULT 0 / CHECK >= 0），并全量重算历史最终增加数。执行前审计180条记录、120条总增加人工值，已执行并核对：60条自动值变化，总和6932→5755；累计数、人工值、群标记及群增加结果的指纹完全一致；重算按现有触发器更新 updated_at。
-  - 不做 WhatsApp 群 1024 上限提醒。
+- 每日潜客统计已迁至 SaleSmartly。历史 WA、Facebook 和 WhatsApp 群数据见 `ROVON_daily_leads_2026-12-11.csv` 与 Supabase `daily_leads` 存档。
 
 ### 3.9 数据检查与清理
 
 - 数据检查页：`/data-check`
 - 测试数据清理页：`/data-cleanup`
 - 代码现状：
-  - 检查订单、客户、每日潜客、发货相关数据质量。
-  - 清理测试数据有预览和确认流程。
+  - 检查订单、客户和发货数据质量。
+  - 清理测试订单有预览和确认流程，清理后刷新客户统计。
 
 ### 3.10 数据库 migration / 表结构
 
@@ -358,12 +332,11 @@ Migration 文件：
 - `customers`
   - 由订单汇总生成的客户统计和人工跟进字段。
 - `daily_leads`
-  - 每日潜客累计数、最终增加数、手动 override、换群标记。
+  - 历史存档，含每日潜客累计值、实际增量、手动修正和换群标记。
 
 关键函数：
 
 - `public.refresh_customers_from_orders()`
-- `public.recalculate_daily_leads()`
 - `public.customer_match_key(...)`
 - `public.set_customer_derived_fields()`
 - `public.set_updated_at()`
@@ -450,14 +423,6 @@ RLS/权限：
 - 近 5 日判断包含今天。
 - 无近 5 日跟进记录时显示空状态，不报错。
 - 该模块不新增客户、不修改客户、不刷新客户统计。
-
-### 4.7 每日潜客与 WhatsApp 群
-
-- WhatsApp 群人数接近上限后可能手动新建群。
-- Dashboard 不做群满员提醒、不做 1024 进度条、不自动判断建群。
-- 每日潜客趋势重点看增加数，而不是群当前总人数。
-- 手动 override 允许 0 或负数。
-- 负数增加数不一定是错误，可能是换群、退群或历史修正。
 
 ## 5. UI / 交互偏好
 

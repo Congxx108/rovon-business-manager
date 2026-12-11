@@ -60,34 +60,6 @@ export const ORDER_CSV_FIELD_LABELS: Record<keyof typeof ORDER_CSV_FIELD_ALIASES
   payment_remark: "付款备注",
 };
 
-export const DAILY_LEAD_CSV_FIELD_ALIASES = {
-  stat_date: ["日期", "stat_date"],
-  facebook_leads: ["客户", "Facebook后台潜在客户", "facebook_leads"],
-  whatsapp1: ["WhatsApp1", "whatsapp1"],
-  whatsapp2: ["WhatsApp2", "whatsapp2"],
-  whatsapp3: ["WhatsApp3", "whatsapp3"],
-  whatsapp4: ["WhatsApp4", "whatsapp4"],
-  handbag_group: ["女包群", "handbag_group"],
-  backpack_group: ["书包群人数", "双肩包群", "backpack_group"],
-  total_increase: ["总潜客增加", "总增加数", "total_increase"],
-  handbag_group_increase: ["增加数-女包群", "增加数女包群", "handbag_group_increase"],
-  backpack_group_increase: ["增加数-双肩包群", "增加数双肩包群", "backpack_group_increase"],
-} satisfies CsvFieldAliases;
-
-export const DAILY_LEAD_CSV_FIELD_LABELS: Record<keyof typeof DAILY_LEAD_CSV_FIELD_ALIASES, string> = {
-  stat_date: "日期",
-  facebook_leads: "Facebook后台潜在客户",
-  whatsapp1: "WhatsApp1",
-  whatsapp2: "WhatsApp2",
-  whatsapp3: "WhatsApp3",
-  whatsapp4: "WhatsApp4",
-  handbag_group: "女包群",
-  backpack_group: "双肩包群",
-  total_increase: "总增加数",
-  handbag_group_increase: "增加数-女包群",
-  backpack_group_increase: "增加数-双肩包群",
-};
-
 export async function parseCsvFile(file: File, aliases: CsvFieldAliases): Promise<CsvParseResult> {
   const buffer = await file.arrayBuffer();
   const utf8 = buildParseResult(decodeBuffer(buffer, "utf-8"), "UTF-8", aliases);

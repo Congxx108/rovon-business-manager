@@ -21,12 +21,11 @@ type DashboardChartsProps = {
   period: DashboardData["period"];
   monthlySales: DashboardData["monthlySales"];
   countrySales: DashboardData["countrySales"];
-  recentLeads: DashboardData["recentLeads"];
 };
 
 const colors = ["#0f274a", "#2563eb", "#059669", "#d97706", "#7c3aed", "#64748b"];
 
-export function DashboardCharts({ period, monthlySales, countrySales, recentLeads }: DashboardChartsProps) {
+export function DashboardCharts({ period, monthlySales, countrySales }: DashboardChartsProps) {
   const topCountries = countrySales.slice(0, 10);
   const countryShare = buildCountryShare(countrySales);
   const dateLabel = period.grain === "day" ? "日期" : "月份";
@@ -114,55 +113,6 @@ export function DashboardCharts({ period, monthlySales, countrySales, recentLead
           ) : null}
         </ChartCard>
       </section>
-
-      <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">每日潜客增长趋势</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              总潜客增加仅统计 WhatsApp1～4，Facebook 不重复计入；历史人工修正值继续优先。群数据仍独立统计。
-            </p>
-          </div>
-        </div>
-        <div className="mt-4 grid gap-5 xl:grid-cols-3">
-          <LeadLineChart title="总潜客增加（WhatsApp1～4）" data={recentLeads} dataKey="total_increase" stroke="#0f172a" />
-          <LeadLineChart title="女包群每日增加" data={recentLeads} dataKey="handbag_group_increase" stroke="#2563eb" />
-          <LeadLineChart title="双肩包群每日增加" data={recentLeads} dataKey="backpack_group_increase" stroke="#059669" />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function LeadLineChart({
-  title,
-  data,
-  dataKey,
-  stroke,
-}: {
-  title: string;
-  data: DashboardData["recentLeads"];
-  dataKey: "total_increase" | "handbag_group_increase" | "backpack_group_increase";
-  stroke: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 shadow-inner shadow-white">
-      <div className="text-sm font-semibold text-slate-700">{title}</div>
-      <div className="mt-3 h-56">
-        {data.length ? (
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 10, right: 10, left: -18, bottom: 0 }}>
-              <CartesianGrid stroke="#e2e8f0" strokeDasharray="4 4" />
-              <XAxis dataKey="stat_date" tick={{ fontSize: 11 }} minTickGap={24} />
-              <YAxis tickFormatter={(value) => formatNumber(Number(value))} tick={{ fontSize: 11 }} />
-              <Tooltip formatter={(value) => formatSigned(Number(value))} labelFormatter={(label) => `日期：${label}`} />
-              <Line type="monotone" dataKey={dataKey} name={title} stroke={stroke} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        ) : (
-          <EmptyChart message="暂无每日潜客数据，请先新增或导入每日潜客统计" compact />
-        )}
-      </div>
     </div>
   );
 }
@@ -177,9 +127,9 @@ function ChartCard({ title, description, children }: { title: string; descriptio
   );
 }
 
-function EmptyChart({ message, compact = false }: { message: string; compact?: boolean }) {
+function EmptyChart({ message }: { message: string }) {
   return (
-    <div className={`flex items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/80 px-4 text-center text-sm text-slate-500 ${compact ? "h-full" : "h-[280px]"}`}>
+    <div className="flex h-[280px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/80 px-4 text-center text-sm text-slate-500">
       {message}
     </div>
   );
@@ -207,8 +157,4 @@ function buildCountryShare(countrySales: DashboardData["countrySales"]) {
 function compactMoney(value: number) {
   if (Math.abs(value) >= 10000) return `${formatNumber(Math.round(value / 10000))}万`;
   return formatNumber(value);
-}
-
-function formatSigned(value: number) {
-  return `${value >= 0 ? "+" : ""}${formatNumber(value)}`;
 }

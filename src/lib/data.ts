@@ -1,7 +1,6 @@
-import { withFacebookMetrics, type DailyLeadWithFacebookMetrics } from "@/lib/daily-lead-metrics";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { PENDING_SHIPPING_STATUSES, SHIPPING_STATUSES } from "@/lib/shipping";
-import type { Customer, DailyLead, Order, OrderItem } from "@/lib/types";
+import type { Customer, Order, OrderItem } from "@/lib/types";
 
 export type DataResult<T> = {
   data: T;
@@ -292,30 +291,6 @@ export async function getOrdersForCustomer(customer: Customer): Promise<DataResu
   return emptyResult((data ?? []) as Order[]);
 }
 
-export async function getDailyLeads(limit = 60): Promise<DataResult<DailyLeadWithFacebookMetrics[]>> {
-  if (!isSupabaseConfigured()) return emptyResult([]);
-
-  const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase
-    .from("daily_leads")
-    .select("*")
-    .order("stat_date", { ascending: false })
-    .limit(limit + 1);
-
-  if (error) return emptyResult([], error.message);
-  return emptyResult(withFacebookMetrics((data ?? []) as DailyLead[]).slice(0, limit));
-}
-
-export async function getDailyLeadById(id: string): Promise<DataResult<DailyLead | null>> {
-  if (!isSupabaseConfigured()) return emptyResult(null);
-
-  const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase.from("daily_leads").select("*").eq("id", id).single();
-
-  if (error) return emptyResult(null, error.message);
-  return emptyResult(data as DailyLead);
-}
-
 export type DashboardData = {
   period: DashboardPeriodConfig;
   totalSalesRmb: number;
@@ -324,7 +299,6 @@ export type DashboardData = {
   averageOrderAmountRmb: number;
   monthlySales: Array<{ month: string; sales: number; quantity: number }>;
   countrySales: Array<{ country: string; sales: number; quantity: number }>;
-  recentLeads: DailyLead[];
   followCustomers: Pick<
     Customer,
     "id" | "name" | "country" | "total_sales_rmb" | "last_order_date" | "days_since_last_order" | "follow_priority" | "follow_suggestion"
@@ -385,7 +359,6 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     averageOrderAmountRmb: 0,
     monthlySales: [],
     countrySales: [],
-    recentLeads: [],
     followCustomers: [],
     pendingShipping: {
       count: 0,
@@ -404,16 +377,8 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     .eq("is_refund_or_cancelled", false)
     .gte("order_date", period.startDate)
     .lte("order_date", period.endDate);
-  const leadsQuery = supabase
-    .from("daily_leads")
-    .select("stat_date,total_increase,handbag_group_increase,backpack_group_increase")
-    .gte("stat_date", period.startDate)
-    .lte("stat_date", period.endDate)
-    .order("stat_date", { ascending: true });
-
-  const [ordersResult, leadsResult, customersResult, pendingShippingResult] = await Promise.all([
+  const [ordersResult, customersResult, pendingShippingResult] = await Promise.all([
     ordersQuery,
-    leadsQuery,
     supabase
       .from("customers")
       .select("id,name,country,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion")
@@ -429,10 +394,10 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
       .order("created_at", { ascending: true }),
   ]);
 
-  if (ordersResult.error || leadsResult.error || customersResult.error || pendingShippingResult.error) {
+  if (ordersResult.error || customersResult.error || pendingShippingResult.error) {
     return emptyResult(
       fallback,
-      ordersResult.error?.message ?? leadsResult.error?.message ?? customersResult.error?.message ?? pendingShippingResult.error?.message,
+      ordersResult.error?.message ?? customersResult.error?.message ?? pendingShippingResult.error?.message,
     );
   }
 
@@ -440,7 +405,6 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     Order,
     "order_date" | "country" | "product_line" | "quantity" | "sales_amount_effective_rmb" | "is_refund_or_cancelled"
   >[];
-  const recentLeads = (leadsResult.data ?? []) as DailyLead[];
   const followCustomers = (customersResult.data ?? []) as DashboardData["followCustomers"];
   const pendingOrders = (pendingShippingResult.data ?? []) as DashboardData["pendingShipping"]["orders"];
 
@@ -484,7 +448,6 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     averageOrderAmountRmb: totalOrders > 0 ? totalSalesRmb / totalOrders : 0,
     monthlySales: Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
     countrySales: Array.from(countryMap.values()).sort((a, b) => b.sales - a.sales),
-    recentLeads,
     followCustomers,
     pendingShipping,
   });
@@ -493,37 +456,28 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
 export type DataCheckData = {
   orders: Array<{ label: string; value: number; severity: "ok" | "warn" | "error" }>;
   customers: Array<{ label: string; value: number; severity: "ok" | "warn" | "error" }>;
-  dailyLeads: Array<{ label: string; value: number; severity: "ok" | "warn" | "error" }>;
   shipping: Array<{ label: string; value: number; severity: "ok" | "warn" | "error"; kind?: "number" | "money" }>;
   importReview: ImportReviewData;
 };
 
 export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
-  const fallback: DataCheckData = { orders: [], customers: [], dailyLeads: [], shipping: [], importReview: emptyImportReviewData() };
+  const fallback: DataCheckData = { orders: [], customers: [], shipping: [], importReview: emptyImportReviewData() };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
-  const [ordersResult, customersResult, leadsResult] = await Promise.all([
+  const [ordersResult, customersResult] = await Promise.all([
     supabase
       .from("orders")
       .select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date"),
     supabase.from("customers").select("name,contact,country,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date"),
-    supabase
-      .from("daily_leads")
-      .select("stat_date,facebook_leads,whatsapp1,whatsapp2,whatsapp3,whatsapp4,handbag_group,backpack_group,total_increase,handbag_group_increase,backpack_group_increase,total_increase_override,handbag_group_increase_override,backpack_group_increase_override,is_handbag_group_reset,is_backpack_group_reset"),
   ]);
 
-  if (ordersResult.error || customersResult.error || leadsResult.error) {
-    return emptyResult(fallback, ordersResult.error?.message ?? customersResult.error?.message ?? leadsResult.error?.message);
+  if (ordersResult.error || customersResult.error) {
+    return emptyResult(fallback, ordersResult.error?.message ?? customersResult.error?.message);
   }
 
   const orders = ordersResult.data ?? [];
   const customers = customersResult.data ?? [];
-  const leads = ((leadsResult.data ?? []) as Partial<DailyLead>[]).sort((a, b) => String(a.stat_date ?? "").localeCompare(String(b.stat_date ?? "")));
-  const leadDates = new Map<string, number>();
-  for (const lead of leads) {
-    if (lead.stat_date) leadDates.set(lead.stat_date, (leadDates.get(lead.stat_date) ?? 0) + 1);
-  }
   const validOrders = orders.filter((order) => !order.is_refund_or_cancelled);
   const pendingShippingOrders = orders.filter(
     (order) => !order.is_refund_or_cancelled && PENDING_SHIPPING_STATUSES.includes((order.shipping_status ?? "未发货") as (typeof PENDING_SHIPPING_STATUSES)[number]),
@@ -559,37 +513,6 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
       metric("优先跟进客户数", customers.filter((customer) => customer.follow_priority === "优先跟进").length, "warn"),
       metric("可跟进客户数", customers.filter((customer) => customer.follow_priority === "可跟进").length, "warn"),
       metric("最近下单日期为空的客户数", customers.filter((customer) => !customer.last_order_date).length, "warn"),
-    ],
-    dailyLeads: [
-      metric("总记录数", leads.length, "ok"),
-      metric("日期重复记录数", Array.from(leadDates.values()).filter((count) => count > 1).length, "error"),
-      metric(
-        "五个累计字段为空的记录数",
-        leads.filter((lead) => lead.facebook_leads === null || lead.whatsapp1 === null || lead.whatsapp2 === null || lead.whatsapp3 === null || lead.whatsapp4 === null).length,
-        "error",
-      ),
-      metric(
-        "群人数为空的记录数",
-        leads.filter((lead) => lead.handbag_group === null || lead.backpack_group === null).length,
-        "error",
-      ),
-      metric(
-        "增加数为负数的提示记录数",
-        leads.filter((lead) => Number(lead.total_increase) < 0 || Number(lead.handbag_group_increase) < 0 || Number(lead.backpack_group_increase) < 0).length,
-        "warn",
-      ),
-      metric(
-        "手动修正记录数量",
-        leads.filter(
-          (lead) =>
-            lead.total_increase_override != null ||
-            lead.handbag_group_increase_override != null ||
-            lead.backpack_group_increase_override != null,
-        ).length,
-        "ok",
-      ),
-      metric("女包换群/重置记录数量", leads.filter((lead) => lead.is_handbag_group_reset).length, "ok"),
-      metric("双肩包换群/重置记录数量", leads.filter((lead) => lead.is_backpack_group_reset).length, "ok"),
     ],
     shipping: [
       { label: "待发货订单数量", value: pendingShippingOrders.length, kind: "number", severity: pendingShippingOrders.length > 0 ? "warn" : "ok" },
@@ -654,95 +577,49 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
         { label: "可跟进客户数", value: customers.filter((customer) => customer.follow_priority === "可跟进").length, kind: "number" },
       ],
       topCustomers,
-      dailyLeadSummary: [
-        { label: "记录总数", value: leads.length, kind: "number" },
-        { label: "日期范围", value: leads.length ? `${leads[0]?.stat_date} - ${leads[leads.length - 1]?.stat_date}` : "-", kind: "text" },
-        { label: "总增加数合计", value: leads.reduce((sum, lead) => sum + Number(lead.total_increase ?? 0), 0), kind: "number" },
-        { label: "女包群增加数合计", value: leads.reduce((sum, lead) => sum + Number(lead.handbag_group_increase ?? 0), 0), kind: "number" },
-        { label: "双肩包群增加数合计", value: leads.reduce((sum, lead) => sum + Number(lead.backpack_group_increase ?? 0), 0), kind: "number" },
-      ],
-      recentDailyLeads: [...leads].reverse().slice(0, 7).map((lead) => ({
-        statDate: lead.stat_date ?? "",
-        facebookLeads: Number(lead.facebook_leads ?? 0),
-        whatsapp1: Number(lead.whatsapp1 ?? 0),
-        whatsapp2: Number(lead.whatsapp2 ?? 0),
-        whatsapp3: Number(lead.whatsapp3 ?? 0),
-        whatsapp4: Number(lead.whatsapp4 ?? 0),
-        totalIncrease: Number(lead.total_increase ?? 0),
-        handbagGroup: Number(lead.handbag_group ?? 0),
-        handbagGroupIncrease: Number(lead.handbag_group_increase ?? 0),
-        backpackGroup: Number(lead.backpack_group ?? 0),
-        backpackGroupIncrease: Number(lead.backpack_group_increase ?? 0),
-      })),
     },
   });
 }
 
 export type ImportReviewMetric = {
   label: string;
-  value: number | string;
-  kind: "number" | "money" | "text";
+  value: number;
+  kind: "number" | "money";
 };
 
 export type ImportReviewData = {
   orderSummary: ImportReviewMetric[];
   customerSummary: ImportReviewMetric[];
-  dailyLeadSummary: ImportReviewMetric[];
   topCustomers: Array<{ name: string; contact: string; country: string; totalSalesRmb: number }>;
-  recentDailyLeads: Array<{
-    statDate: string;
-    facebookLeads: number;
-    whatsapp1: number;
-    whatsapp2: number;
-    whatsapp3: number;
-    whatsapp4: number;
-    totalIncrease: number;
-    handbagGroup: number;
-    handbagGroupIncrease: number;
-    backpackGroup: number;
-    backpackGroupIncrease: number;
-  }>;
 };
 
 export type DataCleanupPreview = {
   testOrders: Pick<Order, "id" | "order_no" | "order_date" | "customer_name" | "contact" | "country" | "sales_amount_rmb" | "remark">[];
-  testDailyLeads: Pick<DailyLead, "id" | "stat_date" | "facebook_leads" | "whatsapp1" | "whatsapp2" | "whatsapp3" | "whatsapp4" | "handbag_group" | "backpack_group">[];
   affectedCustomerCount: number;
 };
 
 export async function getDataCleanupPreview(): Promise<DataResult<DataCleanupPreview>> {
-  const fallback: DataCleanupPreview = { testOrders: [], testDailyLeads: [], affectedCustomerCount: 0 };
+  const fallback: DataCleanupPreview = { testOrders: [], affectedCustomerCount: 0 };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
-  const [ordersResult, leadsResult] = await Promise.all([
-    supabase
-      .from("orders")
-      .select("id,order_no,order_date,customer_name,contact,country,sales_amount_rmb,remark")
-      .or("order_no.like.TEST-%,order_no.like.IMPORT-%,customer_name.ilike.%Test%,remark.ilike.%测试%")
-      .order("order_date", { ascending: false })
-      .limit(200),
-    supabase
-      .from("daily_leads")
-      .select("id,stat_date,facebook_leads,whatsapp1,whatsapp2,whatsapp3,whatsapp4,handbag_group,backpack_group")
-      .gte("stat_date", "2026-06-25")
-      .lte("stat_date", "2026-06-28")
-      .order("stat_date", { ascending: false }),
-  ]);
+  const ordersResult = await supabase
+    .from("orders")
+    .select("id,order_no,order_date,customer_name,contact,country,sales_amount_rmb,remark")
+    .or("order_no.like.TEST-%,order_no.like.IMPORT-%,customer_name.ilike.%Test%,remark.ilike.%测试%")
+    .order("order_date", { ascending: false })
+    .limit(200);
 
-  if (ordersResult.error || leadsResult.error) {
-    return emptyResult(fallback, ordersResult.error?.message ?? leadsResult.error?.message);
-  }
+  if (ordersResult.error) return emptyResult(fallback, ordersResult.error.message);
 
   const testOrders = (ordersResult.data ?? []) as DataCleanupPreview["testOrders"];
-  const testDailyLeads = (leadsResult.data ?? []) as DataCleanupPreview["testDailyLeads"];
   const customerKeys = new Set(
     testOrders
       .map((order) => order.contact?.trim() || `${order.customer_name ?? ""}|${order.country ?? ""}`)
       .filter((value) => value.trim() !== "|"),
   );
 
-  return emptyResult({ testOrders, testDailyLeads, affectedCustomerCount: customerKeys.size });
+  return emptyResult({ testOrders, affectedCustomerCount: customerKeys.size });
 }
 
 function nextMonth(month: string) {
@@ -940,8 +817,6 @@ function emptyImportReviewData(): ImportReviewData {
   return {
     orderSummary: [],
     customerSummary: [],
-    dailyLeadSummary: [],
     topCustomers: [],
-    recentDailyLeads: [],
   };
 }

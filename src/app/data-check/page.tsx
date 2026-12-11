@@ -12,13 +12,12 @@ export default async function DataCheckPage() {
 
   return (
     <AppShell>
-      <PageHeader title="数据检查" description="用于快速确认订单、客户、每日潜客数据是否录入规范。" />
+      <PageHeader title="数据检查" description="检查订单、客户和发货数据。" />
       <StatusNote configured={result.configured} error={result.error} />
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid gap-5 lg:grid-cols-2">
         <CheckSection title="订单检查" items={result.data.orders} />
         <CheckSection title="客户检查" items={result.data.customers} />
-        <CheckSection title="每日潜客检查" items={result.data.dailyLeads} />
       </div>
 
       <section className="mt-6">
@@ -37,13 +36,11 @@ export default async function DataCheckPage() {
 
       <section className="mt-6 space-y-5">
         <h2 className="text-lg font-semibold tracking-tight">导入后核对摘要</h2>
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid gap-5 lg:grid-cols-2">
           <ReviewSection title="订单摘要" items={result.data.importReview.orderSummary} />
           <ReviewSection title="客户摘要" items={result.data.importReview.customerSummary} />
-          <ReviewSection title="每日潜客摘要" items={result.data.importReview.dailyLeadSummary} />
         </div>
         <TopCustomersTable customers={result.data.importReview.topCustomers} />
-        <RecentDailyLeadsTable rows={result.data.importReview.recentDailyLeads} />
       </section>
     </AppShell>
   );
@@ -131,66 +128,6 @@ function TopCustomersTable({
   );
 }
 
-function RecentDailyLeadsTable({
-  rows,
-}: {
-  rows: Array<{
-    statDate: string;
-    facebookLeads: number;
-    whatsapp1: number;
-    whatsapp2: number;
-    whatsapp3: number;
-    whatsapp4: number;
-    totalIncrease: number;
-    handbagGroup: number;
-    handbagGroupIncrease: number;
-    backpackGroup: number;
-    backpackGroupIncrease: number;
-  }>;
-}) {
-  return (
-    <section className={tableShellClassName}>
-      <div className="border-b border-slate-200 px-4 py-3 font-semibold">最近 7 条每日潜客记录</div>
-      <table className="w-full min-w-[1260px] table-fixed text-left text-sm [&_td]:whitespace-nowrap">
-        <thead className={tableHeadClassName}>
-          <tr>
-            <th className="px-4 py-3 font-medium">日期</th>
-            <th className="px-4 py-3 font-medium">Facebook</th>
-            <th className="px-4 py-3 font-medium">WhatsApp1</th>
-            <th className="px-4 py-3 font-medium">WhatsApp2</th>
-            <th className="px-4 py-3 font-medium">WhatsApp3</th>
-            <th className="px-4 py-3 font-medium">WhatsApp4</th>
-            <th className="px-4 py-3 font-medium">总增加数</th>
-            <th className="px-4 py-3 font-medium">女包群</th>
-            <th className="px-4 py-3 font-medium">女包群增加</th>
-            <th className="px-4 py-3 font-medium">双肩包群</th>
-            <th className="px-4 py-3 font-medium">双肩包群增加</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.statDate} className={tableRowClassName}>
-              <td className="px-4 py-3">{row.statDate}</td>
-              <td className="px-4 py-3">{formatNumber(row.facebookLeads)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp1)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp2)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp3)}</td>
-              <td className="px-4 py-3">{formatNumber(row.whatsapp4)}</td>
-              <td className="px-4 py-3">{formatNumber(row.totalIncrease)}</td>
-              <td className="px-4 py-3">{formatNumber(row.handbagGroup)}</td>
-              <td className="px-4 py-3">{formatNumber(row.handbagGroupIncrease)}</td>
-              <td className="px-4 py-3">{formatNumber(row.backpackGroup)}</td>
-              <td className="px-4 py-3">{formatNumber(row.backpackGroupIncrease)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
 function formatReviewValue(item: ImportReviewMetric) {
-  if (item.kind === "money") return formatRmb(Number(item.value));
-  if (item.kind === "number") return formatNumber(Number(item.value));
-  return String(item.value);
+  return item.kind === "money" ? formatRmb(item.value) : formatNumber(item.value);
 }

@@ -34,7 +34,7 @@ export default async function DashboardPage({
   return (
     <AppShell>
       <div className="dashboard-layout">
-      <PageHeader title="Dashboard 总览" description="展示有效订单、销售趋势、每日潜客增加趋势和当前需要跟进的客户。" />
+      <PageHeader title="Dashboard 总览" description="展示有效订单、销售趋势、待发货订单和需要跟进的客户。" />
       <StatusNote configured={result.configured} error={result.error} />
 
       <div className="mb-4 rounded-2xl border border-slate-200 bg-white/90 p-3 shadow-sm shadow-slate-200/60">
@@ -192,7 +192,7 @@ export default async function DashboardPage({
       </section>
 
       <section className="mt-4">
-        <DashboardCharts period={data.period} monthlySales={data.monthlySales} countrySales={data.countrySales} recentLeads={data.recentLeads} />
+        <DashboardCharts period={data.period} monthlySales={data.monthlySales} countrySales={data.countrySales} />
       </section>
 
       <section className="mt-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm shadow-slate-200/70">

@@ -64,26 +64,3 @@ export type Customer = {
   created_at: string;
   updated_at: string;
 };
-
-export type DailyLead = {
-  id: string;
-  stat_date: string;
-  facebook_leads: number;
-  whatsapp1: number;
-  whatsapp2: number;
-  whatsapp3: number;
-  whatsapp4: number;
-  total_increase: number;
-  total_increase_override: number | null;
-  handbag_group: number;
-  handbag_group_increase: number;
-  handbag_group_increase_override: number | null;
-  backpack_group: number;
-  backpack_group_increase: number;
-  backpack_group_increase_override: number | null;
-  increase_note: string | null;
-  is_handbag_group_reset: boolean;
-  is_backpack_group_reset: boolean;
-  created_at: string;
-  updated_at: string;
-};
