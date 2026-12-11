@@ -7,7 +7,16 @@ export async function GET(request) {
   try {
     const url = new URL(request.url).searchParams.get('url');
     const bytes = await readFactoryImage(url || '');
-    return new Response(bytes, { headers: { 'Content-Type': url?.endsWith('.png') ? 'image/png' : 'image/jpeg', 'Cache-Control': 'private, max-age=300' } });
+    let offset = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (offset >= bytes.length) { controller.close(); return; }
+        const chunk = bytes.subarray(offset, offset + 64 * 1024);
+        controller.enqueue(chunk);
+        offset += chunk.length;
+      },
+    });
+    return new Response(stream, { headers: { 'Content-Type': url?.endsWith('.png') ? 'image/png' : 'image/jpeg', 'Cache-Control': 'private, max-age=300' } });
   } catch (e) { return Response.json({ error: e.message }, { status: 404 }); }
 }
 export async function POST(request) {
