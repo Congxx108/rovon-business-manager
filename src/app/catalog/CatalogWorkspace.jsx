@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Plus, Search, Pencil, Download, Eye, X, Package, BookOpen, Settings, Loader2, LogOut, ArrowLeft, Trash2, BarChart3 } from 'lucide-react';
+import { Plus, Search, Pencil, Download, Eye, X, Package, Loader2, Trash2 } from 'lucide-react';
+import { useCatalogNavigation } from '@/components/catalog-navigation';
 import { FACTORY_GENDERS, factoryGender, MAX_FACTORY_COLORS, emptyProduct, filterFactoryProducts, sortFactoryProductsForCatalog, minimumPrice, catalogPlanForItems, catalogIssuesForItems, catalogIssues, usd, defaultFactoryFilters, normalizeFactoryFilters, factoryFiltersForCategory, selectCatalogProducts, catalogTargets, factoryFilterSummary } from '@/lib/catalog/factoryCatalog';
 import { hasContents } from '@/lib/catalog/factoryAppearance';
 import AppearanceEditor from './AppearanceEditor';
@@ -40,7 +41,7 @@ async function prepareImage(file) {
 }
 
 export default function CatalogWorkspace({ userId, directTemplateUpload }) {
-  const [tab, setTab] = useState('library');
+  const { module: tab, activateModule, bind } = useCatalogNavigation();
   const [products, setProducts] = useState([]), [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
   const [analyticsConfig, setAnalyticsConfig] = useState(null), [analyticsDirty, setAnalyticsDirty] = useState(false);
@@ -253,14 +254,14 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
   }
   function closeEditor() { if (busyRef.current) return; if (dirtyRef.current && !window.confirm('有未保存修改，确认放弃这些修改？')) return; setDraft(null); }
   function changeTab(next, fromSelection = false) {
-    if (next === tab || deleteTargets || orderOpen || (selectionOpen && !fromSelection) || busyRef.current || legacyActivityRef.current.busy) return;
+    if (next === tab || draft || deleteTargets || orderOpen || (selectionOpen && !fromSelection) || busyRef.current || legacyActivityRef.current.busy) return;
     if (legacyActivityRef.current.dirty && !window.confirm('尾货女包有未保存的产品、设置或排序，离开会放弃这些修改。确认离开？')) return;
     if (settingsDirty && !window.confirm('品牌设置尚未保存，确认放弃修改？')) return;
     if (taxonomyDirty && !window.confirm('品类与材质有未保存修改，确认放弃修改？')) return;
     if (analyticsDirty && !window.confirm('品类价格段尚未保存，确认放弃修改？')) return;
     if (settingsDirty) setSettings(JSON.parse(savedSettings));
     if (next === 'catalog' && preview?.some(pdf => pdf.source !== exportSource)) clearPdf();
-    setTab(next); setError(''); setNotice('');
+    activateModule(next); setError(''); setNotice('');
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }
   function change(field, value) { setDraft(d => ({ ...d, [field]: value })); }
@@ -429,10 +430,10 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
       orderDirty || legacyActivityRef.current.dirty;
     return !hasChanges || window.confirm('有未保存的产品、设置或排序，确认放弃修改并离开？');
   }
-  function returnToBusiness() {
-    if (!confirmWorkspaceExit()) return;
+  function leaveWorkspace() {
+    if (!confirmWorkspaceExit()) return false;
     leavingRef.current = true;
-    window.location.assign('/dashboard');
+    return true;
   }
   async function logout() {
     if (!confirmWorkspaceExit()) return;
@@ -447,6 +448,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
       setBusy(false);
     }
   }
+  useLayoutEffect(() => bind({ switchModule: changeTab, leave: leaveWorkspace, logout }));
   async function saveOrder(changes, updatedAt) {
     if (busyRef.current) throw new Error('正在处理，请稍后再保存。');
     busyRef.current = true; setBusy(true);
@@ -474,13 +476,6 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
   async function saveAndPreview(category) { const saved = settingsDirty ? await saveSettings() : settings; if (!saved) return; await makePdf(false, category, omissions, saved, 'filters'); }
   function pdfPreviews(title) { return preview && <div className="f-pdf-files">{preview.map(pdf => <div className="f-panel f-preview" key={pdf.category}><div className="f-actions"><a href={pdf.url} target="_blank" rel="noreferrer">{catalogLabel(pdf.category)} · {pdf.fileName}</a><button className="f-button" onClick={() => download(pdf)}>{pdf.category === 'combined' ? '下载合并手册' : '下载此品类'}</button></div>{pdf.currencyPlan && <CurrencyPlanSummary plan={pdf.currencyPlan} />}<iframe title={`${title} · ${catalogLabel(pdf.category)}`} src={pdf.url} /></div>)}</div>; }
   return <ProductImagePreviewProvider enabled={!busy && !draft && !deleteTargets && !orderOpen && !selectionOpen && (tab === 'library' || tab === 'catalog')} scope={tab}><div className="factory-app">
-    <div className="factory-shell"><aside className="factory-sidebar">
-      <div className="factory-brand"><span className="factory-brand-mark" aria-hidden="true">R</span><div><strong>ROVON</strong><span>产品手册工作台</span></div></div>
-      <nav className="factory-nav" aria-label="主要入口">
-        {[['library', Package, '工厂产品库'], ['analytics', BarChart3, '工厂产品结构统计'], ['taxonomy', Settings, '品类与材质管理'], ['legacy', Package, '尾货女包'], ['catalog', BookOpen, '产品手册'], ['settings', Settings, '品牌与模板设置']].map(([key, Icon, title]) => <button key={key} onClick={() => changeTab(key)} disabled={busy || legacyActivity.busy} aria-current={tab === key ? 'page' : undefined} className={tab === key ? 'active' : ''}><span className="factory-nav-icon"><Icon size={16} /></span>{title}</button>)}
-      </nav>
-      <div className="factory-sidebar-footer"><button className="f-button" onClick={returnToBusiness} aria-label="返回经营管理" disabled={busy || legacyActivity.busy}><ArrowLeft size={15} /><span className="factory-return-full">返回经营管理</span><span className="factory-return-short">返回</span></button><button className="f-button" onClick={logout} disabled={busy || legacyActivity.busy}><LogOut size={15} />退出登录</button></div>
-    </aside><main className="factory-main" id="main-content">
       {error && <div role="alert" className="f-alert">{error}<button aria-label="关闭错误" onClick={() => setError('')}><X size={16} /></button></div>}
       {notice && <div role="status" className="f-notice">{notice}</div>}
       {selectionStorageError && <p className="f-alert" role="alert">浏览器暂时无法保存自选清单，本次选款仍可导出；刷新页面可能丢失。</p>}
@@ -535,7 +530,6 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
         <button className="f-button primary f-settings-save" onClick={saveSettings} disabled={busy}>保存设置{settingsDirty ? '（未保存）' : ''}</button>
       </div>}
       </>}
-    </main></div>
     {draft && <FactoryProductEditor draft={draft} creatingProduct={creatingProduct} settings={settings} dirty={dirty} busy={busy} error={error} editorRef={editorRef} closeEditor={closeEditor} change={change} variant={variant} upload={upload} save={save} moveColor={moveColor} />}
     {orderOpen && orderConfig && <FactoryOrderEditor products={products} candidates={candidates} registry={registry} config={orderConfig} busy={busy} onSave={saveOrder} onReload={reloadOrder} onClose={() => setOrderOpen(false)} onDirty={reportOrderDirty} />}
     {selectionOpen && <FactorySelectionDialog entries={selectionEntries} registry={registry} busy={busy} error={error} onRemove={updateExportIds} onClear={clearExportIds} onRefresh={refreshSelection} onClose={() => setSelectionOpen(false)} onContinue={continuePicking} onCatalog={() => showCatalog('selected')} />}

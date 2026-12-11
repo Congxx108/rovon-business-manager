@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { loginDestination } from "@/lib/catalog/navigation";
 
 export type LoginState = {
   error?: string;
@@ -26,7 +27,7 @@ export async function loginAction(_previousState: LoginState, formData: FormData
     return { error: "网络错误，请稍后再试。" };
   }
 
-  redirect("/dashboard");
+  redirect(loginDestination(formData.get("next")));
 }
 
 export async function logoutAction() {

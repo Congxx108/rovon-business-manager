@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { catalogHref, catalogModule, loginDestination } from "@/lib/catalog/navigation";
 
 const protectedPrefixes = [
   "/dashboard",
@@ -42,12 +43,14 @@ export async function proxy(request: NextRequest) {
   const user = data.user;
 
   if (isLogin && user) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(new URL(loginDestination(request.nextUrl.searchParams.get("next")), request.url));
   }
 
   if (isProtected && !user) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
+    loginUrl.searchParams.set("next", pathname === "/catalog"
+      ? catalogHref(catalogModule(request.nextUrl.searchParams.get("module")))
+      : pathname);
     return NextResponse.redirect(loginUrl);
   }
 

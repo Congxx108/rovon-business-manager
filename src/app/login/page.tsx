@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/app/login/login-form";
 import { getCurrentUser } from "@/lib/auth";
+import { loginDestination } from "@/lib/catalog/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const user = await getCurrentUser();
-  if (user) redirect("/dashboard");
+  const next = loginDestination((await searchParams).next);
+  if (user) redirect(next);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,rgba(37,99,235,0.14),transparent_30rem),linear-gradient(180deg,#f8fafc,#eef3f9)] px-4 py-10">
@@ -17,7 +19,7 @@ export default async function LoginPage() {
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">ROVON 经营管理系统</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">请使用已授权账号登录</p>
         </div>
-        <LoginForm />
+        <LoginForm next={next} />
       </section>
     </main>
   );

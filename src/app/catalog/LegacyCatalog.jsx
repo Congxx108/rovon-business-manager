@@ -586,7 +586,7 @@ export default function HomePage({ onWorkspaceState }) {
   }, [previewUrl]);
 
   useEffect(() => {
-    if (!workspaceDirty && !workspaceBusy) return undefined;
+    if (onWorkspaceState || (!workspaceDirty && !workspaceBusy)) return undefined;
 
     function handleBeforeUnload(event) {
       event.preventDefault();
@@ -596,7 +596,7 @@ export default function HomePage({ onWorkspaceState }) {
 
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [workspaceDirty, workspaceBusy]);
+  }, [onWorkspaceState, workspaceDirty, workspaceBusy]);
 
   function updateSetting(field, value) {
     setSettings((current) => ({ ...current, [field]: value }));

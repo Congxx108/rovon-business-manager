@@ -4,11 +4,12 @@ import { useActionState } from "react";
 import { loginAction, type LoginState } from "@/app/auth/actions";
 import { Button, inputClassName, labelClassName } from "@/components/ui";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, {});
 
   return (
     <form action={action} className="mt-6 space-y-4">
+      <input type="hidden" name="next" value={next} />
       <label className={labelClassName}>
         邮箱
         <input
