@@ -11,6 +11,7 @@ import { planCombinedContents, drawCombinedContents } from '@/lib/catalog/factor
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 
 export const FACTORY_PAGE = [600, 800];
+const IMAGE_PREFETCH_PAGES = 3;
 function contain(page,image,x,y,w,h){
   const ratio=Math.min(w/image.width,h/image.height);
   page.drawImage(image,{x:x+(w-image.width*ratio)/2,y:y+(h-image.height*ratio)/2,width:image.width*ratio,height:image.height*ratio});
@@ -75,10 +76,13 @@ async function createCatalogDocument(products,settings,categories,templateCatego
     layouts.set(c,pages);c.pages=pages.map(p=>p.rows.flatMap(r=>r.cells.map(c=>c.p)));c.startPage=next;next+=pages.length;
   }
   const total=next;
-  async function embedded(url,label,template=false){
+  async function embedded(url,label,template=false,prefetch){
     const key=(template?'template:':'product:')+url;if(images.has(key))return images.get(key);
     try{
-      const bytes=await imageLoader(url),source=sharp(bytes,{limitInputPixels:40e6}),meta=await source.metadata();
+      const loaded = prefetch ? await prefetch : { bytes: await imageLoader(url) };
+      if ('error' in loaded) throw loaded.error;
+      const { bytes } = loaded;
+      const source = sharp(bytes, { limitInputPixels: 40e6 }), meta = await source.metadata();
       let data,image;
       const needsRotation=meta.orientation&&meta.orientation!==1;
       // Already-sized JPEG/PNG is embedded as supplied, avoiding a second lossy pass.
@@ -99,14 +103,29 @@ async function createCatalogDocument(products,settings,categories,templateCatego
   const tocPages=auto?(pagedContents?directory.map((layout,i)=>{const p=add();drawCombinedContents(p,layout,fonts,i+3,total,testData);return p;}):[add()]):[];
   if(auto&&!pagedContents)contents(tocPages[0],fonts,plan,category,settings,date,total,testData);
   let no=3+tocPages.length,done=0;const count=plan.reduce((n,c)=>n+c.items.length,0);
-  for(const c of plan)for(const body of layouts.get(c)){
-    const p=add(),theme=settings.materialThemes[c.material.key];
-    drawBodyHeader(p,body.header,settings,fonts,c.material,textures.get(c.material.key));
-    for(const row of body.rows)for(const [j,cell] of row.cells.entries()){
-      drawBodyCell(p,cell,await embedded(cell.p.mainImage,cell.p.sku),row.left+j*(cell.width+settings.layout.columnGap),row.top,settings,theme);
-      onProgress(++done,count);
+  const bodyPages = plan.flatMap(chapter => layouts.get(chapter).map(body => ({ chapter, body })));
+  for (let offset = 0; offset < bodyPages.length; offset += IMAGE_PREFETCH_PAGES) {
+    const batch = bodyPages.slice(offset, offset + IMAGE_PREFETCH_PAGES);
+    const urls = new Set(batch.flatMap(({ body }) => body.rows.flatMap(row => row.cells.map(cell => cell.p.mainImage))));
+    const prefetched = new Map();
+    for (const url of urls) {
+      if (images.has('product:' + url)) continue;
+      // Fetch a few pages of images in parallel. Embed and report errors in the original page order.
+      prefetched.set(url, Promise.resolve().then(() => imageLoader(url))
+        .then(bytes => ({ bytes }), error => ({ error })));
     }
-    drawBodyFooter(p,settings,fonts,no++,c.material,`${testData?'TEST DATA - NOT FOR CUSTOMERS.  ':''}Shipping not included.  L: Length · H: Height · W: Width`);
+    for (const { chapter, body } of batch) {
+      const page = add(), material = chapter.material;
+      const theme = settings.materialThemes[material.key];
+      drawBodyHeader(page, body.header, settings, fonts, material, textures.get(material.key));
+      for (const row of body.rows) for (const [index, cell] of row.cells.entries()) {
+        const url = cell.p.mainImage;
+        const image = await embedded(url, cell.p.sku, false, prefetched.get(url));
+        drawBodyCell(page, cell, image, row.left + index * (cell.width + settings.layout.columnGap), row.top, settings, theme);
+        onProgress(++done, count);
+      }
+      drawBodyFooter(page, settings, fonts, no++, material, `${testData?'TEST DATA - NOT FOR CUSTOMERS.  ':''}Shipping not included.  L: Length · H: Height · W: Width`);
+    }
   }
   await templatePage('backCover','结尾页');
   if(auto)for(const c of plan)tocPages[c.tocPageIndex||0].node.addAnnot(doc.context.register(doc.context.obj({Type:'Annot',Subtype:'Link',Rect:c.linkRect,Border:[0,0,0],Dest:[doc.getPage(c.startPage-1).ref,PDFName.of('Fit')]})));
