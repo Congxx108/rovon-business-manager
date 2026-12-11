@@ -19,6 +19,8 @@ WA1～WA4 和已接入的社媒账号统一在 SaleSmartly 的「报告 → 客�
 
 2026-01-06 至 2026-11-24 的 222 条历史记录保存在 `ROVON_daily_leads_2026-12-11.csv`，涵盖 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。Supabase 迁移 `20261211053845_drop_retired_daily_leads.sql` 已删除 `daily_leads` 表及专用函数。
 
+本地备份位于 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`。通过 Git 迁移项目时，单独复制该 CSV，文件已加入本地 Git 忽略规则。
+
 ## 本地运行
 
 外贸单据的使用方法、数据边界和模板维护见 [docs/TRADE_DOCUMENTS.md](docs/TRADE_DOCUMENTS.md)。客户要求时才制作，不要求每笔订单有 PI，也不要求 PI 成单。
