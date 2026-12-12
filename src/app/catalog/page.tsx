@@ -16,6 +16,18 @@ import "./catalog.css";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "ROVON 产品手册工作台" };
 
+function catalogPublicOrigin() {
+  try {
+    const url = new URL(process.env.CATALOG_PUBLIC_ORIGIN || "");
+    if (url.protocol === "https:" && url.pathname === "/" && !url.username && !url.password && !url.search && !url.hash) {
+      return url.origin;
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
 export default async function CatalogPage({ searchParams }: PageProps<"/catalog">) {
   if (!catalogEnabled()) notFound();
   const user = await requireUser();
@@ -42,7 +54,7 @@ export default async function CatalogPage({ searchParams }: PageProps<"/catalog"
     <CatalogNavigationProvider initialModule={catalogModule(query.module)}>
       <AppShell catalogAccess>
         <div className="catalog-workspace">
-          <CatalogWorkspace userId={user.id} directTemplateUpload={getDataSource() === "unified"}
+          <CatalogWorkspace userId={user.id} directTemplateUpload={getDataSource() === "unified"} publicOrigin={catalogPublicOrigin()}
             shareCustomer={customer ? { id: customer.id, name: customer.name, contact: customer.contact } : null} />
           <SessionRecovery userId={user.id} email={user.email ?? ""} />
         </div>

@@ -46,7 +46,31 @@ export default function FactoryProductEditor({ draft, creatingProduct, settings,
         <h2 id="editor-title">{creatingProduct ? '新增产品' : '编辑产品'}</h2>
         <p>{dirty ? '有未保存修改' : '逐款维护 · 尺寸单位 cm'}</p>
       </div><button className="f-button" aria-label="关闭编辑面板" onClick={closeEditor} disabled={busy}><X size={18} /></button></div>
-      <fieldset disabled={busy} className="f-editor-body"><div className="f-editor-top"><div className="f-editor-images"><h3>1　产品图片</h3><div className="f-gallery">{draft.images.map(url => <div key={url}><img src={imageSrc(url)} alt="产品图片" /><button className={'f-button ' + (draft.mainImage === url ? 'primary' : '')} onClick={() => change('mainImage', url)} disabled={busy}>{draft.mainImage === url ? '当前主图' : '设为主图'}</button><button className="f-button" disabled={busy} onClick={() => { change('images', draft.images.filter(x => x !== url)); change('variants', draft.variants.map(v => v.image === url ? { ...v, image: '' } : v)); if (draft.mainImage === url) change('mainImage', draft.images.find(x => x !== url) || ''); }}>移除此图</button></div>)}{draft.images.length < 8 && <label className="f-upload"><ImagePlus size={28} /><span>{draft.images.length ? '添加其他图片' : '上传主图'}</span><small>JPG / PNG / WebP，自动压缩</small><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} /></label>}</div>
+      <fieldset disabled={busy} className="f-editor-body"><div className="f-editor-top"><div className="f-editor-images"><h3>1　产品图片</h3>
+        <div className="f-gallery">
+          {draft.images.map((url, index) => <div key={url}>
+            <img src={imageSrc(url)} alt={`产品图片 ${index + 1}`} />
+            <button className={'f-button ' + (draft.mainImage === url ? 'primary' : '')} onClick={() => change('mainImage', url)}>{draft.mainImage === url ? '当前主图' : '设为主图'}</button>
+            {index > 0 && <button type="button" className="f-button" aria-label={`将图片 ${index + 1} 前移`} onClick={() => {
+              const images = [...draft.images];
+              [images[index - 1], images[index]] = [images[index], images[index - 1]];
+              change('images', images);
+            }}>前移</button>}
+            <button className="f-button" onClick={() => {
+              change('images', draft.images.filter(x => x !== url));
+              change('variants', draft.variants.map(v => v.image === url ? { ...v, image: '' } : v));
+              if (draft.mainImage === url) change('mainImage', draft.images.find(x => x !== url) || '');
+            }}>移除此图</button>
+          </div>)}
+          {draft.images.length < 8 && <label className="f-upload">
+            <ImagePlus size={28} /><span>添加产品图片</span><small>可多选，最多补 {8 - draft.images.length} 张</small>
+            <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={event => {
+              const files = Array.from(event.target.files || []);
+              event.target.value = '';
+              void upload(files);
+            }} />
+          </label>}
+        </div>
         <label className="f-field">图片留白调整<input type="range" min="0.65" max="1" step="0.05" value={draft.imageScale} onChange={e => change('imageScale', Number(e.target.value))} /><small>完整显示，缩小增加留白，不裁切图片。</small></label>
         </div><div className="f-editor-basics"><h3>2　固定货号与归类</h3>
         <div className="f-editor-identifiers">

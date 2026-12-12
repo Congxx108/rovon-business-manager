@@ -1,11 +1,12 @@
 import { catalogRequest } from './auth-fixture.mjs';
 import { register } from 'node:module';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
+import { PGlite } from '@electric-sql/pglite';
 import { testBagImages } from './factory-fixtures.mjs';
 
 register('./alias-loader.mjs', import.meta.url);
@@ -23,6 +24,8 @@ const factoryPdf = await import('../../src/lib/catalog/factoryPdf.js');
 const factoryRepo = await import('../../src/lib/catalog/factoryRepository.js');
 const presetsRoute = await import('../../src/app/api/catalog/factory/presets/route.js');
 const presetByIdRoute = await import('../../src/app/api/catalog/factory/presets/[id]/route.js');
+const publicationRoute = await import('../../src/app/api/catalog/factory/presets/[id]/publication/route.js');
+const brandRoute = await import('../../src/app/api/share/[token]/brand/[slot]/route.js');
 const sharesRoute = await import('../../src/app/api/catalog/factory/shares/route.js');
 const shareByIdRoute = await import('../../src/app/api/catalog/factory/shares/[id]/route.js');
 const unlockRoute = await import('../../src/app/api/share/[token]/unlock/route.js');
@@ -371,3 +374,110 @@ const received = Buffer.from(await streamed.arrayBuffer());
 assert.ok(received.byteLength > 4_500_000, `large share PDF returned only ${received.byteLength} bytes`);
 assert.ok((await PDFDocument.load(received)).getPageCount() > 50);
 console.log(`PASS fixed share price and currency plus ${(received.byteLength / 1e6).toFixed(2)} MB streamed public PDF`);
+
+// A publication snapshots the preset rules, keeps its token and never becomes a customer quote.
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify(products));
+const createPublicationPreset = await presetsRoute.POST(adminReq('http://localhost/api/catalog/factory/presets', 'POST', {
+  name: 'Travel assortment', source: 'filters', filters: { category: 'travel', materials: ['pu'] },
+}));
+assert.equal(createPublicationPreset.status, 201);
+const { preset: publicationPreset } = await createPublicationPreset.json();
+const publicationUrl = `http://localhost/api/catalog/factory/presets/${publicationPreset.id}/publication`;
+const publicationContext = { params: Promise.resolve({ id: publicationPreset.id }) };
+const previewResponse = await publicationRoute.GET(adminReq(publicationUrl), publicationContext);
+const preview = await previewResponse.json();
+assert.equal(previewResponse.status, 200, preview.error);
+assert.equal(preview.count, 1);
+const publish = (updatedAt, title = 'Travel Bag Lineup') =>
+  publicationRoute.POST(adminReq(publicationUrl, 'POST', { updatedAt, title }), publicationContext);
+const results = await Promise.all([publish(preview.updatedAt), publish(preview.updatedAt)]);
+assert.deepEqual(results.map(result => result.status), [200, 200]);
+const [published, repeated] = await Promise.all(results.map(result => result.json()));
+const token = published.publication.token;
+assert.equal(repeated.publication.token, token);
+assert.equal(published.publication.expiresAt, null);
+assert.equal(published.publication.customerId, null);
+assert.equal(published.publication.allowPdfDownload, false);
+assert.equal((await shareRepo.listPresetPublications()).length, 1);
+assert.ok((await shareRepo.listCatalogShares()).every(share => !share.publishedPresetId));
+
+const currentPayload = async () => resolver.buildPublicSharePayload(await shareRepo.getCatalogShareByToken(token));
+assert.equal((await currentPayload()).share.isPublication, true);
+assert.deepEqual((await currentPayload()).products.map(product => product.id), ['prod-pu-1']);
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify([
+  ...products, { ...products[0], id: 'new-travel', sku: 'TR-1003' },
+]));
+assert.equal((await currentPayload()).products.length, 2, 'published filters pick up new items');
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify(products));
+
+const edit = await presetByIdRoute.PATCH(adminReq(publicationUrl, 'PATCH', {
+  source: 'selected', productIds: ['prod-nylon-1'],
+}), publicationContext);
+const { preset: edited } = await edit.json();
+assert.equal((await publish(preview.updatedAt)).status, 409, 'a stale editor cannot publish');
+assert.deepEqual((await currentPayload()).products.map(product => product.id), ['prod-pu-1']);
+assert.equal((await publish(edited.updatedAt, 'Factory Bag Lineup')).status, 200);
+assert.equal((await currentPayload()).share.title, 'Factory Bag Lineup');
+assert.deepEqual((await currentPayload()).products.map(product => product.id), ['prod-nylon-1']);
+
+const badgeImage = new File([(await testBagImages())[0]], 'showroom.png', { type: 'image/png' });
+const photo = await factoryRepo.uploadFactoryImage(badgeImage);
+const savedSettings = await factoryRepo.readFactorySettings();
+await assert.rejects(factoryRepo.saveFactorySettings({ ...savedSettings, whatsapp: 'https://wa.me/123456789' }), /国家区号/);
+await factoryRepo.saveFactorySettings({ ...savedSettings, whatsapp: '', showroomPhotos: { owner: photo, factory: photo } });
+assert.equal((await currentPayload()).brand.whatsappDigits, '');
+assert.equal((await currentPayload()).brand.hasOwnerPhoto, true);
+assert.equal(sec.normalizeWhatsAppDigits('+86 (138) 0013-8000'), '8613800138000');
+assert.equal(sec.normalizeWhatsAppDigits('00 86 13800138000'), '');
+const getBrand = slot => brandRoute.GET(new Request(`http://localhost/api/share/${token}/brand/${slot}`), { params: Promise.resolve({ token, slot }) });
+assert.equal((await getBrand('owner')).headers.get('Content-Type'), 'image/jpeg');
+assert.equal((await getBrand('missing')).status, 404);
+const pause = paused => publicationRoute.PATCH(adminReq(publicationUrl, 'PATCH', { paused }), publicationContext);
+assert.equal((await pause(true)).status, 200);
+assert.equal((await getBrand('owner')).status, 404, 'paused publications block branded assets');
+assert.equal((await publish(edited.updatedAt, 'Factory Bag Lineup')).status, 200);
+assert.equal(resolver.checkShareAccess(await shareRepo.getCatalogShareByToken(token)).reason, 'revoked', 'republishing does not unpause a link');
+assert.equal((await (await pause(false)).json()).publication.token, token);
+assert.equal((await presetByIdRoute.DELETE(adminReq(publicationUrl, 'DELETE'), publicationContext)).status, 409);
+assert.equal((await shareByIdRoute.DELETE(adminReq(publicationUrl, 'DELETE'), {
+  params: Promise.resolve({ id: published.publication.id }),
+})).status, 409);
+assert.equal(resolver.checkShareAccess(await shareRepo.getCatalogShareByToken(token)).status, 'ok');
+console.log('PASS stable preset publication, stale preview, republishing, pause/resume, business WhatsApp and scoped brand photos');
+
+const database = new PGlite();
+try {
+  await database.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function public.catalog_touch_updated_at() returns trigger language plpgsql as
+    $$ begin new.updated_at := clock_timestamp(); return new; end; $$;
+  `);
+  const loadMigration = name => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8');
+  await database.exec(await loadMigration('20261212110000_catalog_presets_and_shares.sql'));
+  await database.exec('alter table public.catalog_share_links add column customer_id uuid, add column quote_snapshot jsonb');
+  await database.exec(await loadMigration('20261212160000_catalog_preset_publications.sql'));
+  const row = (await database.query("insert into public.catalog_presets (name) values ('Travel preset') returning id, updated_at::text")).rows[0];
+  const sqlPublish = 'select token, title, view_count, revoked_at from public.publish_catalog_preset_link($1, $2, $3, $4, $5, $6)';
+  const first = (await database.query(sqlPublish, [row.id, row.updated_at, 'Original title', 'a'.repeat(43), 'FIRST1', null])).rows[0];
+  await database.query('update public.catalog_share_links set revoked_at = now(), view_count = 5 where published_preset_id = $1', [row.id]);
+  const second = (await database.query(sqlPublish, [row.id, row.updated_at, 'Updated public title', 'b'.repeat(43), 'UPDATE', null])).rows[0];
+  assert.equal(first.token, second.token);
+  assert.equal(second.title, 'Updated public title');
+  assert.equal(second.view_count, 5);
+  assert.ok(second.revoked_at);
+  await database.query("update public.catalog_presets set name = 'Changed' where id = $1", [row.id]);
+  await assert.rejects(database.query(sqlPublish, [row.id, row.updated_at, 'Stale', 'c'.repeat(43), 'STALE1', null]), error => error.code === '40001');
+  await assert.rejects(database.query('delete from public.catalog_presets where id = $1', [row.id]));
+  const grants = (await database.query(`
+    select has_function_privilege('service_role', 'public.publish_catalog_preset_link(uuid,timestamptz,text,text,text,uuid)', 'EXECUTE') as service,
+           has_function_privilege('anon', 'public.publish_catalog_preset_link(uuid,timestamptz,text,text,text,uuid)', 'EXECUTE') as anon
+  `)).rows[0];
+  assert.deepEqual(grants, { service: true, anon: false });
+} finally {
+  await database.close();
+}
+console.log('PASS SQL publication upsert preserves token, view count and pause state, rejects stale versions and limits RPC execution');

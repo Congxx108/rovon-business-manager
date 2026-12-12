@@ -125,8 +125,8 @@ export function formatShareWatermark(share, dateStr = hongKongDateString()) {
 }
 
 export function normalizeWhatsAppDigits(raw) {
-  const digits = String(raw || '').replace(/[^\d]/g, '');
-  return digits.length >= 6 && digits.length <= 20 ? digits : '';
+  const formatted = String(raw || '').trim().replace(/[\s()-]/g, '');
+  return /^\+?[1-9]\d{6,14}$/.test(formatted) ? formatted.replace(/^\+/, '') : '';
 }
 
 export function readCookieFromHeader(cookieHeader, name) {

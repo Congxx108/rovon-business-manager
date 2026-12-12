@@ -41,7 +41,13 @@ async function prepareImage(file) {
   } finally { bitmap.close(); }
 }
 
-export default function CatalogWorkspace({ userId, directTemplateUpload, shareCustomer }) {
+async function uploadCompressedImage(file) {
+  const form = new FormData();
+  form.set('image', await prepareImage(file));
+  return api('/api/catalog/factory/images', { method: 'POST', body: form });
+}
+
+export default function CatalogWorkspace({ userId, directTemplateUpload, shareCustomer, publicOrigin }) {
   const { module: tab, activateModule, bind } = useCatalogNavigation();
   const [products, setProducts] = useState([]), [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
@@ -284,17 +290,46 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
     try { await navigator.clipboard.writeText(code); setNotice(`已复制下单货号 ${code}。`); }
     catch { setError(`无法访问剪贴板，请复制下单货号 ${code}。`); }
   }
-  async function upload(file, slot) {
+  async function uploadProductImages(files) {
+    if (busyRef.current || !files.length) return;
+    if (draft.images.length + files.length > 8) {
+      setError(`每款最多 8 张图，本次还可添加 ${8 - draft.images.length} 张。`);
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setError('');
+    const uploaded = [];
+    const failed = [];
+    try {
+      for (const file of files) {
+        try {
+          const { url } = await uploadCompressedImage(file);
+          uploaded.push(url);
+        } catch (error) {
+          failed.push(`${file.name}（${error.message}）`);
+        }
+      }
+      if (uploaded.length) {
+        setDraft(current => ({ ...current, images: [...current.images, ...uploaded], mainImage: current.mainImage || uploaded[0] }));
+      }
+      if (failed.length) setError(`上传失败，可单独重试：${failed.join('、')}`);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  async function uploadTemplate(file, slot) {
     if (!file) return;
-    if (slot && settingsDirty) { setError('请先保存或放弃品牌设置修改，再上传模板。'); return; }
+    if (settingsDirty) { setError('请先保存或放弃品牌设置修改，再上传模板。'); return; }
     setBusy(true); setError('');
     try {
-      const prepared = slot ? file : await prepareImage(file);
+      const prepared = file;
       const endpoint = '/api/catalog/factory/images';
       const template = { slot, category: templateCategory, updatedAt: settings?.updatedAt };
-      if (slot) validateFactoryTemplateImage(prepared);
+      validateFactoryTemplateImage(prepared);
       let data;
-      if (slot && directTemplateUpload && prepared.size > MAX_INLINE_TEMPLATE_BYTES) {
+      if (directTemplateUpload && prepared.size > MAX_INLINE_TEMPLATE_BYTES) {
         const { uploadId, url } = await api(endpoint, json('POST', {
           action: 'prepare-template', ...template, size: prepared.size, type: prepared.type,
         }));
@@ -306,12 +341,13 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
         data = await api(endpoint, json('POST', { action: 'save-template', ...template, uploadId }));
       } else {
         const form = new FormData(); form.append('image', prepared);
-        if (slot) { form.append('slot', slot); form.append('category', templateCategory); form.append('updatedAt', JSON.stringify(settings.updatedAt)); }
+        form.append('slot', slot);
+        form.append('category', templateCategory);
+        form.append('updatedAt', JSON.stringify(settings.updatedAt));
         data = await api(endpoint, { method: 'POST', body: form });
       }
-      if (slot) { setSettings(data); setSavedSettings(JSON.stringify(data)); clearPdf(); setNotice('品类模板已保存；导出完整适配图片，不裁切。'); }
-      else setDraft(d => ({ ...d, images: [...d.images, data.url], mainImage: d.mainImage || data.url }));
-    } catch (e) { if (slot && e.status === 409) { setSettingsConflict(true); window.scrollTo({ top: 0 }); } setError(e.message); } finally { setBusy(false); }
+      setSettings(data); setSavedSettings(JSON.stringify(data)); clearPdf(); setNotice('品类模板已保存；导出完整适配图片，不裁切。');
+    } catch (e) { if (e.status === 409) { setSettingsConflict(true); window.scrollTo({ top: 0 }); } setError(e.message); } finally { setBusy(false); }
   }
   async function save(mode) {
     if (busyRef.current) return;
@@ -398,6 +434,20 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
     const data = await api('/api/catalog/factory/presets');
     setPresets(data.presets || []);
     if (nextActiveId !== undefined) setActivePresetId(nextActiveId);
+  }
+  async function uploadShowroomPhoto(slot, file) {
+    if (!file || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { url } = await uploadCompressedImage(file);
+      setSetting('showroomPhotos', { ...settings.showroomPhotos, [slot]: url });
+      setNotice('照片已上传，保存设置后会显示在客户画册。');
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function refreshShares() {
     const data = await api('/api/catalog/factory/shares');
@@ -571,6 +621,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
         </div>
         <CatalogPresetsBar
           presets={presets}
+          publicOrigin={publicOrigin}
           activePresetId={activePresetId}
           currentPayload={currentCatalogPresetPayload}
           busy={busy}
@@ -607,7 +658,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
           <p className="f-help">{customSelection ? '自选名单按品类与材质分章，章内沿用现有出册顺序。清单只保存本次选择，产品资料以生成时的最新记录为准。' : perCategoryPrices ? '当前组合仅包含勾选品类，各自使用本行价格区间；材质和款式适用为共同条件。按上方出册方式生成独立 PDF 或一份合册，无匹配品类跳过。' : '全部品类可以与统一价格、材质、款式适用条件自由组合，也可切换按品类分别设价。单品类点击全部品类导出时，保留当前统一价格、材质和款式适用条件。'}</p>
           <p className="f-help">封面 → 第2页介绍 → 可选目录 → 四款正文 → 结尾。合册目录按实际章节自动分页。缺少的整页模板保留真正空白页。仅收录已上架款式。图片异常会阻止出册，可修复后重试。</p>
         </div>{pdfPreviews('实际生成的产品 PDF')}
-        <CatalogSharesPanel shares={shares} busy={busy} onRefresh={refreshShares} onNotice={setNotice} onError={setError} />
+        <CatalogSharesPanel shares={shares} publicOrigin={publicOrigin} busy={busy} onRefresh={refreshShares} onNotice={setNotice} onError={setError} />
         <CatalogShareModal
           key={shareCustomer?.id || 'no-customer'}
           customer={shareCustomer}
@@ -616,6 +667,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
           currentPayload={currentCatalogPresetPayload}
           matchedCount={candidates.length}
           activePresetId={activePresetId}
+          publicOrigin={publicOrigin}
           onCreated={refreshShares}
           onNotice={setNotice}
           onError={setError}
@@ -625,16 +677,37 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
         {settingsConflict && <div className="f-panel f-settings-conflict" role="alert"><p>其他窗口已修改设置。本页修改仍保留，继续保存不会覆盖新版本。</p><button className="f-button" disabled={busy} onClick={reloadSettings}>载入最新设置</button></div>}
         <div className="f-title"><div><p>BRAND & TEMPLATES</p><h1>品牌与模板设置</h1><span>外观、字体字号、报价与各品类整页模板。</span></div></div>
         <fieldset disabled={busy} className="f-settings-body">
-        <AppearanceEditor settings={settings} onChange={setSetting} busy={busy} dirty={settingsDirty} fontStatus={fontStatus} templateCategory={templateCategory} onTemplateCategory={v => { setTemplateCategory(v); clearPdf(); }} upload={upload} clearTemplate={resetTemplate} onPreview={saveAndPreview} />
+        <AppearanceEditor settings={settings} onChange={setSetting} busy={busy} dirty={settingsDirty} fontStatus={fontStatus} templateCategory={templateCategory} onTemplateCategory={v => { setTemplateCategory(v); clearPdf(); }} upload={uploadTemplate} clearTemplate={resetTemplate} onPreview={saveAndPreview} />
         <FactoryCurrenciesEditor currencies={settings.currencies} busy={busy} onChange={v => setSetting('currencies', v)} />
-        <div className="f-panel f-section"><h2>报价与联系方式</h2><div className="f-grid f-contact-grid"><Field label="统一 MOQ（pcs，未确定可留空）" type="number" value={settings.moq} onChange={v => setSetting('moq', v)} /><Field label="WhatsApp" value={settings.whatsapp} onChange={v => setSetting('whatsapp', v)} /><Field label="邮箱" value={settings.email} onChange={v => setSetting('email', v)} /></div><p className="f-help">工厂报价设置独立维护；产品原价仍为人民币，所有价格均不含运费。</p></div>
+        <div className="f-panel f-section"><h2>报价与联系方式</h2><div className="f-grid f-contact-grid"><Field label="统一 MOQ（pcs，未确定可留空）" type="number" value={settings.moq} onChange={v => setSetting('moq', v)} /><Field label="WhatsApp（含国家区号）" value={settings.whatsapp} onChange={v => setSetting('whatsapp', v)} /><Field label="邮箱" value={settings.email} onChange={v => setSetting('email', v)} /></div><p className="f-help">客户画册会用这里的 WhatsApp 号码接收询价。产品报价不含运费。</p></div>
+        <div className="f-panel f-section">
+          <h2>客户画册 · 工厂与 Cason</h2>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {[['owner', 'Cason 头像'], ['factory', '工厂现场照']].map(([slot, title]) => {
+              const photo = settings.showroomPhotos?.[slot];
+              return <div key={slot} className="rounded-xl border border-slate-200 p-3">
+                {photo && <img src={imageSrc(photo)} alt={title} className="mb-2 h-20 rounded-lg object-cover" />}
+                <label className="f-field">
+                  <span>{title}</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    void uploadShowroomPhoto(slot, file);
+                  }} />
+                </label>
+                {photo && <button type="button" className="f-button mt-2" onClick={() => setSetting('showroomPhotos', { ...settings.showroomPhotos, [slot]: '' })}>移除照片</button>}
+              </div>;
+            })}
+          </div>
+          <p className="f-help">保存后显示在客户画册。头像适合用正方形实拍照，工厂现场照适合用横图。</p>
+        </div>
         <div className="f-panel f-section"><h2>颜色库</h2><p className="f-help">稳定 key 用于产品关联；可修改中英文与代表色。产品已经使用的颜色不能移除。</p><div className="f-color-library">{settings.colors.map((c, i) => <div key={c.key}><span className="f-dot" style={{ background: c.hex }} /><code>{c.key}</code><input aria-label={`中文颜色 ${c.key}`} value={c.zh} onChange={e => setSetting('colors', settings.colors.map((x, j) => j === i ? { ...x, zh: e.target.value } : x))} /><input aria-label={`英文颜色 ${c.key}`} value={c.en} maxLength={16} onChange={e => setSetting('colors', settings.colors.map((x, j) => j === i ? { ...x, en: e.target.value } : x))} /><input aria-label={`代表色 ${c.key}`} type="color" value={c.hex} onChange={e => setSetting('colors', settings.colors.map((x, j) => j === i ? { ...x, hex: e.target.value } : x))} /></div>)}</div><button className="f-button" disabled={busy || settings.colors.length >= MAX_FACTORY_COLORS} onClick={() => setSetting('colors', [...settings.colors, { key: `color_${Date.now()}`, zh: '新颜色', en: 'New Color', hex: '#777777' }])}><Plus size={15} />新增颜色词条</button></div>
         </fieldset>
         {pdfPreviews('外观设置实际 PDF')}
         <button className="f-button primary f-settings-save" onClick={saveSettings} disabled={busy}>保存设置{settingsDirty ? '（未保存）' : ''}</button>
       </div>}
       </>}
-    {draft && <FactoryProductEditor draft={draft} creatingProduct={creatingProduct} settings={settings} dirty={dirty} busy={busy} error={error} editorRef={editorRef} closeEditor={closeEditor} change={change} variant={variant} upload={upload} save={save} moveColor={moveColor} />}
+    {draft && <FactoryProductEditor draft={draft} creatingProduct={creatingProduct} settings={settings} dirty={dirty} busy={busy} error={error} editorRef={editorRef} closeEditor={closeEditor} change={change} variant={variant} upload={uploadProductImages} save={save} moveColor={moveColor} />}
     {orderOpen && orderConfig && <FactoryOrderEditor products={products} candidates={candidates} registry={registry} config={orderConfig} busy={busy} onSave={saveOrder} onReload={reloadOrder} onClose={() => setOrderOpen(false)} onDirty={reportOrderDirty} />}
     {selectionOpen && <FactorySelectionDialog entries={selectionEntries} registry={registry} busy={busy} error={error} onRemove={updateExportIds} onClear={clearExportIds} onRefresh={refreshSelection} onClose={() => setSelectionOpen(false)} onContinue={continuePicking} onCatalog={() => showCatalog('selected')} />}
     {deleteTargets && <FactoryDeleteDialog products={deleteTargets} registry={registry} busy={busy} progress={deleteProgress} cancel={() => setDeleteTargets(null)} confirm={confirmDelete} />}

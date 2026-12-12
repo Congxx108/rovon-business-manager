@@ -8,6 +8,7 @@ import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
+import { listPresetPublications } from '@/lib/catalog/catalogShareRepository';
 
 const LOCAL_FILE = 'catalog-presets.json';
 
@@ -205,8 +206,10 @@ export async function updateCatalogPreset(id, input, settings) {
 
 export async function deleteCatalogPreset(id) {
   if (!id || typeof id !== 'string') throw Object.assign(new Error('预设不存在。'), { status: 404 });
+  const publicationConflict = () => Object.assign(new Error('此预设有长期链接，请暂停链接并保留预设，以便日后恢复原地址。'), { status: 409 });
   if (!isSupabaseMode()) {
     return locked(async () => {
+      if ((await listPresetPublications()).some(share => share.publishedPresetId === id)) throw publicationConflict();
       const list = await readLocalPresets();
       const next = list.filter(item => item.id !== id);
       if (next.length === list.length) throw Object.assign(new Error('预设不存在或已被删除。'), { status: 404 });
@@ -214,7 +217,14 @@ export async function deleteCatalogPreset(id) {
       return { id, deleted: true };
     });
   }
-  const rows = await deleteRows('catalog_presets', `id=eq.${encodeURIComponent(id)}`);
+  let rows;
+  try {
+    rows = await deleteRows('catalog_presets', `id=eq.${encodeURIComponent(id)}`);
+  } catch (error) {
+    if ((/23503/.test(error.message) && /published_preset/.test(error.message))
+      || (/23514/.test(error.message) && /catalog_share_publication_scope/.test(error.message))) throw publicationConflict();
+    throw error;
+  }
   if (!rows.length) throw Object.assign(new Error('预设不存在或已被删除。'), { status: 404 });
   return { id, deleted: true };
 }

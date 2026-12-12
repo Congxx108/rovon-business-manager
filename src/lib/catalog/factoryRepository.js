@@ -12,6 +12,7 @@ import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 import { factoryNumberingCategory, factoryNumberingEnabled, factorySkuReserved, factorySpecsLocked, isFactorySku, nextFactorySku, validFactorySpecs } from '@/lib/catalog/factorySku';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
 import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage';
+import { normalizeWhatsAppDigits } from '@/lib/catalog/shareSecurity';
 
 const root = () => catalogLocalRoot();
 async function readJson(name, fallback) {
@@ -53,6 +54,14 @@ function validImage(url) {
   if (!isSupabaseMode()) return false;
   const c = getSupabaseConfig();
   return url.startsWith(`${c.url}/storage/v1/object/public/${c.productsBucket}/factory/`);
+}
+
+function validShowroomPhoto(url) {
+  const name = url.split('/').at(-1);
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/.test(name)) return false;
+  if (!isSupabaseMode()) return url === `/uploads/${name}`;
+  const { url: origin, productsBucket } = getSupabaseConfig();
+  return url === `${origin}/storage/v1/object/public/${productsBucket}/factory/${name}`;
 }
 export async function saveFactoryProduct(input, id = '') {
   return locked(async () => {
@@ -288,7 +297,17 @@ export async function saveFactorySettings(input) {
     });
     const moq = String(input.moq || '').trim();
     if (moq && !/^[1-9][0-9]{0,6}$/.test(moq)) throw new Error('MOQ 请填写正整数或留空。');
-    const settings = { ...appearance, currencies, currencyVersion: 1, exchangeRate: rate, whatsapp: english(input.whatsapp, 48, 'WhatsApp'), email: english(input.email, 80, '邮箱'), moq, colors, templates: previous.templates || {}, templateInfo: previous.templateInfo || {} };
+    const whatsapp = english(input.whatsapp, 48, 'WhatsApp');
+    if (whatsapp && whatsapp !== previous.whatsapp && !normalizeWhatsAppDigits(whatsapp)) {
+      throw new Error('WhatsApp 请输入含国家区号的业务号码，例如 +861XXXXXXXXXX。');
+    }
+    const showroomPhotos = {};
+    for (const slot of ['owner', 'factory']) {
+      const url = input.showroomPhotos?.[slot] ?? previous.showroomPhotos?.[slot] ?? '';
+      if (typeof url !== 'string' || (url && !validShowroomPhoto(url))) throw new Error('展厅照片无效，请重新上传。');
+      if (url) showroomPhotos[slot] = url;
+    }
+    const settings = { ...appearance, currencies, currencyVersion: 1, exchangeRate: rate, whatsapp, showroomPhotos, email: english(input.email, 80, '邮箱'), moq, colors, templates: previous.templates || {}, templateInfo: previous.templateInfo || {} };
     return persistFactorySettings(settings, previous);
   });
 }
@@ -341,4 +360,11 @@ export async function readFactoryImage(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
   if (!response.ok) throw new Error(`图片读取失败 (${response.status})`);
   return Buffer.from(await response.arrayBuffer());
+}
+
+export async function readShowroomPhoto(slot) {
+  if (slot !== 'owner' && slot !== 'factory') throw new Error('展厅照片不存在。');
+  const url = (await readFactorySettings()).showroomPhotos?.[slot];
+  if (!url || !validShowroomPhoto(url)) throw new Error('展厅照片不存在。');
+  return readFactoryImage(url);
 }

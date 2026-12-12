@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
-import { readTable, upsertRows, patchRows, deleteRows } from '@/lib/catalog/supabaseRest';
+import { readTable, upsertRows, patchRows, deleteRows, supabaseFetch } from '@/lib/catalog/supabaseRest';
 import { normalizeFactoryFilters, defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
 import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
@@ -49,6 +49,8 @@ function fromShareRow(row) {
     quoteSnapshot: row.quote_snapshot || null,
     note: row.note || '',
     presetId: row.preset_id || null,
+    publishedPresetId: row.published_preset_id || null,
+    publishedPresetUpdatedAt: row.published_preset_updated_at || null,
     source: row.source === 'selected' ? 'selected' : 'filters',
     filters: row.filters,
     productIds: Array.isArray(row.product_ids) ? row.product_ids : [],
@@ -254,6 +256,20 @@ function summarizeEventsByShare(events) {
   return out;
 }
 
+function missingPublicationColumn(error) {
+  return /42703|PGRST204/.test(error.message) && /published_preset_id/.test(error.message);
+}
+
+async function readCustomerShareRows() {
+  const query = 'select=*&order=created_at.desc,id.desc&limit=200';
+  try {
+    return await readTable('catalog_share_links', `${query}&published_preset_id=is.null`);
+  } catch (error) {
+    if (!missingPublicationColumn(error)) throw error;
+    return readTable('catalog_share_links', query);
+  }
+}
+
 export async function listCatalogShares() {
   if (!isSupabaseMode()) {
     const [shares, events] = await Promise.all([
@@ -261,13 +277,13 @@ export async function listCatalogShares() {
       readLocalJson(VIEWS_FILE, []),
     ]);
     const statsMap = summarizeEventsByShare(events);
-    return [...shares]
+    return shares.filter(share => !share.publishedPresetId)
       .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
       .map(share => sanitizeAdminShare(share, statsMap.get(share.id)));
   }
   try {
     const [shareRows, eventRows] = await Promise.all([
-      readTable('catalog_share_links', 'select=*&order=created_at.desc,id.desc&limit=200'),
+      readCustomerShareRows(),
       readTable('catalog_share_views', 'select=share_id,event_type,product_sku&order=created_at.desc&limit=2000'),
     ]);
     const statsMap = summarizeEventsByShare(eventRows);
@@ -298,6 +314,93 @@ export async function getCatalogShareByToken(token) {
   }
   const rows = await readTable('catalog_share_links', `select=*&token=eq.${encodeURIComponent(token)}&limit=1`);
   return rows[0] ? fromShareRow(rows[0]) : null;
+}
+
+export async function listPresetPublications() {
+  if (!isSupabaseMode()) {
+    const shares = await readLocalJson(SHARES_FILE, []);
+    return shares.filter(share => share.publishedPresetId).map(share => sanitizeAdminShare(share));
+  }
+  try {
+    const publications = [];
+    for (let offset = 0; ; offset += 200) {
+      const rows = await readTable('catalog_share_links', `select=*&published_preset_id=not.is.null&order=published_preset_id.asc&limit=200&offset=${offset}`);
+      publications.push(...rows.map(row => sanitizeAdminShare(fromShareRow(row))));
+      if (rows.length < 200) return publications;
+    }
+  } catch (error) {
+    if (missingPublicationColumn(error)
+        || (/42P01|PGRST205/.test(error.message) && /catalog_share_links/.test(error.message))) return [];
+    throw error;
+  }
+}
+
+export async function publishPresetCatalog(preset, title, settings, userId, readPreset) {
+  const token = createShareToken();
+  const shortCode = createShortCode(6);
+  if (isSupabaseMode()) {
+    try {
+      const response = await supabaseFetch('/rest/v1/rpc/publish_catalog_preset_link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          p_preset_id: preset.id,
+          p_expected_updated_at: preset.updatedAt,
+          p_title: title,
+          p_token: token,
+          p_short_code: shortCode,
+          p_created_by: userId,
+        }),
+      });
+      const result = await response.json();
+      const row = Array.isArray(result) ? result[0] : result;
+      return sanitizeAdminShare(fromShareRow(row));
+    } catch (error) {
+      if (/40001/.test(error.message)) throw Object.assign(new Error('预设已更新或删除，请重新预览。'), { status: 409 });
+      if (/PGRST202/.test(error.message)) throw Object.assign(new Error('长期手册发布功能尚未启用，请同步数据库迁移。'), { status: 503 });
+      throw error;
+    }
+  }
+  const fields = validateShareInput({
+    ...preset, title, customerLabel: 'ROVON', presetId: preset.id,
+    watermarkText: 'ROVON Factory Showroom',
+  }, settings);
+  return locked(async () => {
+    if ((await readPreset(preset.id))?.updatedAt !== preset.updatedAt) {
+      throw Object.assign(new Error('预设已更新或删除，请重新预览。'), { status: 409 });
+    }
+    const now = new Date().toISOString();
+    const shares = await readLocalJson(SHARES_FILE, []);
+    const index = shares.findIndex(share => share.publishedPresetId === preset.id);
+    const previous = shares[index] || {
+      id: randomUUID(), token, shortCode, viewCount: 0, createdBy: userId, createdAt: now,
+    };
+    const share = {
+      ...previous, ...fields, publishedPresetId: preset.id,
+      publishedPresetUpdatedAt: preset.updatedAt, updatedAt: now,
+    };
+    if (index < 0) shares.unshift(share);
+    else shares[index] = share;
+    await writeLocalJson(SHARES_FILE, shares);
+    return sanitizeAdminShare(share);
+  });
+}
+
+export async function setPresetPublicationPaused(presetId, paused) {
+  const revokedAt = paused ? new Date().toISOString() : null;
+  if (!isSupabaseMode()) {
+    return locked(async () => {
+      const shares = await readLocalJson(SHARES_FILE, []);
+      const index = shares.findIndex(share => share.publishedPresetId === presetId);
+      if (index < 0) throw Object.assign(new Error('此预设尚未发布。'), { status: 404 });
+      shares[index] = { ...shares[index], revokedAt };
+      await writeLocalJson(SHARES_FILE, shares);
+      return sanitizeAdminShare(shares[index]);
+    });
+  }
+  const rows = await patchRows('catalog_share_links', `published_preset_id=eq.${encodeURIComponent(presetId)}`, { revoked_at: revokedAt });
+  if (!rows.length) throw Object.assign(new Error('此预设尚未发布。'), { status: 404 });
+  return sanitizeAdminShare(fromShareRow(rows[0]));
 }
 
 export async function createCatalogShare(input, settings, userId = null, quoteSnapshot = null) {
@@ -332,6 +435,7 @@ export async function createCatalogShare(input, settings, userId = null, quoteSn
 export async function updateCatalogShare(id, patch) {
   const existing = await getCatalogShareById(id);
   if (!existing) throw Object.assign(new Error('分享链接不存在。'), { status: 404 });
+  if (existing.publishedPresetId) throw Object.assign(new Error('请在常用手册预设中管理这条链接。'), { status: 409 });
   const now = new Date().toISOString();
   const next = { ...existing, updatedAt: now };
   if (patch.action === 'revoke') {
@@ -383,6 +487,9 @@ export async function updateCatalogShare(id, patch) {
 
 export async function deleteCatalogShare(id) {
   if (!id || typeof id !== 'string') throw Object.assign(new Error('分享链接不存在。'), { status: 404 });
+  if ((await getCatalogShareById(id))?.publishedPresetId) {
+    throw Object.assign(new Error('长期手册可在常用手册预设中暂停。'), { status: 409 });
+  }
   if (!isSupabaseMode()) {
     return locked(async () => {
       const [shares, events] = await Promise.all([

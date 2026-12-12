@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bookmark, Check, Copy, ExternalLink, Link2, Lock, Plus, RefreshCw, ShieldOff, Trash2, X } from 'lucide-react';
 import { catalogFetch as fetch } from '@/lib/catalog/catalogSession';
 
@@ -34,13 +35,14 @@ function formatDateTime(value) {
   }).format(date);
 }
 
-function buildShareUrl(token) {
+function buildShareUrl(token, publicOrigin) {
+  if (publicOrigin) return `${publicOrigin}/c/${encodeURIComponent(token)}`;
   if (typeof window === 'undefined') return `/c/${token}`;
   return `${window.location.origin}/c/${token}`;
 }
 
-function buildCustomerMessage(share, plainPassword = '') {
-  const url = buildShareUrl(share.token);
+function buildCustomerMessage(share, plainPassword = '', publicOrigin) {
+  const url = buildShareUrl(share.token, publicOrigin);
   const lines = [
     `Hi ${share.customerLabel},`,
     `Here is your customized ROVON wholesale bag catalog (${share.title}):`,
@@ -73,8 +75,37 @@ const STATUS_LABELS = {
   scope_unavailable: { label: '范围失效 · 请重建', cls: 'f-badge f-badge-danger' },
 };
 
+function PublicationPreview({ preview, savedTitle, saving, isUpdate, onClose, onPublish }) {
+  const dialog = useRef(null);
+  const [title, setTitle] = useState(savedTitle || (/^[\x20-\x7E]+$/.test(preview.name) ? preview.name : 'ROVON Wholesale Catalog'));
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return createPortal(
+    <dialog ref={dialog} className="f-panel f-section f-share-modal f-publication-dialog backdrop:bg-slate-950/45" aria-labelledby="publication-preview-title"
+      onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
+      <div className="f-modal-head">
+        <h2 id="publication-preview-title">{isUpdate ? '更新长期手册' : '发布长期手册'}</h2>
+        <button type="button" className="f-button" disabled={saving} onClick={onClose}>关闭</button>
+      </div>
+      <p><strong>{preview.name}</strong> · {preview.count} 款 · {preview.currencies.join(' / ')}</p>
+      <label className="f-field">
+        <span>客户页标题</span>
+        <input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} disabled={saving} />
+      </label>
+      <p className="f-help">{preview.source === 'filters' ? '上新、下架和价格变化按此次发布的筛选条件更新。' : '使用此次发布的自选名单。'}</p>
+      {preview.styles.length > 0 && <p className="f-help">款号 {preview.styles.join('、')}{preview.count > preview.styles.length ? '…' : ''}</p>}
+      <p className="f-help">持有链接即可浏览批发参考价，可转发，无需登录。{isUpdate ? '更新沿用原地址。' : '链接长期有效，可随时暂停。'}</p>
+      <div className="f-actions mt-3">
+        <button type="button" className="f-button primary" disabled={saving || preview.count === 0 || !title.trim()} onClick={() => onPublish(title)}>
+          {saving ? '正在发布…' : isUpdate ? '确认更新原链接' : '确认发布'}
+        </button>
+      </div>
+    </dialog>, document.body
+  );
+}
+
 export function CatalogPresetsBar({
   presets,
+  publicOrigin,
   activePresetId,
   currentPayload,
   busy,
@@ -87,8 +118,52 @@ export function CatalogPresetsBar({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [publicationPreview, setPublicationPreview] = useState(null);
 
   const activePreset = presets.find(p => p.id === activePresetId) || null;
+
+  const publicationEndpoint = preset => `/api/catalog/factory/presets/${preset.id}/publication`;
+
+  async function openPublicationPreview(preset) {
+    if (saving || busy) return;
+    setSaving(true);
+    onError('');
+    try {
+      const preview = await api(publicationEndpoint(preset));
+      setPublicationPreview({ preset, preview });
+    } catch (error) {
+      onError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changePublication(preset, method, body) {
+    if (saving || busy) return;
+    setSaving(true);
+    onError('');
+    try {
+      const { publication } = await api(publicationEndpoint(preset), json(method, body));
+      setPublicationPreview(null);
+      await onChanged();
+      onNotice(publication.revokedAt ? '长期手册已暂停。' : '长期手册可发给客户，复制链接即可。');
+    } catch (error) {
+      setPublicationPreview(null);
+      onError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyPublication(publication) {
+    onError('');
+    try {
+      await navigator.clipboard.writeText(buildShareUrl(publication.token, publicOrigin));
+      onNotice('已复制长期手册链接。');
+    } catch {
+      onError('无法复制链接，请打开客户页后从地址栏复制。');
+    }
+  }
 
   function openCreate() {
     setName('');
@@ -169,7 +244,8 @@ export function CatalogPresetsBar({
               <button type="button" className="f-button" disabled={busy || saving} onClick={overwriteActive}>
                 覆盖更新「{activePreset.name}」
               </button>
-              <button type="button" className="f-button danger" disabled={busy || saving} onClick={() => removePreset(activePreset)}>
+              <button type="button" className="f-button danger" disabled={busy || saving || !!activePreset.publication}
+                title={activePreset.publication ? '已发布的预设可暂停，保留原链接以便恢复。' : undefined} onClick={() => removePreset(activePreset)}>
                 <Trash2 size={14} />删除
               </button>
             </>
@@ -184,25 +260,48 @@ export function CatalogPresetsBar({
             const pair = preset.currencies?.primary && preset.currencies?.secondary
               ? `${preset.currencies.primary}/${preset.currencies.secondary}`
               : '';
+            const publication = preset.publication;
+            const pending = publication && publication.publishedPresetUpdatedAt !== preset.updatedAt;
             return (
+              <div className={`f-preset-publication ${active ? 'active' : ''}`} key={preset.id}>
               <button
                 key={preset.id}
                 type="button"
                 disabled={busy || saving}
                 onClick={() => onApply(preset)}
-                className={`f-preset-chip ${active ? 'active' : ''}`}
+                className="f-preset-chip"
                 title={preset.description || preset.name}
               >
                 <strong>{preset.name}</strong>
                 <span>
                   {preset.source === 'selected' ? `自选 ${preset.productIds.length} 款` : '动态条件'}
                   {pair ? ` · ${pair}` : ''}
+                  {publication ? publication.revokedAt ? ' · 已暂停' : ` · 已发布 · ${publication.viewCount} 次浏览` : ''}
+                  {pending ? ' · 预设有未发布修改' : ''}
                 </span>
               </button>
+              <div className="f-actions f-preset-publication-actions">
+                {publication && !publication.revokedAt && <>
+                  <button type="button" className="f-button primary" onClick={() => copyPublication(publication)}><Copy size={14} />复制链接</button>
+                  <a className="f-button" href={buildShareUrl(publication.token, publicOrigin)} target="_blank" rel="noreferrer"><ExternalLink size={14} />客户页</a>
+                </>}
+                <button type="button" className={`f-button ${publication ? '' : 'primary'}`} disabled={busy || saving} onClick={() => openPublicationPreview(preset)}>
+                  {publication ? '预览并更新' : '发布长期手册'}
+                </button>
+                {publication && <button type="button" className="f-button" disabled={busy || saving}
+                  onClick={() => changePublication(preset, 'PATCH', { paused: !publication.revokedAt })}>
+                  {publication.revokedAt ? '恢复原链接' : '暂停链接'}
+                </button>}
+              </div>
+              </div>
             );
           })}
         </div>
       ) : null}
+      {publicationPreview && <PublicationPreview preview={publicationPreview.preview} saving={saving}
+        savedTitle={publicationPreview.preset.publication?.title}
+        isUpdate={!!publicationPreview.preset.publication} onClose={() => setPublicationPreview(null)}
+        onPublish={title => changePublication(publicationPreview.preset, 'POST', { title, updatedAt: publicationPreview.preview.updatedAt })} />}
 
       {modalOpen && (
         <div className="f-overlay" onClick={() => !saving && setModalOpen(false)}>
@@ -256,6 +355,7 @@ export function CatalogPresetsBar({
 
 export function CatalogShareModal({
   customer,
+  publicOrigin,
   open,
   onClose,
   currentPayload,
@@ -355,7 +455,7 @@ export function CatalogShareModal({
             </div>
             <label className="f-field">
               专属链接（直接发给客户）
-              <input type="text" readOnly value={buildShareUrl(created.share.token)} onFocus={e => e.target.select()} />
+              <input type="text" readOnly value={buildShareUrl(created.share.token, publicOrigin)} onFocus={e => e.target.select()} />
             </label>
             <label className="f-field">
               英文发客话术（可直接粘贴发 WhatsApp）
@@ -363,14 +463,14 @@ export function CatalogShareModal({
                 readOnly
                 rows={6}
                 className="f-textarea"
-                value={buildCustomerMessage(created.share, created.plainPassword)}
+                value={buildCustomerMessage(created.share, created.plainPassword, publicOrigin)}
               />
             </label>
             <div className="f-actions">
               <button
                 type="button"
                 className="f-button primary"
-                onClick={() => copyText(buildShareUrl(created.share.token), 'url')}
+                onClick={() => copyText(buildShareUrl(created.share.token, publicOrigin), 'url')}
               >
                 {copiedType === 'url' ? <Check size={15} /> : <Copy size={15} />}
                 {copiedType === 'url' ? '已复制链接' : '复制链接'}
@@ -378,7 +478,7 @@ export function CatalogShareModal({
               <button
                 type="button"
                 className="f-button"
-                onClick={() => copyText(buildCustomerMessage(created.share, created.plainPassword), 'msg')}
+                onClick={() => copyText(buildCustomerMessage(created.share, created.plainPassword, publicOrigin), 'msg')}
               >
                 {copiedType === 'msg' ? <Check size={15} /> : <Copy size={15} />}
                 {copiedType === 'msg' ? '已复制发客话术' : '复制发客话术'}
@@ -553,7 +653,7 @@ export function CatalogShareModal({
   );
 }
 
-export function CatalogSharesPanel({ shares, busy, onRefresh, onNotice, onError }) {
+export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNotice, onError }) {
   const [workingId, setWorkingId] = useState('');
   const [copiedId, setCopiedId] = useState('');
 
@@ -659,7 +759,7 @@ export function CatalogSharesPanel({ shares, busy, onRefresh, onNotice, onError 
                     <td>
                       <div>
                         打开 <strong>{share.viewCount}</strong> 次
-                        {share.stats?.whatsappInquiries > 0 && ` · WA询价 ${share.stats.whatsappInquiries} 次`}
+                        {share.stats?.whatsappInquiries > 0 && ` · WA点击 ${share.stats.whatsappInquiries} 次`}
                         {share.stats?.pdfDownloads > 0 && ` · 下PDF ${share.stats.pdfDownloads} 次`}
                       </div>
                       <small className="block text-slate-500">最近查看：{formatDateTime(share.lastViewedAt)}</small>
@@ -679,7 +779,7 @@ export function CatalogSharesPanel({ shares, busy, onRefresh, onNotice, onError 
                           type="button"
                           className="f-button f-button-sm"
                           disabled={disabled}
-                          onClick={() => copy(buildShareUrl(share.token), `url-${share.id}`, '分享链接')}
+                          onClick={() => copy(buildShareUrl(share.token, publicOrigin), `url-${share.id}`, '分享链接')}
                         >
                           {copiedId === `url-${share.id}` ? <Check size={13} /> : <Copy size={13} />}链接
                         </button>
@@ -687,7 +787,7 @@ export function CatalogSharesPanel({ shares, busy, onRefresh, onNotice, onError 
                           type="button"
                           className="f-button f-button-sm"
                           disabled={disabled}
-                          onClick={() => copy(buildCustomerMessage(share), `msg-${share.id}`, '英文发客话术')}
+                          onClick={() => copy(buildCustomerMessage(share, '', publicOrigin), `msg-${share.id}`, '英文发客话术')}
                         >
                           {copiedId === `msg-${share.id}` ? <Check size={13} /> : <Copy size={13} />}话术
                         </button>

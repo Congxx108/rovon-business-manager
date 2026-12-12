@@ -167,6 +167,7 @@ export async function buildPublicSharePayload(share) {
       token: share.token,
       shortCode: share.shortCode,
       title: share.title,
+      isPublication: Boolean(share.publishedPresetId),
       customerLabel: share.customerLabel,
       date: dateStr,
       watermarkEnabled: share.watermarkEnabled !== false,
@@ -177,9 +178,10 @@ export async function buildPublicSharePayload(share) {
     },
     brand: {
       moq: settings.moq || '',
-      whatsapp: settings.whatsapp || '',
       whatsappDigits: normalizeWhatsAppDigits(settings.whatsapp),
       email: settings.email || '',
+      hasOwnerPhoto: Boolean(settings.showroomPhotos?.owner),
+      hasFactoryPhoto: Boolean(settings.showroomPhotos?.factory),
     },
     currency: {
       primary: { code: currencyPlan.primary.code, symbol: currencyPlan.primary.symbol },

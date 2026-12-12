@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Copy,
   Download,
-  Images,
   Lock,
   MessageCircle,
   Minus,
@@ -81,6 +80,80 @@ function formatTotalAmount(value, fractionDigits) {
 
 function imgSrc(token, productId, index = 0, size = "thumb") {
   return `/api/share/${encodeURIComponent(token)}/image?pid=${encodeURIComponent(productId)}&i=${index}&size=${size}`;
+}
+
+function CatalogCardPhotos({ product, token, selected, onOpen }) {
+  const [index, setIndex] = useState(0);
+  const touchStart = useRef(null);
+  const suppressClick = useRef(false);
+  const count = Math.min(product.imageCount, 5);
+  const canSwipe = count > 1;
+
+  function step(delta) {
+    setIndex(current => (current + delta + count) % count);
+  }
+
+  return (
+    <div className="relative bg-[#F4F2EE]">
+      <button
+        type="button"
+        aria-label={`Open ${product.label} details`}
+        className="relative block aspect-square w-full touch-pan-y overflow-hidden bg-white p-2 text-left sm:p-3"
+        onPointerDown={event => {
+          suppressClick.current = false;
+          if (canSwipe && event.isPrimary && event.pointerType !== "mouse") {
+            touchStart.current = { x: event.clientX, y: event.clientY };
+          }
+        }}
+        onPointerCancel={() => { touchStart.current = null; }}
+        onPointerUp={event => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          if (!start) return;
+          const dx = event.clientX - start.x;
+          const dy = event.clientY - start.y;
+          if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            suppressClick.current = true;
+            step(dx < 0 ? 1 : -1);
+          }
+        }}
+        onKeyDown={event => {
+          if (!canSwipe || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+          event.preventDefault();
+          step(event.key === "ArrowLeft" ? -1 : 1);
+        }}
+        onClick={event => {
+          const dragged = event.detail !== 0 && suppressClick.current;
+          suppressClick.current = false;
+          if (!dragged) onOpen(product, index);
+        }}
+      >
+        <img src={imgSrc(token, product.id, index)} alt={product.label}
+          loading="lazy" decoding="async" draggable={false}
+          className="h-full w-full object-contain select-none" />
+        {selected > 0 && (
+          <span className="absolute top-2 right-2 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+            {selected} pcs
+          </span>
+        )}
+      </button>
+      {canSwipe && (
+        <div className="absolute inset-x-1 bottom-1 flex items-center justify-between gap-1">
+          <button type="button" aria-label={`Previous photo for ${product.label}`} onClick={() => step(-1)}
+            className="grid size-8 place-items-center rounded-full bg-white/95 text-[#231D1A] shadow-sm ring-1 ring-black/15">
+            <ChevronLeft className="size-4" />
+          </button>
+          <span aria-live="polite" className="rounded-full bg-[#231D1A]/85 px-2 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+            {index + 1} / {count}
+          </span>
+          <button type="button" aria-label={`Next photo for ${product.label}`} onClick={() => step(1)}
+            className="grid size-8 place-items-center rounded-full bg-white/95 text-[#231D1A] shadow-sm ring-1 ring-black/15">
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function variantKey(product, variant) {
@@ -266,7 +339,7 @@ export default function ShareCatalogClient({ data }) {
   const [detailImgIndex, setDetailImgIndex] = useState(0);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [cartOpen, setCartOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyResult, setCopyResult] = useState(null);
 
   const touchRef = useRef({ active: false, startX: 0, startY: 0, horizontal: null });
 
@@ -443,14 +516,15 @@ export default function ShareCatalogClient({ data }) {
   function postEvent(payload) {
     fetch(`/api/share/${encodeURIComponent(share.token)}/event`, {
       method: "POST",
+      keepalive: true,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }).catch(() => {});
   }
 
-  function openDetail(product) {
+  function openDetail(product, imageIndex = 0) {
     setDetail(product);
-    setDetailImgIndex(0);
+    setDetailImgIndex(imageIndex);
     setSwipeOffset(0);
     postEvent({ eventType: "product_click", productId: product.id, productSku: product.label });
   }
@@ -523,7 +597,7 @@ export default function ShareCatalogClient({ data }) {
 
   function buildInquiryText() {
     const lines = [
-      `Hello ROVON, I am interested in these styles from catalog #${share.shortCode}:`,
+      `Hi Cason, I am interested in these styles from ${share.title} (#${share.shortCode}):`,
       "",
       ...cartEntries.map((item, idx) => {
         const price = item.primaryPrice
@@ -557,32 +631,28 @@ export default function ShareCatalogClient({ data }) {
   }
 
   async function copyInquiry() {
-    const text = buildInquiryText();
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {}
-  }
-
-  function sendWhatsApp() {
-    if (!cartEntries.length) return;
-    const text = buildInquiryText();
-    postEvent({
-      eventType: "whatsapp_inquiry",
-      items: cartEntries.map((i) => `${i.orderCode}x${i.qty}`),
-    });
-    if (brand.whatsappDigits) {
-      const url = `https://wa.me/${brand.whatsappDigits}?text=${encodeURIComponent(text)}`;
-      window.open(url, "_blank", "noopener,noreferrer");
-    } else {
-      void copyInquiry();
+      await navigator.clipboard.writeText(inquiryText);
+      setCopyResult({ text: inquiryText, copied: true });
+    } catch {
+      setCopyResult({ text: inquiryText, copied: false });
+      setCartOpen(true);
     }
   }
 
-  const currencyHint = currency.secondary
-    ? `${currency.primary.code} / ${currency.secondary.code}`
-    : currency.primary.code;
+  function trackWhatsAppClick() {
+    postEvent({
+      eventType: "whatsapp_inquiry",
+      items: cartEntries.slice(0, 20).map((item) => `${item.orderCode}x${item.qty}`),
+    });
+  }
+
+  const inquiryText = cartEntries.length ? buildInquiryText() : "";
+  const copied = Boolean(copyResult?.copied && copyResult.text === inquiryText);
+  const copyManually = Boolean(copyResult && !copyResult.copied && copyResult.text === inquiryText);
+  const whatsapp = brand.whatsappDigits ? `https://wa.me/${brand.whatsappDigits}` : "";
+  const inquiryHref = whatsapp && inquiryText ? `${whatsapp}?text=${encodeURIComponent(inquiryText)}` : "";
+  const showroomAsset = slot => `/api/share/${encodeURIComponent(share.token)}/brand/${slot}`;
 
   return (
     <div
@@ -593,116 +663,59 @@ export default function ShareCatalogClient({ data }) {
     >
       {share.watermarkEnabled && <WatermarkOverlay text={share.watermarkText} />}
 
-      {/* Brand Showroom Hero */}
-      <section className="relative overflow-hidden border-b border-[#E7E0D7] bg-[radial-gradient(circle_at_top_right,rgba(94,70,57,0.06),transparent_34rem),linear-gradient(180deg,#FFFFFF_0%,#FAF8F5_100%)]">
-        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-9">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#0F274A] text-xs font-bold tracking-wider text-white shadow-xs">
-                  R
-                </span>
-                <span className="text-[11px] font-semibold tracking-[0.24em] text-[#5E4639]">
-                  ROVON · FACTORY SHOWROOM
-                </span>
-                <span className="rounded-full border border-[#DED6CC] bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold tracking-wider text-[#6A5F57] tabular-nums">
-                  #{share.shortCode}
-                </span>
-                <span className="text-[11px] tracking-wide text-[#8A7F76] tabular-nums">
-                  {share.date}
-                </span>
-              </div>
-
-              <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[#231D1A] sm:text-3xl">
-                {share.title}
-              </h1>
-
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#6A5F57] sm:text-[13px]">
-                <span>
-                  Prepared for{" "}
-                  <strong className="font-semibold text-[#231D1A]">{share.customerLabel}</strong>
-                </span>
-                <span className="text-[#D4C9BC]" aria-hidden="true">
-                  /
-                </span>
-                <span>
-                  Quote{" "}
-                  <strong className="font-semibold text-[#231D1A]">{currencyHint}</strong>
-                </span>
-                {brand.moq ? (
-                  <>
-                    <span className="text-[#D4C9BC]" aria-hidden="true">
-                      /
-                    </span>
-                    <span>
-                      MOQ <strong className="font-semibold text-[#231D1A]">{brand.moq} pcs</strong>
-                    </span>
-                  </>
-                ) : null}
-                <span className="text-[#D4C9BC]" aria-hidden="true">
-                  /
-                </span>
-                <span>Factory Direct Wholesale · Shipping Excluded</span>
-                {share.expiresAt ? (
-                  <>
-                    <span className="text-[#D4C9BC]" aria-hidden="true">
-                      /
-                    </span>
-                    <span className="tabular-nums">
-                      Valid until {String(share.expiresAt).slice(0, 10)}
-                    </span>
-                  </>
-                ) : null}
+      <section className="border-b border-[#DDD6CC] bg-[#F0EEE8]">
+        <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {brand.hasOwnerPhoto ? (
+                <img src={showroomAsset("owner")} width="38" height="38" alt="Cason" className="size-9 rounded-full object-cover" />
+              ) : (
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#0F274A] text-sm font-semibold text-white">R</span>
+              )}
+              <div>
+                <p className="text-[10px] font-semibold tracking-[0.14em] text-[#5E544D] uppercase">ROVON Factory Showroom</p>
+                <p className="text-xs text-[#5E544D]"><strong className="text-[#231D1A]">Cason</strong> · Factory Owner · Baigou, China</p>
               </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
-              <div className="hidden rounded-xl border border-[#EAE4DC] bg-white/80 px-3.5 py-2 text-right sm:block">
-                <div className="text-[10px] font-semibold tracking-[0.16em] text-[#8A7F76] uppercase">
-                  Curated Lineup
-                </div>
-                <div className="text-sm font-semibold text-[#231D1A] tabular-nums">
-                  {products.length} Styles
-                  {categories.length > 0 ? ` · ${categories.length} Categories` : ""}
-                </div>
-              </div>
-              {share.allowPdfDownload ? (
-                <a
-                  href={`/api/share/${encodeURIComponent(share.token)}/pdf`}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#D8CFC4] bg-white px-4 text-xs font-semibold text-[#3E342F] shadow-xs transition hover:border-[#B9AA9B] hover:bg-[#FAF8F5]"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>PDF Catalog</span>
-                </a>
-              ) : null}
-              {brand.whatsappDigits ? (
-                <a
-                  href={`https://wa.me/${brand.whatsappDigits}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F274A] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#16365F]"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  <span>Contact Factory</span>
-                </a>
-              ) : null}
-            </div>
+            {whatsapp && (
+              <a href={whatsapp} onClick={trackWhatsAppClick} aria-label="Chat with Cason" className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#C3CBC2] bg-white px-3 text-xs font-semibold text-[#164E38] hover:border-[#164E38]">
+                <MessageCircle className="size-3.5" /> Chat<span className="hidden sm:inline">with Cason</span>
+              </a>
+            )}
           </div>
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+            <h1 className="max-w-3xl text-[clamp(1.35rem,5.5vw,2.5rem)] leading-[1.1] font-semibold tracking-tight text-[#231D1A] break-words">
+              {share.title}
+            </h1>
+            {share.allowPdfDownload && (
+              <a href={`/api/share/${encodeURIComponent(share.token)}/pdf`} className="inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-[#0F274A] underline-offset-4 hover:underline">
+                <Download className="size-3.5" /> PDF catalog
+              </a>
+            )}
+          </div>
+          {(!share.isPublication || brand.moq) && (
+            <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[#5E544D]">
+              {!share.isPublication && <span>Prepared for <strong>{share.customerLabel}</strong></span>}
+              {share.expiresAt && <span>Valid until {String(share.expiresAt).slice(0, 10)}</span>}
+              {brand.moq && <span>MOQ {brand.moq} pcs</span>}
+            </p>
+          )}
         </div>
       </section>
 
       {/* Slim Sticky Filter & Search Bar */}
-      <header className="sticky top-0 z-20 border-b border-[#E7E0D7]/90 bg-white/92 shadow-[0_2px_12px_rgba(35,29,26,0.03)] backdrop-blur-md">
-        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <label className="relative flex-1">
+      <header className="sticky top-0 z-20 border-b border-[#E7E0D7]/90 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <label className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8A7F76]" />
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search item code, SKU, or style (e.g. TR-1001)..."
-                className="h-10 w-full rounded-xl border border-[#E2D9CE] bg-[#FAF9F6] pr-9 pl-10 text-sm text-[#231D1A] placeholder:text-[#9A8F86] outline-none transition focus:border-[#0F274A] focus:bg-white focus:ring-4 focus:ring-[#0F274A]/8"
+                aria-label="Search styles or SKU"
+                placeholder="Search SKU or style"
+                className="h-9 w-full rounded-lg border border-[#E2D9CE] bg-[#FAF9F6] pr-8 pl-10 text-base text-[#231D1A] placeholder:text-[#756A61] outline-none focus:border-[#0F274A] focus:bg-white sm:text-sm"
               />
               {search ? (
                 <button
@@ -718,8 +731,7 @@ export default function ShareCatalogClient({ data }) {
 
             <div className="flex items-center justify-between gap-3 text-xs text-[#736961] sm:justify-end">
               <span className="tabular-nums">
-                Showing <strong className="font-semibold text-[#231D1A]">{filtered.length}</strong> /{" "}
-                {products.length} styles
+                <strong className="font-semibold text-[#231D1A]">{filtered.length}</strong> {filtered.length === 1 ? "style" : "styles"}
               </span>
               {hasActiveFilters ? (
                 <button
@@ -847,30 +859,7 @@ export default function ShareCatalogClient({ data }) {
                   key={product.id}
                   className="group flex flex-col overflow-hidden rounded-2xl border border-[#EAE4DC] bg-white transition duration-200 hover:border-[#D4C9BC] hover:shadow-[0_10px_28px_rgba(35,29,26,0.06)]"
                 >
-                  <button
-                    type="button"
-                    onClick={() => openDetail(product)}
-                    className="relative aspect-[4/4.2] w-full overflow-hidden bg-white p-3 text-left sm:p-4"
-                  >
-                    <img
-                      src={imgSrc(share.token, product.id, 0, "thumb")}
-                      alt={product.label}
-                      loading="lazy"
-                      draggable={false}
-                      className="h-full w-full object-contain transition duration-200 select-none group-hover:scale-[1.02]"
-                    />
-                    {product.imageCount > 1 && (
-                      <span className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-[#231D1A]/72 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
-                        <Images className="h-2.5 w-2.5" />
-                        <span>{product.imageCount}</span>
-                      </span>
-                    )}
-                    {totalSelectedForProduct > 0 && (
-                      <span className="absolute top-2.5 right-2.5 rounded-full bg-emerald-700 px-2 py-0.5 text-[10px] font-semibold text-white shadow-xs tabular-nums">
-                        {totalSelectedForProduct} pcs
-                      </span>
-                    )}
-                  </button>
+                  <CatalogCardPhotos product={product} token={share.token} selected={totalSelectedForProduct} onOpen={openDetail} />
 
                   <div className="flex flex-1 flex-col border-t border-[#F1ECE6] px-3 py-3 sm:px-4 sm:py-3.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1000,10 +989,20 @@ export default function ShareCatalogClient({ data }) {
           </div>
         )}
       </main>
+      <footer className="mx-auto max-w-6xl px-4 pb-7 sm:px-6">
+        <details className="rounded-xl border border-[#E7E0D7] bg-white px-4 py-3">
+          <summary className="cursor-pointer text-sm font-semibold text-[#231D1A]">About our factory</summary>
+          <div className="mt-3 space-y-3">
+            <p className="max-w-lg text-sm leading-relaxed text-[#5E544D]">ROVON is a bag factory in Baigou, China. For wholesale, samples or OEM/ODM projects, you can talk directly with Cason, the factory owner.</p>
+            {brand.hasFactoryPhoto && <img src={showroomAsset("factory")} loading="lazy" alt="Inside the ROVON bag factory" className="max-h-80 w-full rounded-lg object-cover sm:w-auto" />}
+          </div>
+        </details>
+        <p className="mt-3 text-xs text-[#6A5F57]">Wholesale prices · Shipping excluded</p>
+      </footer>
 
       {/* Floating Bottom Inquiry Bar */}
       {cartEntries.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-3 z-40 px-3 sm:bottom-5 sm:px-6">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-5 sm:px-6">
           <div className="pointer-events-auto mx-auto flex max-w-4xl items-center justify-between gap-2.5 rounded-2xl border border-white/12 bg-[#141A26]/95 px-3.5 py-2.5 text-white shadow-[0_14px_40px_rgba(15,23,42,0.32)] backdrop-blur-md sm:gap-4 sm:px-5 sm:py-3">
             <button
               type="button"
@@ -1019,26 +1018,16 @@ export default function ShareCatalogClient({ data }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <span className="text-xs font-medium text-slate-300 tabular-nums sm:text-[13px]">
-                    {cartEntries.length} styles · {totalPcs.toLocaleString("en-US")} pcs
+                    {cartEntries.length} {cartEntries.length === 1 ? "style" : "styles"} · {totalPcs.toLocaleString("en-US")} pcs
                   </span>
                   <span className="text-[11px] font-medium text-blue-300 underline-offset-2 hover:underline">
                     Review list
                   </span>
                 </div>
-                <div className="mt-0.5 truncate text-sm font-semibold tracking-tight text-white tabular-nums sm:text-[15px]">
+                <div className="mt-0.5 text-sm font-semibold tracking-tight break-words text-white tabular-nums sm:text-[15px]">
                   {cartTotals.hasPrimary ? (
                     <>
                       Est. {currency.primary.code} {cartTotals.primaryFormatted}
-                      {currency.secondary && cartTotals.hasSecondary ? (
-                        <span className="ml-1.5 text-xs font-normal text-slate-300">
-                          ({currency.secondary.code} {cartTotals.secondaryFormatted})
-                        </span>
-                      ) : null}
-                      {cartTotals.unpricedCount > 0 ? (
-                        <span className="ml-1.5 text-[11px] font-normal text-amber-300">
-                          +{cartTotals.unpricedCount} TBD
-                        </span>
-                      ) : null}
                     </>
                   ) : (
                     <span className="text-xs font-normal text-slate-300">
@@ -1049,23 +1038,19 @@ export default function ShareCatalogClient({ data }) {
               </div>
             </button>
 
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCartOpen(true)}
-                className="hidden h-10 items-center rounded-xl border border-white/15 bg-white/8 px-3.5 text-xs font-semibold text-white transition hover:bg-white/15 sm:inline-flex"
-              >
-                Inquiry List
-              </button>
-              <button
-                type="button"
-                onClick={sendWhatsApp}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-500 sm:px-4 sm:text-sm"
-              >
-                <MessageCircle className="h-4 w-4" />
-                <span className="hidden sm:inline">Send on WhatsApp</span>
-                <span className="sm:hidden">WhatsApp</span>
-              </button>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {inquiryHref ? (
+                <a href={inquiryHref} onClick={trackWhatsAppClick}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white transition hover:bg-emerald-600 sm:px-4 sm:text-sm">
+                  <MessageCircle className="size-4" /> Send via WhatsApp
+                </a>
+              ) : (
+                <button type="button" onClick={copyInquiry}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-semibold text-[#0F274A] transition hover:bg-slate-100">
+                  {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                  <span aria-live="polite">{copied ? "List copied" : "Copy inquiry list"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1469,17 +1454,22 @@ export default function ShareCatalogClient({ data }) {
                   ) : (
                     <Copy className="h-4 w-4" />
                   )}
-                  <span>{copied ? "Copied List" : "Copy Text"}</span>
+                  <span aria-live="polite">{copied ? "List copied" : "Copy inquiry list"}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={sendWhatsApp}
-                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>Send on WhatsApp</span>
-                </button>
+                {inquiryHref && (
+                  <a href={inquiryHref} onClick={trackWhatsAppClick}
+                    className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-600">
+                    <MessageCircle className="size-4" /> Send via WhatsApp
+                  </a>
+                )}
               </div>
+              {copyManually && (
+                <label className="mt-2 block text-xs font-medium text-[#5E544D]" role="status">
+                  Select and copy the list below.
+                  <textarea readOnly value={inquiryText} onFocus={event => event.currentTarget.select()}
+                    className="mt-1 min-h-24 w-full rounded-lg border border-[#D8CFC4] p-2 text-xs" />
+                </label>
+              )}
             </div>
           </div>
         </div>
