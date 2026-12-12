@@ -70,7 +70,7 @@ npm run build
 ## 生产部署与账号
 
 - 推送 `main` 触发 Vercel 项目 `rovon-business-manager` 自动构建部署；需在 Vercel 配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CATALOG_DATA_SOURCE=unified`（及可选 AI 变量）。
-- 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
+- 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口，确认无效对客画册链接显示失效提示。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
 - 账号在 Supabase Dashboard → Authentication → Users 创建；开通产品手册权限需邮箱已验证并在 `catalog_staff` 表登记对应 Auth 用户 ID 且 `active = true`。
 - 每周从 `/orders` 和 `/customers` 导出 UTF-8 CSV 留底，批量导入或数据维护前先备份。
 

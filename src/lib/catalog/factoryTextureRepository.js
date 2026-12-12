@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import sharp from 'sharp';
 import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
 import { getSupabaseConfig, supabaseFetch, uploadStorageObject, encodeStoragePath } from '@/lib/catalog/supabaseRest';
 import { normalizeCustomTexture, normalizeTextureCrop, TEXTURE_OUTPUT } from '@/lib/catalog/factoryTextureModel';
@@ -28,6 +27,7 @@ async function saveFile(id, source, bytes) {
 }
 export async function uploadFactoryTexture(file, previous, inputCrop) {
   const crop = normalizeTextureCrop(inputCrop), id = randomUUID();
+  const { default: sharp } = await import('sharp');
   let source, sourceId;
   if (file?.size) {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) throw new Error('纹理请选择 3MB 内 JPG、PNG 或 WebP；页面会自动处理较大的原图。');
@@ -56,6 +56,7 @@ export async function validateCustomTextureFiles(registry, previous) {
     const value = material.texture;
     if (value?.type !== 'custom' || old.has(JSON.stringify(value)) || checked.has(value.id)) continue;
     try {
+      const { default: sharp } = await import('sharp');
       const [image, original] = await Promise.all([readCustomTexture(value), readCustomTexture(value, true)]);
       const meta = await sharp(image).metadata();
       if (meta.format !== 'png' || meta.width !== TEXTURE_OUTPUT.width || meta.height !== TEXTURE_OUTPUT.height || !(await sharp(original).metadata()).width) throw new Error('Invalid texture');
