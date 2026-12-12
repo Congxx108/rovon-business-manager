@@ -19,12 +19,15 @@ export function CustomerAutocompleteFields({
   defaultCustomerName = "",
   defaultContact = "",
   defaultCountry = "",
+  defaultCustomerId = null,
 }: {
   defaultCustomerName?: string | null;
   defaultContact?: string | null;
   defaultCountry?: string | null;
+  defaultCustomerId?: string | null;
 }) {
   const [customerName, setCustomerName] = useState(defaultCustomerName ?? "");
+  const [selectedCustomerId, setSelectedCustomerId] = useState(defaultCustomerId);
   const [contact, setContact] = useState(defaultContact ?? "");
   const initialDetectedCountry = detectCountryFromContact(defaultContact);
   const [country, setCountry] = useState(defaultCountry || initialDetectedCountry || "");
@@ -89,6 +92,30 @@ export function CustomerAutocompleteFields({
   }, [activeAnchorRef, visibleSuggestions.length]);
 
   useEffect(() => {
+    function handlePrefill(event: Event) {
+      const detail = (event as CustomEvent<{
+        customerName?: string;
+        companyName?: string;
+        contact?: string;
+        country?: string;
+      }>).detail;
+      if (!detail) return;
+      setSelectedCustomerId(null);
+      const nextName = detail.customerName || detail.companyName || "";
+      if (nextName) setCustomerName(nextName);
+      if (detail.contact) setContact(detail.contact);
+      if (detail.country) {
+        setCountry(detail.country);
+        setCountryTouched(true);
+        window.dispatchEvent(new CustomEvent("rovon-country-change", { detail: detail.country }));
+      }
+      setOpen(false);
+    }
+    window.addEventListener("rovon-prefill-customer", handlePrefill);
+    return () => window.removeEventListener("rovon-prefill-customer", handlePrefill);
+  }, []);
+
+  useEffect(() => {
     function handlePointerDown(event: MouseEvent) {
       const target = event.target as Node;
       if (!rootRef.current?.contains(target) && !dropdownRef.current?.contains(target)) {
@@ -119,6 +146,7 @@ export function CustomerAutocompleteFields({
   }
 
   function chooseCustomer(customer: OrderCustomerSuggestion) {
+    setSelectedCustomerId(customer.id);
     setCustomerName(customer.name);
     setContact(customer.contact ?? "");
     updateCountry(customer.country ?? "", true);
@@ -128,6 +156,7 @@ export function CustomerAutocompleteFields({
 
   return (
     <div ref={rootRef} className="contents">
+      {(selectedCustomerId || defaultCustomerId) ? <input type="hidden" name="customer_id" value={selectedCustomerId ?? ""} /> : null}
       <div ref={nameAnchorRef} className="relative">
         <label className={labelClassName}>
           客户名
@@ -140,6 +169,7 @@ export function CustomerAutocompleteFields({
             }}
             onChange={(event) => {
               const nextName = event.target.value;
+              setSelectedCustomerId(null);
               setCustomerName(nextName);
               setActiveField("name");
               setOpen(nextName.trim().length >= 2);
@@ -162,6 +192,7 @@ export function CustomerAutocompleteFields({
             }}
             onChange={(event) => {
               const nextContact = event.target.value;
+              setSelectedCustomerId(null);
               const nextDetected = detectCountryFromContact(nextContact);
               setContact(nextContact);
               setActiveField("contact");

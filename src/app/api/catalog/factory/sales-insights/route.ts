@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import { requireAuthorizedUser } from "@/lib/catalog/auth";
+import { getDataSource } from "@/lib/catalog/dataSource";
+import { readFactoryProducts } from "@/lib/catalog/factoryRepository";
+import { buildCustomerMatchKey, hongKongToday } from "@/lib/followups";
+import { buildFactorySalesInsights, type SkuOrderItemInput } from "@/lib/sku-analytics";
+import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
+import { readAllPages } from "@/lib/supabase/read-pages";
+import type { CatalogLine } from "@/lib/catalog/sales-selection";
+
+export const runtime = "nodejs";
+
+export async function GET(request: Request) {
+  try {
+    await requireAuthorizedUser(request);
+  } catch (err) {
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 401;
+    return NextResponse.json({ error: err instanceof Error ? err.message : "未授权" }, { status });
+  }
+
+  const url = new URL(request.url);
+  const daysRaw = Number.parseInt(url.searchParams.get("slowDays") ?? "60", 10);
+  const slowDaysThreshold = Number.isFinite(daysRaw) && daysRaw >= 7 && daysRaw <= 365 ? daysRaw : 60;
+
+  try {
+    if (getDataSource() === "unified" && isSupabaseConfigured()) {
+      const result = await getSupabaseAdminClient().rpc("factory_sales_insights_summary", {
+        p_today: hongKongToday(),
+        p_slow_days: slowDaysThreshold,
+      });
+      if (!result.error) return NextResponse.json({ ok: true, insights: result.data });
+      if (result.error.code !== "PGRST202" && result.error.code !== "42883") throw new Error(result.error.message);
+    }
+    const products = await readFactoryProducts();
+    const orderItemsInput: SkuOrderItemInput[] = [];
+
+    let eligibleItems = 0;
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseAdminClient();
+      const [rows, counted] = await Promise.all([
+        readAllPages((from, to) => supabase.from("order_items")
+          .select("id, order_id, quantity, sales_amount_rmb, catalog_snapshot, orders!inner(order_date,customer_name,contact,country)", { count: "exact" })
+          .eq("orders.is_refund_or_cancelled", false)
+          .not("catalog_snapshot", "is", null)
+          .order("id").range(from, to)),
+        supabase.from("order_items").select("id,orders!inner(id)", { count: "exact", head: true })
+          .eq("orders.is_refund_or_cancelled", false),
+      ]);
+      if (counted.error) throw new Error(counted.error.message);
+      eligibleItems = counted.count ?? 0;
+      for (const item of rows) {
+        const order = Array.isArray(item.orders) ? item.orders[0] : item.orders;
+        if (!order) continue;
+        orderItemsInput.push({
+          order_id: item.order_id,
+          order_date: order.order_date,
+          customer_key: buildCustomerMatchKey(order.contact, order.customer_name, order.country) ?? "",
+          quantity: Number(item.quantity),
+          sales_amount_rmb: Number(item.sales_amount_rmb),
+          catalog_snapshot: (item.catalog_snapshot ?? null) as CatalogLine | null,
+        });
+      }
+    }
+
+    const insights = buildFactorySalesInsights({
+      items: orderItemsInput,
+      products,
+      todayYmd: hongKongToday(),
+      slowDaysThreshold,
+    });
+
+    return NextResponse.json({ ok: true, insights: { ...insights, eligibleItems } });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "动销分析加载失败" },
+      { status: 500 },
+    );
+  }
+}

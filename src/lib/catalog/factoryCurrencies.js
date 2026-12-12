@@ -118,9 +118,9 @@ export function formatCurrencyPrice(cny, currency) {
 export function currencyRuleLabel(currency) {
   return currency.exponent < 0 ? `保留 ${-currency.exponent} 位小数` : currency.exponent === 0 ? '整数' : `按 ${(10 ** currency.exponent).toLocaleString('en-US')} 取整`;
 }
-export function currencyDescriptionLines(plan, date) {
-  const selected = [plan.primary, plan.secondary];
-  return [`Version: ${date} | Main: ${plan.primary.code} / Secondary: ${plan.secondary.code}`,
+export function currencyDescriptionLines(plan, date, includeSecondary = true) {
+  const selected = includeSecondary ? [plan.primary, plan.secondary] : [plan.primary];
+  return [`Version: ${date} | Main: ${plan.primary.code}${includeSecondary ? ` / Secondary: ${plan.secondary.code}` : ''}`,
     `Rates: ${selected.filter(c => c.code !== 'CNY').map(c => `1 ${c.code} = CNY ${c.rate}`).join('; ') || 'CNY base price'}`,
     `Rounding: ${selected.map(c => `${c.code} ${c.exponent < 0 ? `${-c.exponent} decimals` : `nearest ${(10 ** c.exponent).toLocaleString('en-US')}`}`).join('; ')}.`,
     'Converted directly from CNY; rounding difference <= CNY 0.50 / pc. Shipping excluded.'];

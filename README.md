@@ -1,74 +1,49 @@
 # ROVON 经营管理系统
 
-面向箱包外贸业务的经营管理系统，覆盖订单、客户、发货、外贸单据和产品手册。 [正式系统](https://rovon-business-manager.vercel.app/)
+面向箱包外贸工厂（老板与助理协作）的经营管理系统，将产品库、定制目录与客户在线画册、外贸单据、订单与分笔收款、发货履约、客户全景跟进和经营看板整合在同一后台。[正式系统](https://rovon-business-manager.vercel.app/)
 
-## 已包含模块
+## 核心模块
 
-- Dashboard 总览：总销售额、订单数、销售数量、平均订单金额、月度销售、国家排行、待发货订单、待跟进客户。
-- 订单管理：订单列表、国家/产品线/月度筛选、新增订单表单。
-- 外贸单据：按需独立制作 PI、CI、装箱单；紧凑录入、原表付款/贸易条款下拉、PI/CI 共用币种账户、可选关联订单、商品图片、混箱计算、PDF 预览/出具及历史版本。
-- 历史订单导入：支持标准 CSV，导入前预览总行数、可导入行数、错误行、销售额和数量合计。
-- 订单编辑：支持修改订单并刷新客户统计；删除采用“标记取消/退款”的安全处理。
-- 客户管理：由订单刷新生成的客户统计列表，支持手动刷新客户统计。
-- 客户详情/跟进：客户详情展示基础信息、自动统计、跟进信息和匹配订单；跟进字段可人工维护。
-- 数据检查：检查订单、客户、发货数据。测试数据清理提供订单预览和确认。
+- **Dashboard 总览** (`/dashboard`)。首屏可直达已发未清、待收尾款、可安排发货和今日到期或逾期跟进列表。销售额、订单数、销量、均单额、趋势和国家排行按所选周期展示。
+- **产品与手册** (`/catalog`)：工厂产品库（发号/规格/颜色/人民币原价）、品类与材质、产品结构统计与款号动销复盘、尾货女包、目录预设、防扩散客户专属在线画册 (`/c/[token]`) 与可选水印 PDF。[操作说明](docs/PRODUCT_CATALOG.md)
+- **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、多产品明细与看图选款、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
+- **外贸单据与装柜估算** (`/trade-documents`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器 (`/trade-documents/calculator`)。[单据规范](docs/TRADE_DOCUMENTS.md)
+- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正）；提供追加式跟进时间线、到期提醒、WhatsApp 直达、历史报价/单据/分享与已购款号全景档案。
+- **数据检查与清理** (`/data-check`、`/data-cleanup`)：订单/客户/发货健康检查、疑似重复客户排查（忽略号码符号与区号差异）、测试数据预览清理。
 
-## 产品手册
-
-使用已获手册权限的经营系统账号登录。桌面侧栏「数据检查」下方直接显示工厂产品库、工厂产品结构统计、品类与材质管理、尾货女包、产品手册和品牌与模板设置。手机端从同一页头切换。工厂规格可用于新增订单以及 PI、CI、装箱单。 [打开手册](https://rovon-business-manager.vercel.app/catalog) · [权限、部署及迁移验收](docs/CATALOG_INTEGRATION.md)
-
-## 每日潜客统计已下线
-
-WA1～WA4 和已接入的社媒账号统一在 SaleSmartly 的「报告 → 客户分析」查看新增潜客。ROVON 用于订单、客户复购与跟进、发货、销售分析、外贸单据和产品手册。
-
-2026-01-06 至 2026-11-24 的 222 条历史记录保存在 `ROVON_daily_leads_2026-12-11.csv`，涵盖 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。Supabase 迁移 `20261211053845_drop_retired_daily_leads.sql` 已删除 `daily_leads` 表及专用函数。
-
-本地备份位于 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`。通过 Git 迁移项目时，单独复制该 CSV，文件已加入本地 Git 忽略规则。
+> 每日潜客统计已迁移至 SaleSmartly 统一查看；2026-01-06 至 2026-11-24 的 222 条历史记录备份在本地 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`（不入 Git）。
 
 ## 本地运行
 
-外贸单据的使用方法、数据边界和模板维护见 [docs/TRADE_DOCUMENTS.md](docs/TRADE_DOCUMENTS.md)。客户要求时才制作，不要求每笔订单有 PI，也不要求 PI 成单。
-
-1. 安装依赖：
+1. 安装依赖并配置环境变量：
 
 ```bash
 npm install
-```
-
-2. 复制环境变量：
-
-```bash
 copy .env.example .env.local
 ```
 
-3. 填写 `.env.local`：
+2. 在 `.env.local` 填入必需项：
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+CATALOG_DATA_SOURCE=unified
 ```
 
-系统使用 Supabase Auth 做登录保护。`NEXT_PUBLIC_SUPABASE_ANON_KEY` 用于登录 session，服务端仍使用 `SUPABASE_SERVICE_ROLE_KEY` 读写开启 RLS 的表。不要把 service role key 放到任何 `NEXT_PUBLIC_` 变量里。
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` 负责登录会话；服务端统一使用 `SUPABASE_SERVICE_ROLE_KEY` 读写 RLS 表，密钥禁止暴露到客户端或提交 Git。
+- 本地调试产品手册时可改用 `CATALOG_DATA_SOURCE=local` 并设置 `CATALOG_LOCAL_ROOT=<工作区外目录>`。
+- 可选 AI 增强（未配置时核心业务按确定性规则运行）：`AI_OCR_API_KEY`、`AI_OCR_API_URL`、`AI_OCR_MODEL`。
 
-4. 启动开发服务：
+3. 启动开发服务并访问 `http://localhost:3000/dashboard`：
 
 ```bash
 npm run dev
 ```
 
-打开 `http://localhost:3000/dashboard`。
+## 数据库迁移
 
-## Supabase migration
-
-按顺序执行 `supabase/migrations` 中的迁移。初始化迁移文件如下。
-
-```text
-supabase/migrations/20260627052249_init_rovon_core.sql
-supabase/migrations/20260627054338_phase2_core_business_loop.sql
-```
-
-如果使用 Supabase CLI：
+按文件名顺序在目标 Supabase 项目执行 `supabase/migrations/` 下的全部 SQL（Vercel 部署不会自动执行数据库迁移）：
 
 ```bash
 npx supabase login
@@ -76,107 +51,38 @@ npx supabase link --project-ref your-project-ref
 npx supabase db push
 ```
 
-也可以在 Supabase Dashboard 的 SQL Editor 中执行该 migration 文件内容。
+也可在 Supabase Dashboard → SQL Editor 中按序执行。完整迁移列表与表结构见 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)。
 
-## 构建检查
+已有库升级时，按顺序应用尚未执行的迁移。已登记分笔台账的订单会按现有台账重算收款状态；无分笔记录的旧订单保留原付款汇总。历史疑似重复客户保留各自档案，供人工核对。
+
+2026-12-12 全链路升级依次应用目录分享、分笔台账、客户跟进和附件基础四项迁移，再应用收发款保护至事务导入六项迁移。以目标库的迁移记录和实际表结构确认待执行项。生产早期手工建表的迁移记录可能不齐，应核对存量结构后再执行。[迁移清单](PROJECT_CONTEXT.md#34-迁移文件列表supabasemigrations)
+
+## 构建与测试
 
 ```bash
+npx tsc --noEmit
 npm run lint
 npm run build
 ```
 
-## 真实数据导入流程
+专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`）见 `package.json`。
 
-1. 先确认 Supabase migration 已执行完成：
+## 生产部署与账号
 
-```bash
-npx supabase db push
-```
+- 推送 `main` 触发 Vercel 项目 `rovon-business-manager` 自动构建部署；需在 Vercel 配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CATALOG_DATA_SOURCE=unified`（及可选 AI 变量）。
+- 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
+- 账号在 Supabase Dashboard → Authentication → Users 创建；开通产品手册权限需邮箱已验证并在 `catalog_staff` 表登记对应 Auth 用户 ID 且 `active = true`。
+- 每周从 `/orders` 和 `/customers` 导出 UTF-8 CSV 留底，批量导入或数据维护前先备份。
 
-也可以在 Supabase Dashboard 的 SQL Editor 中手动执行 `supabase/migrations` 下的 SQL 文件。
+## 文档索引
 
-2. 配置 `.env.local`：
-
-```bash
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-```
-
-3. 启动本地程序：
-
-```bash
-npm run dev
-```
-
-4. 如有测试数据，先进入 `/data-check` 查看检查结果，再进入 `/data-cleanup` 预览并清理明确测试数据。清理前需要输入确认文字，不会直接清空真实数据。
-
-5. 从 Excel 导出 CSV。建议另存为 CSV UTF-8；如果是中文 Windows 常见的 GBK/ANSI CSV，系统也会尝试自动识别。
-
-6. 先进入 `/orders/import` 下载订单导入模板，按模板整理历史订单 CSV 后上传。导入前核对字段映射、默认国家/产品线是否会被使用、新增/更新订单数量、错误行和 WhatsApp 科学计数法提示。
-
-7. 订单导入后检查 `/customers` 和 `/dashboard`，确认客户统计、总销售额、订单数、销售数量是否合理。
-
-## Vercel 部署
-
-经营仓库的 `main` 触发 Vercel 项目 `rovon-business-manager` 的生产部署。项目根目录使用 Next.js 配置，环境变量如下。
-
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `CATALOG_DATA_SOURCE=unified`
-
-新环境按迁移历史补齐对应 SQL。Vercel 部署负责应用构建，Supabase 迁移由数据库维护流程单独执行。生产登记版本与验证方法见 [产品手册整合](docs/CATALOG_INTEGRATION.md#生产切换和验收记录)。
-
-## 创建登录账号
-
-1. 进入 Supabase Dashboard。
-2. 打开 Authentication。
-3. 进入 Users。
-4. 点击 Add user。
-5. 输入邮箱和密码。
-6. 经营系统使用管理员创建的账号。产品手册权限要求已验证邮箱，并在经营库的 `catalog_staff` 登记该 Auth 用户 ID 和启用状态。
-
-## 数据备份建议
-
-1. 每周至少进入 `/orders` 导出一次订单 CSV。
-2. 每周至少进入 `/customers` 导出一次客户 CSV。
-3. 大规模修改订单或客户跟进数据前，先导出 CSV 备份。
-4. `SUPABASE_SERVICE_ROLE_KEY` 仅限获授权的服务端配置，避免公开或提交到代码仓库。
-
-## 部署前安全提醒
-
-1. 当前系统使用 `SUPABASE_SERVICE_ROLE_KEY` 在服务端读写数据。
-2. 如果只在本地电脑使用，风险相对较低，但仍要保护好 `.env.local`。
-3. 部署验收检查登录保护和手册成员授权。助理通过经营系统账号访问已授权模块。
-4. 不要把没有登录保护的经营管理系统公开给任何人访问。
-5. `SUPABASE_SERVICE_ROLE_KEY` 不能暴露到浏览器端，不能放入任何 `NEXT_PUBLIC_` 环境变量。
-
-## 部署前检查
-
-1. 已配置 `NEXT_PUBLIC_SUPABASE_URL`。
-2. 已配置 `NEXT_PUBLIC_SUPABASE_ANON_KEY`。
-3. 已配置 `SUPABASE_SERVICE_ROLE_KEY`。
-4. `/login` 登录页面可用。
-5. 未登录访问 `/dashboard` 会跳转到 `/login`。
-6. 已登录后能访问 Dashboard、订单、客户、外贸单据和数据检查页面。
-7. 点击左侧导航底部的退出登录后，不能继续访问系统页面。
-8. 手册成员可从统一导航直达六项，普通经营账号使用已授权的经营模块。
-
-## 部署上线后注意事项
-
-1. 不要把 Vercel 后台权限随意给别人。
-2. 不要把 Supabase service role key 发给任何人。
-3. 助理只需要系统登录账号，不需要 Supabase、Vercel 或 GitHub 权限。
-4. 每周导出一次订单、客户 CSV 作为备份。
-5. 大规模修改或重新导入前，先导出备份。
-6. 如果线上出现异常，先不要重复导入数据，先检查 Vercel Logs 和 Supabase 数据。
-
-## 设计说明
-
-- 第三阶段新增 CSV 导入。Excel 暂时请先另存为 CSV；导入预览在浏览器端完成，提交后服务端会再次校验。
-- 订单导入字段映射：`时间`、`Whatsapp号码`、`姓名`、`销售额`、`个数`、`备注`、`合同号`、`国家/渠道`、`产品线`。
-- 订单销售统计使用 `sales_amount_effective_rmb` 生成列：取消/退款订单为 `0`，否则等于 `sales_amount_rmb`。
-- 客户统计由 `refresh_customers_from_orders()` 从有效订单汇总生成。匹配规则为优先 `contact`，没有 `contact` 时使用 `customer_name + country`。新增订单成功后会自动刷新客户统计，客户页也提供手动刷新入口。
-- `main_product_line` 第二阶段取该客户最近一笔有效订单的产品线，逻辑简单稳定，后续需要时再升级为“出现次数最多”。
-- 第四阶段新增编辑能力。订单编辑保存后调用 `refresh_customers_from_orders()`。客户只允许编辑人工跟进字段，不手动改自动统计字段。
+| 文档 | 内容 |
+| --- | --- |
+| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | 系统架构、路由与代码地图、数据库表/函数/迁移、业务计算口径 |
+| [AGENT.md](AGENT.md) | AI 与维护者交接规范、业务边界、开发与 UI 约束、排障速查 |
+| [docs/PRODUCT_CATALOG.md](docs/PRODUCT_CATALOG.md) | 工厂产品库、发号、预设、客户防扩散画册 `/c/[token]` 与动销复盘 |
+| [docs/TRADE_DOCUMENTS.md](docs/TRADE_DOCUMENTS.md) | PI/CI/装箱单、箱规模板、装柜 CBM 估算与 PDF 模板边界 |
+| [docs/ORDER_NUMBERING.md](docs/ORDER_NUMBERING.md) | 订单月度短编号、别名、CSV 导入与列表列宽规则 |
+| [docs/CATALOG_INTEGRATION.md](docs/CATALOG_INTEGRATION.md) | 2026-12-11 手册并库历史迁移与回退记录 |
+| [docs/FUNCTIONAL_ROADMAP_SUGGESTIONS.md](docs/FUNCTIONAL_ROADMAP_SUGGESTIONS.md) | 功能演进落地状态与后续可选方向 |
+| [CHANGELOG.md](CHANGELOG.md) | 按时间倒序的变更记录 |

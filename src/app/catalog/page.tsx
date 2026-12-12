@@ -7,6 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { authorizeCatalogUser } from "@/lib/catalog/auth";
 import { catalogEnabled, getDataSource } from "@/lib/catalog/dataSource";
 import { catalogModule } from "@/lib/catalog/navigation";
+import { getCustomerById } from "@/lib/data";
+import { isItemId } from "@/lib/catalog/sales-selection";
 import CatalogWorkspace from "./CatalogWorkspace";
 import SessionRecovery from "./SessionRecovery";
 import "./catalog.css";
@@ -33,11 +35,15 @@ export default async function CatalogPage({ searchParams }: PageProps<"/catalog"
     );
   }
 
+  const query = await searchParams;
+  const customerId = typeof query.customer === "string" ? query.customer : "";
+  const { data: customer } = customerId && isItemId(customerId) ? await getCustomerById(customerId) : { data: null };
   return (
-    <CatalogNavigationProvider initialModule={catalogModule((await searchParams).module)}>
+    <CatalogNavigationProvider initialModule={catalogModule(query.module)}>
       <AppShell catalogAccess>
         <div className="catalog-workspace">
-          <CatalogWorkspace userId={user.id} directTemplateUpload={getDataSource() === "unified"} />
+          <CatalogWorkspace userId={user.id} directTemplateUpload={getDataSource() === "unified"}
+            shareCustomer={customer ? { id: customer.id, name: customer.name, contact: customer.contact } : null} />
           <SessionRecovery userId={user.id} email={user.email ?? ""} />
         </div>
       </AppShell>

@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/app-shell";
 import { CsvExportButton } from "@/components/csv-export-button";
 import { MarkShippedForm } from "@/components/mark-shipped-form";
+import { RecordPaymentForm } from "@/components/record-payment-form";
 import { PageHeader } from "@/components/page-header";
 import { StatusNote } from "@/components/status-note";
 import { Badge, Button, FilterBar, inputClassName, labelClassName, tableHeadClassName, tableShellClassName } from "@/components/ui";
@@ -8,7 +9,7 @@ import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { getOrderFilterOptions, getOrders } from "@/lib/data";
 import { isPendingShippingStatus } from "@/lib/shipping";
-import { formatPaymentCurrency } from "@/lib/payment";
+import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import type { CSSProperties } from "react";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,9 @@ export default async function OrdersPage({
     month?: string;
     shippingStatus?: string;
     pendingShipping?: string;
+    pendingBalance?: string;
+    ready?: string;
+    shippedUnpaid?: string;
     search?: string;
     page?: string;
     savedOrderNo?: string;
@@ -32,7 +36,7 @@ export default async function OrdersPage({
   const currentPage = Math.max(1, Number(page ?? "1") || 1);
   const offset = (currentPage - 1) * pageSize;
   const search = filters.search?.trim();
-  const hasOtherFilters = [filters.country, filters.productLine, filters.month, filters.shippingStatus, filters.pendingShipping].some((value) => value?.trim());
+  const hasOtherFilters = [filters.country, filters.productLine, filters.month, filters.shippingStatus, filters.pendingShipping, filters.pendingBalance, filters.ready, filters.shippedUnpaid].some((value) => value?.trim());
   const hasFilters = Boolean(search || hasOtherFilters);
   const searchOnlyHref = `/orders?${new URLSearchParams({ search: search ?? "" })}`;
   const [result, filterOptions, exportResult] = await Promise.all([
@@ -108,6 +112,7 @@ export default async function OrdersPage({
         <div className="list-filter-actions">
           <Button type="submit">筛选</Button>
           <Button href="/orders?pendingShipping=1" variant="warning">待发货订单</Button>
+          <Button href="/orders?pendingBalance=1" variant={filters.pendingBalance === "1" ? "danger" : "secondary"}>待收尾款</Button>
           <Button href="/orders" variant="secondary">清空</Button>
         </div>
       </form>
@@ -157,13 +162,32 @@ export default async function OrdersPage({
             {result.data.length ? (
               result.data.map((order) => {
                 const isRepeatOrder = repeatOrderIds.has(order.id);
+                const balance = computeOrderBalance(order);
+                const showShipButton = !order.is_refund_or_cancelled && isPendingShippingStatus(order.shipping_status);
+                const showPaymentButton = !order.is_refund_or_cancelled && balance.isPendingBalance && (filters.pendingBalance === "1" || !showShipButton);
                 return (
                 <tr key={order.id} className={orderRowClassName(order)}>
                   <td className={stickyActionCellClassName}>
                     <div className="order-list-actions">
                       <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-8 px-3">编辑</Button>
                       <Button href={`/trade-documents?order=${order.id}`} variant="ghost" className="h-8 px-3">单据（可选）</Button>
-                      {!order.is_refund_or_cancelled && isPendingShippingStatus(order.shipping_status) ? (
+                      {showPaymentButton ? (
+                        <RecordPaymentForm
+                          orderId={order.id}
+                          orderNo={order.order_no}
+                          customerName={order.customer_name}
+                          country={order.country}
+                          salesAmountRmb={balance.effectiveSales}
+                          paidAmountRmb={balance.paidRmb}
+                          waivedAmountRmb={balance.waivedRmb}
+                          defaultCurrency={order.payment_currency}
+                          defaultRmbMethod={order.rmb_payment_method}
+                          shippingStatus={order.shipping_status}
+                          returnTo={filters.pendingBalance === "1" ? "/orders?pendingBalance=1" : "/orders"}
+                          triggerLabel="收尾款"
+                          triggerClassName="order-list-shipping-trigger"
+                        />
+                      ) : showShipButton ? (
                         <MarkShippedForm
                           orderId={order.id}
                           triggerClassName="order-list-shipping-trigger"
@@ -179,6 +203,9 @@ export default async function OrdersPage({
                           country={order.country}
                           quantity={order.quantity}
                           salesAmountRmb={Number(order.sales_amount_rmb ?? 0)}
+                          paymentStatus={order.payment_status}
+                          depositAmountRmb={Number(order.deposit_amount_rmb ?? 0)}
+                          balanceRmb={balance.balanceRmb}
                         />
                       ) : null}
                     </div>

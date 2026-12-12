@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { orderImportSummary, type ParsedOrderImportRow } from "@/lib/imports";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -25,6 +26,7 @@ export type OrderImportPreviewState = {
 };
 
 export async function getOrderImportPreviewAction(orderNos: string[]): Promise<OrderImportPreviewState> {
+  await requireUser();
   const uniqueOrderNos = Array.from(new Set(orderNos.map((orderNo) => orderNo.trim()).filter(Boolean)));
   if (!uniqueOrderNos.length) return { existingOrderNos: [] };
 
@@ -38,6 +40,7 @@ export async function getOrderImportPreviewAction(orderNos: string[]): Promise<O
 }
 
 export async function importOrdersAction(_previousState: OrderImportState | null, formData: FormData): Promise<OrderImportState> {
+  await requireUser();
   const rawRows = formData.get("rows");
   if (typeof rawRows !== "string" || !rawRows) {
     return { ok: false, message: "没有可导入的数据，请先选择 CSV 并确认预览。" };
@@ -88,23 +91,72 @@ export async function importOrdersAction(_previousState: OrderImportState | null
     quantity: row.quantity,
     sales_amount_rmb: row.sales_amount_rmb,
     order_status: "已成交",
-    payment_status: "已付全款",
-    deposit_amount_rmb: 0,
-    payment_currency: row.payment_currency,
-    rmb_payment_method: row.rmb_payment_method,
-    payment_remark: row.payment_remark,
     shipping_status: row.shipping_status,
     shipping_method: row.shipping_method,
     shipping_company: row.shipping_company,
     tracking_no: row.tracking_no,
     shipping_date: row.shipping_date,
     shipping_remark: row.shipping_remark,
-    is_refund_or_cancelled: false,
     remark: row.remark,
   }));
+  const completeImport = (): OrderImportState => {
+    revalidatePath("/orders");
+    revalidatePath("/customers");
+    revalidatePath("/dashboard");
+    return {
+      ok: true,
+      message: "订单导入完成，客户统计已刷新。",
+      summary: { ...orderImportSummary(rows), importedRows: validRows.length },
+    };
+  };
+  const atomic = await supabase.rpc("import_business_orders", {
+    p_rows: payload.map((order, index) => {
+      const row = validRows[index];
+      return {
+        id: resolved.get(row.order_no)?.order_id ?? null,
+        order: {
+          ...order,
+          payment_status: "已付全款",
+          deposit_amount_rmb: 0,
+          payment_currency: row.payment_currency,
+          rmb_payment_method: row.rmb_payment_method,
+          payment_remark: row.payment_remark,
+          is_refund_or_cancelled: false,
+        },
+      };
+    }),
+  });
+  if (!atomic.error) return completeImport();
+  const missingAtomicImport = atomic.error.code === "PGRST202" ||
+    (atomic.error.code === "42883" && /import_business_orders/i.test(atomic.error.message));
+  if (!missingAtomicImport) {
+    return { ok: false, message: `订单导入失败：${atomic.error.message}` };
+  }
 
-  const { error } = await supabase.from("orders").upsert(payload, { onConflict: "order_no" });
-  if (error) return { ok: false, message: `订单导入失败：${error.message}` };
+
+  const newOrders = payload.flatMap((order, index) => {
+    const row = validRows[index];
+    if (resolved.has(row.order_no)) return [];
+    return [{
+      ...order,
+      payment_status: "已付全款",
+      deposit_amount_rmb: 0,
+      payment_currency: row.payment_currency,
+      rmb_payment_method: row.rmb_payment_method,
+      payment_remark: row.payment_remark,
+      is_refund_or_cancelled: false,
+    }];
+  });
+  for (const [index, order] of payload.entries()) {
+    const existing = resolved.get(validRows[index].order_no);
+    if (!existing) continue;
+    const { error } = await supabase.from("orders").update(order).eq("id", existing.order_id);
+    if (error) return { ok: false, message: `更新订单 ${order.order_no} 失败：${error.message}` };
+  }
+  if (newOrders.length) {
+    const { error } = await supabase.from("orders").insert(newOrders);
+    if (error) return { ok: false, message: `新增订单导入失败：${error.message}` };
+  }
 
   try {
     resolved = await resolveOrderNumbers(supabase, validRows.map((row) => row.order_no));
@@ -142,17 +194,5 @@ export async function importOrdersAction(_previousState: OrderImportState | null
 
   await refreshCustomersFromOrders();
 
-  revalidatePath("/orders");
-  revalidatePath("/customers");
-  revalidatePath("/dashboard");
-
-  const summary = orderImportSummary(rows);
-  return {
-    ok: true,
-    message: "订单导入完成，客户统计已刷新。",
-    summary: {
-      ...summary,
-      importedRows: validRows.length,
-    },
-  };
+  return completeImport();
 }

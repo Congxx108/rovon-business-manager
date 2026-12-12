@@ -1,6 +1,11 @@
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
+import { readAllPages } from "@/lib/supabase/read-pages";
 import { PENDING_SHIPPING_STATUSES, SHIPPING_STATUSES } from "@/lib/shipping";
-import type { Customer, Order, OrderItem } from "@/lib/types";
+import { computeOrderBalance, roundRmb } from "@/lib/payment";
+import { findSuspectedDuplicateCustomers, type DuplicateCustomerGroup } from "@/lib/customer-dedup";
+import { buildCustomerMatchKey, hongKongToday, type CustomerQuoteRecord } from "@/lib/followups";
+import type { Customer, CustomerFollowup, Order, OrderItem, OrderPayment } from "@/lib/types";
+import type { TradeDocument } from "@/lib/trade-documents/model";
 
 export type DataResult<T> = {
   data: T;
@@ -20,6 +25,9 @@ export type OrderFilters = {
   month?: string;
   shippingStatus?: string;
   pendingShipping?: string;
+  pendingBalance?: string;
+  ready?: string;
+  shippedUnpaid?: string;
   search?: string;
 };
 
@@ -68,6 +76,7 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
   const month = cleanFilter(filters.month);
   const shippingStatus = cleanFilter(filters.shippingStatus);
   const pendingShipping = cleanFilter(filters.pendingShipping);
+  const pendingBalance = cleanFilter(filters.pendingBalance);
   const search = cleanFilter(filters.search);
 
   if (country) query = query.eq("country", country);
@@ -75,6 +84,16 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
   if (shippingStatus) query = query.eq("shipping_status", shippingStatus);
   if (pendingShipping === "1") {
     query = query.eq("is_refund_or_cancelled", false).in("shipping_status", [...PENDING_SHIPPING_STATUSES]);
+  }
+  if (pendingBalance === "1") {
+    query = query.eq("is_refund_or_cancelled", false).eq("payment_status", "定金");
+  }
+  if (filters.ready === "1") {
+    query = query.eq("is_refund_or_cancelled", false).eq("payment_status", "已付全款")
+      .in("shipping_status", [...PENDING_SHIPPING_STATUSES]);
+  }
+  if (filters.shippedUnpaid === "1") {
+    query = query.eq("is_refund_or_cancelled", false).eq("payment_status", "定金").in("shipping_status", ["部分发货", "已发货"]);
   }
   if (month) {
     query = query.gte("order_date", `${month}-01`).lt("order_date", nextMonth(month));
@@ -162,6 +181,25 @@ export async function getOrderItemsByOrderId(order: Order): Promise<DataResult<O
   ]);
 }
 
+export async function getOrderPaymentsByOrderId(orderId: string): Promise<DataResult<OrderPayment[]> & { tableMissing?: boolean }> {
+  if (!isSupabaseConfigured()) return emptyResult([]);
+
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("order_payments")
+    .select("*")
+    .eq("order_id", orderId)
+    .order("payment_date", { ascending: true })
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    const missing = /order_payments/i.test(error.message) && (/does not exist|schema cache|Could not find/i.test(error.message));
+    if (missing) return { ...emptyResult([]), tableMissing: true };
+    return emptyResult([], error.message);
+  }
+  return emptyResult((data ?? []) as OrderPayment[]);
+}
+
 export async function getOrderFilterOptions(): Promise<DataResult<OrderFilterOptions>> {
   const fallback: OrderFilterOptions = { countries: [], productLines: [], months: [], shippingStatuses: [...SHIPPING_STATUSES] };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
@@ -194,6 +232,8 @@ export type CustomerFilters = {
   valueLevel?: string;
   country?: string;
   search?: string;
+  stage?: string;
+  dueOnly?: string;
 };
 
 export type CustomerFilterOptions = {
@@ -202,33 +242,268 @@ export type CustomerFilterOptions = {
   countries: string[];
 };
 
-export async function getCustomers(filters: CustomerFilters = {}, limit = 200): Promise<DataResult<Customer[]>> {
-  if (!isSupabaseConfigured()) return emptyResult([]);
+export async function getCustomers(filters: CustomerFilters = {}, limit = 60, offset = 0) {
+  if (!isSupabaseConfigured()) return { ...emptyResult<Customer[]>([]), count: 0 };
 
   const supabase = getSupabaseAdminClient();
   let query = supabase
     .from("customers")
-    .select("*")
+    .select("*", { count: "exact" })
     .order("total_sales_rmb", { ascending: false })
-    .limit(limit);
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(offset, offset + limit - 1);
 
   const followPriority = cleanFilter(filters.followPriority);
   const valueLevel = cleanFilter(filters.valueLevel);
   const country = cleanFilter(filters.country);
   const search = cleanFilter(filters.search);
+  const stage = cleanFilter(filters.stage);
+  const dueOnly = cleanFilter(filters.dueOnly);
 
   if (followPriority) query = query.eq("follow_priority", followPriority);
   if (valueLevel) query = query.eq("customer_value_level", valueLevel);
   if (country) query = query.eq("country", country);
+  if (stage === "prospect") query = query.eq("total_orders", 0);
+  if (stage === "ordered") query = query.gt("total_orders", 0);
+  if (dueOnly === "1" || dueOnly === "today") {
+    const cutoff = addDays(hongKongToday(), dueOnly === "today" ? 0 : 7);
+    query = query.lte("next_follow_date", cutoff);
+  }
   if (search) {
     const escaped = escapeLike(search);
-    query = query.or(`name.ilike.%${escaped}%,contact.ilike.%${escaped}%`);
+    const pattern = '"%' + escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '%"';
+    query = query.or("name.ilike." + pattern + ",contact.ilike." + pattern);
   }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
 
+  if (error) return { ...emptyResult<Customer[]>([], error.message), count: 0 };
+  return { ...emptyResult((data ?? []) as Customer[]), count: count ?? data?.length ?? 0 };
+}
+
+export async function getCustomerCounts() {
+  const empty = { all: 0, ordered: 0, prospect: 0, due: 0 };
+  if (!isSupabaseConfigured()) return emptyResult(empty);
+  const supabase = getSupabaseAdminClient();
+  const count = () => supabase.from("customers").select("id", { count: "exact", head: true });
+  const [all, ordered, prospect, due] = await Promise.all([
+    count(), count().gt("total_orders", 0), count().eq("total_orders", 0),
+    count().lte("next_follow_date", addDays(hongKongToday(), 7)),
+  ]);
+  return emptyResult(
+    { all: all.count ?? 0, ordered: ordered.count ?? 0, prospect: prospect.count ?? 0, due: due.count ?? 0 },
+    all.error?.message ?? ordered.error?.message ?? prospect.error?.message ?? due.error?.message,
+  );
+}
+
+export async function getDueFollowCustomers(limit = 12): Promise<DataResult<Customer[]>> {
+  if (!isSupabaseConfigured()) return emptyResult([]);
+  const supabase = getSupabaseAdminClient();
+  const cutoff = addDays(hongKongToday(), 7);
+  const { data, error } = await supabase
+    .from("customers")
+    .select("*")
+    .not("next_follow_date", "is", null)
+    .lte("next_follow_date", cutoff)
+    .order("next_follow_date", { ascending: true })
+    .order("total_sales_rmb", { ascending: false })
+    .limit(limit);
   if (error) return emptyResult([], error.message);
   return emptyResult((data ?? []) as Customer[]);
+}
+
+export async function getCustomerFollowups(customerId: string): Promise<DataResult<CustomerFollowup[]> & { tableMissing?: boolean }> {
+  if (!isSupabaseConfigured()) return emptyResult([]);
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("customer_followups")
+    .select("*")
+    .eq("customer_id", customerId)
+    .order("follow_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    const missing = /customer_followups/i.test(error.message) && /does not exist|schema cache|Could not find/i.test(error.message);
+    if (missing) return { ...emptyResult([]), tableMissing: true };
+    return emptyResult([], error.message);
+  }
+  return emptyResult((data ?? []) as CustomerFollowup[]);
+}
+
+export type CustomerPurchasedSku = {
+  orderCode: string;
+  catalogSku: string;
+  title: string;
+  specification: string;
+  referenceCny: number | null;
+  totalQty: number;
+  totalSalesRmb: number;
+  lastOrderDate: string;
+  orderCount: number;
+};
+
+export type CustomerShareRecord = {
+  id: string;
+  token: string;
+  shortCode: string;
+  title: string;
+  customerLabel: string;
+  status: string;
+  viewCount: number;
+  lastViewedAt: string | null;
+  createdAt: string;
+  topClickedSkus: Array<{ sku: string; count: number }>;
+};
+
+export type CustomerPanoramicData = {
+  tradeDocuments: TradeDocument[];
+  quoteHistory: CustomerQuoteRecord[];
+  purchasedSkus: CustomerPurchasedSku[];
+  shareLinks: CustomerShareRecord[];
+};
+
+export async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Promise<CustomerPanoramicData> {
+  if (!isSupabaseConfigured()) {
+    return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [] };
+  }
+  const supabase = getSupabaseAdminClient();
+  const orderIds = orders.map((o) => o.id);
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const contactKey = buildCustomerMatchKey(customer.contact);
+
+  const [matchedDocs, orderItems, sharesRaw] = await Promise.all([
+    readAllPages<TradeDocument>((from, to) => supabase.rpc("find_customer_trade_documents", { p_customer_id: customer.id }, { count: "exact" })
+      .select("*").order("document_date", { ascending: false }).order("id").range(from, to))
+      .catch(async () => {
+        const docs = await readAllPages<TradeDocument>((from, to) => supabase.from("trade_documents")
+          .select("*", { count: "exact" }).order("document_date", { ascending: false }).order("id").range(from, to)).catch(() => []);
+        const piIds = new Set(orders.map(order => order.source_pi_id).filter(Boolean));
+        return docs.filter(doc => {
+          if (doc.customer_id) return doc.customer_id === customer.id;
+          if (doc.order_id) return orderById.has(doc.order_id);
+          if (piIds.has(doc.id)) return true;
+          return Boolean(contactKey && [doc.data?.buyer?.phone, doc.data?.buyer?.contact]
+            .some(value => buildCustomerMatchKey(value) === contactKey));
+        });
+      }),
+    Promise.all(Array.from({ length: Math.ceil(orderIds.length / 50) }, (_, index) =>
+      readAllPages<OrderItem>((from, to) => supabase.from("order_items").select("*", { count: "exact" })
+        .in("order_id", orderIds.slice(index * 50, (index + 1) * 50))
+        .order("sort_order").order("id").range(from, to)),
+    )).then(values => values.flat()).catch(() => []),
+    import("@/lib/catalog/catalogShareRepository")
+      .then(mod => mod.listCatalogShares())
+      .catch(() => []),
+  ]);
+
+  const quoteHistory: CustomerQuoteRecord[] = [];
+  for (const doc of matchedDocs) {
+    if (doc.document_type === "packing" || doc.status === "void") continue;
+    const currency = doc.data?.currency || "USD";
+    const items = Array.isArray(doc.data?.items) ? doc.data.items : [];
+    for (const item of items) {
+      const unitPrice = String(item.unit_price ?? "").trim();
+      if (!unitPrice && !item.catalog_snapshot) continue;
+      quoteHistory.push({
+        id: `doc-${doc.id}-${item.id}`,
+        date: doc.document_date,
+        source: doc.document_type === "pi" ? "PI" : "CI",
+        sourceNo: doc.document_no,
+        sourceHref: `/trade-documents/${doc.id}`,
+        skuOrModel: item.catalog_snapshot?.orderCode || item.model || "-",
+        description: item.description || item.chinese_name || item.catalog_snapshot?.title || "-",
+        quantity: item.quantity ? `${item.quantity} ${item.unit || "pcs"}` : "-",
+        unitPriceText: unitPrice ? `${currency} ${unitPrice}` : "未填单价",
+        referenceCny: item.catalog_snapshot?.referenceCny ?? null,
+        status: doc.status === "issued" ? `已出具 v${doc.current_version}` : "草稿",
+      });
+    }
+  }
+
+  const skuMap = new Map<string, CustomerPurchasedSku>();
+
+  for (const item of orderItems) {
+    const order = orderById.get(item.order_id);
+    if (!order || order.is_refund_or_cancelled) continue;
+    const snap = item.catalog_snapshot;
+    if (snap) {
+      const avgRmb = item.quantity > 0 ? roundRmb(Number(item.sales_amount_rmb ?? 0) / item.quantity) : 0;
+      quoteHistory.push({
+        id: `ord-${item.id}`,
+        date: order.order_date,
+        source: "订单",
+        sourceNo: order.order_no,
+        sourceHref: `/orders/${order.id}/edit`,
+        skuOrModel: snap.orderCode,
+        description: snap.title || snap.category || item.product_line,
+        quantity: `${item.quantity} 件`,
+        unitPriceText: avgRmb > 0 ? `折均 ¥${avgRmb}` : `小计 ¥${item.sales_amount_rmb}`,
+        referenceCny: snap.referenceCny ?? null,
+        status: order.payment_status,
+      });
+
+      const key = snap.orderCode;
+      const prev = skuMap.get(key);
+      if (prev) {
+        prev.totalQty += Number(item.quantity ?? 0);
+        prev.totalSalesRmb = roundRmb(prev.totalSalesRmb + Number(item.sales_amount_rmb ?? 0));
+        prev.orderCount += 1;
+        if (order.order_date > prev.lastOrderDate) prev.lastOrderDate = order.order_date;
+      } else {
+        skuMap.set(key, {
+          orderCode: snap.orderCode,
+          catalogSku: snap.catalogSku,
+          title: snap.title || snap.category,
+          specification: snap.specification || "",
+          referenceCny: snap.referenceCny ?? null,
+          totalQty: Number(item.quantity ?? 0),
+          totalSalesRmb: roundRmb(Number(item.sales_amount_rmb ?? 0)),
+          lastOrderDate: order.order_date,
+          orderCount: 1,
+        });
+      }
+    }
+  }
+
+  quoteHistory.sort((a, b) => b.date.localeCompare(a.date));
+  const purchasedSkus = Array.from(skuMap.values()).sort((a, b) => b.totalQty - a.totalQty);
+
+  const shareLinks: CustomerShareRecord[] = (Array.isArray(sharesRaw) ? sharesRaw : [])
+    .filter((share: { customerId?: string | null; customerContact?: string }) =>
+      share.customerId ? share.customerId === customer.id
+        : Boolean(contactKey && buildCustomerMatchKey(share.customerContact) === contactKey),
+    )
+    .map((share: {
+      id: string;
+      token: string;
+      shortCode: string;
+      title: string;
+      customerLabel: string;
+      status: string;
+      viewCount: number;
+      lastViewedAt: string | null;
+      createdAt: string;
+      stats?: { topClickedSkus?: Array<{ sku: string; count: number }> };
+    }) => ({
+      id: share.id,
+      token: share.token,
+      shortCode: share.shortCode,
+      title: share.title,
+      customerLabel: share.customerLabel,
+      status: share.status,
+      viewCount: Number(share.viewCount ?? 0),
+      lastViewedAt: share.lastViewedAt ?? null,
+      createdAt: share.createdAt,
+      topClickedSkus: share.stats?.topClickedSkus ?? [],
+    }));
+
+  return {
+    tradeDocuments: matchedDocs,
+    quoteHistory: quoteHistory.slice(0, 60),
+    purchasedSkus,
+    shareLinks,
+  };
 }
 
 export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFilterOptions>> {
@@ -236,9 +511,13 @@ export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFil
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase.from("customers").select("follow_priority,customer_value_level,country");
-
-  if (error) return emptyResult(fallback, error.message);
+  let data;
+  try {
+    data = await readAllPages((from, to) => supabase.from("customers")
+      .select("follow_priority,customer_value_level,country", { count: "exact" }).order("id").range(from, to));
+  } catch (error) {
+    return emptyResult(fallback, error instanceof Error ? error.message : "读取客户筛选选项失败");
+  }
 
   const followPriorities = new Set<string>();
   const valueLevels = new Set<string>();
@@ -291,6 +570,19 @@ export async function getOrdersForCustomer(customer: Customer): Promise<DataResu
   if (!isSupabaseConfigured()) return emptyResult([]);
 
   const supabase = getSupabaseAdminClient();
+  const queryLinked = () => supabase.rpc("find_customer_orders", { p_customer_id: customer.id }, { count: "exact" })
+    .select("*").order("order_date", { ascending: false }).order("id");
+  const linked = await queryLinked().range(0, 249);
+  if (!linked.error) {
+    try {
+      const orders = await readAllPages<Order>((from, to) => from === 0 ? Promise.resolve(linked) :
+        queryLinked().range(from, to));
+      return emptyResult(orders);
+    } catch (error) {
+      return emptyResult([], error instanceof Error ? error.message : "读取客户历史订单失败");
+    }
+  }
+  if (linked.error.code !== "PGRST202" && linked.error.code !== "42883") return emptyResult([], linked.error.message);
   let query = supabase
     .from("orders")
     .select("*")
@@ -310,6 +602,7 @@ export async function getOrdersForCustomer(customer: Customer): Promise<DataResu
 }
 
 export type DashboardData = {
+  dueTodayCount: number;
   period: DashboardPeriodConfig;
   totalSalesRmb: number;
   totalOrders: number;
@@ -319,10 +612,15 @@ export type DashboardData = {
   countrySales: Array<{ country: string; sales: number; quantity: number }>;
   followCustomers: Pick<
     Customer,
-    "id" | "name" | "country" | "total_sales_rmb" | "last_order_date" | "days_since_last_order" | "follow_priority" | "follow_suggestion"
+    "id" | "name" | "country" | "total_sales_rmb" | "last_order_date" | "days_since_last_order" | "follow_priority" | "follow_suggestion" | "next_follow_date" | "repurchase_status"
+  >[];
+  dueFollowCustomers: Pick<
+    Customer,
+    "id" | "name" | "contact" | "country" | "total_sales_rmb" | "repurchase_status" | "next_follow_date" | "last_follow_date" | "last_follow_result" | "remark"
   >[];
   pendingShipping: {
     count: number;
+    readyCount: number;
     salesTotal: number;
     quantityTotal: number;
     orders: Pick<
@@ -336,12 +634,44 @@ export type DashboardData = {
       | "quantity"
       | "sales_amount_rmb"
       | "sales_amount_effective_rmb"
+      | "payment_status"
+      | "deposit_amount_rmb"
+      | "received_amount_rmb"
+      | "waived_amount_rmb"
       | "shipping_status"
       | "shipping_method"
       | "shipping_company"
       | "tracking_no"
       | "shipping_date"
       | "shipping_remark"
+    >[];
+  };
+  pendingBalance: {
+    count: number;
+    shippedUnpaidCount: number;
+    salesTotal: number;
+    depositTotal: number;
+    balanceTotal: number;
+    orders: Pick<
+      Order,
+      | "id"
+      | "order_no"
+      | "order_date"
+      | "customer_name"
+      | "country"
+      | "product_line"
+      | "quantity"
+      | "sales_amount_rmb"
+      | "sales_amount_effective_rmb"
+      | "payment_status"
+      | "deposit_amount_rmb"
+      | "received_amount_rmb"
+      | "waived_amount_rmb"
+      | "updated_at"
+      | "payment_currency"
+      | "rmb_payment_method"
+      | "payment_remark"
+      | "shipping_status"
     >[];
   };
 };
@@ -378,108 +708,153 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     monthlySales: [],
     countrySales: [],
     followCustomers: [],
+    dueFollowCustomers: [],
+    dueTodayCount: 0,
     pendingShipping: {
       count: 0,
+      readyCount: 0,
       salesTotal: 0,
       quantityTotal: 0,
+      orders: [],
+    },
+    pendingBalance: {
+      count: 0,
+      shippedUnpaidCount: 0,
+      salesTotal: 0,
+      depositTotal: 0,
+      balanceTotal: 0,
       orders: [],
     },
   };
 
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
-  const supabase = getSupabaseAdminClient();
-  const ordersQuery = supabase
-    .from("orders")
-    .select("order_date,country,product_line,quantity,sales_amount_effective_rmb,is_refund_or_cancelled")
-    .eq("is_refund_or_cancelled", false)
-    .gte("order_date", period.startDate)
-    .lte("order_date", period.endDate);
-  const [ordersResult, customersResult, pendingShippingResult] = await Promise.all([
-    ordersQuery,
-    supabase
-      .from("customers")
-      .select("id,name,country,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion")
-      .in("follow_priority", ["优先跟进", "可跟进"])
-      .order("total_sales_rmb", { ascending: false })
-      .limit(10),
-    supabase
-      .from("orders")
-      .select("id,order_no,order_date,customer_name,country,product_line,quantity,sales_amount_rmb,sales_amount_effective_rmb,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date,shipping_remark")
-      .eq("is_refund_or_cancelled", false)
-      .in("shipping_status", [...PENDING_SHIPPING_STATUSES])
-      .order("order_date", { ascending: true })
-      .order("created_at", { ascending: true }),
+    const supabase = getSupabaseAdminClient();
+  const today = hongKongToday();
+  const dueCutoff = addDays(today, 7);
+  const [summaryResult, customersResult, dueFollowResult] = await Promise.all([
+    supabase.rpc("business_dashboard_summary", {
+      p_from: period.startDate, p_to: period.endDate, p_grain: period.grain, p_today: today,
+    }),
+    supabase.from("customers")
+      .select("id,name,country,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion,next_follow_date,repurchase_status")
+      .in("follow_priority", ["优先跟进", "可跟进", "意向跟进"])
+      .order("total_sales_rmb", { ascending: false }).limit(12),
+    supabase.from("customers")
+      .select("id,name,contact,country,total_sales_rmb,repurchase_status,next_follow_date,last_follow_date,last_follow_result,remark")
+      .lte("next_follow_date", dueCutoff).order("next_follow_date").order("id").limit(10),
   ]);
+  const missingAggregate = summaryResult.error?.code === "PGRST202" || summaryResult.error?.code === "42883";
+  const error = customersResult.error ?? dueFollowResult.error ?? (missingAggregate ? null : summaryResult.error);
+  if (error) return emptyResult(fallback, error.message);
 
-  if (ordersResult.error || customersResult.error || pendingShippingResult.error) {
-    return emptyResult(
-      fallback,
-      ordersResult.error?.message ?? customersResult.error?.message ?? pendingShippingResult.error?.message,
-    );
-  }
-
-  const orders = (ordersResult.data ?? []) as Pick<
-    Order,
-    "order_date" | "country" | "product_line" | "quantity" | "sales_amount_effective_rmb" | "is_refund_or_cancelled"
-  >[];
-  const followCustomers = (customersResult.data ?? []) as DashboardData["followCustomers"];
-  const pendingOrders = (pendingShippingResult.data ?? []) as DashboardData["pendingShipping"]["orders"];
-
-  const monthlyMap = buildTrendBucketMap(period.startDate, period.endDate, period.grain);
-  const countryMap = new Map<string, { country: string; sales: number; quantity: number }>();
-
-  for (const order of orders) {
-    const sales = Number(order.sales_amount_effective_rmb ?? 0);
-    const quantity = Number(order.quantity ?? 0);
-    const month = trendKey(order.order_date, period.grain);
-    const country = order.country || "未填写";
-
-    monthlyMap.set(month, {
-      month,
-      sales: (monthlyMap.get(month)?.sales ?? 0) + sales,
-      quantity: (monthlyMap.get(month)?.quantity ?? 0) + quantity,
-    });
-
-    countryMap.set(country, {
-      country,
-      sales: (countryMap.get(country)?.sales ?? 0) + sales,
-      quantity: (countryMap.get(country)?.quantity ?? 0) + quantity,
-    });
-  }
-
-  const totalSalesRmb = orders.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb ?? 0), 0);
-  const totalOrders = orders.length;
-  const totalQuantity = orders.reduce((sum, order) => sum + Number(order.quantity ?? 0), 0);
-  const pendingShipping = {
-    count: pendingOrders.length,
-    salesTotal: pendingOrders.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0), 0),
-    quantityTotal: pendingOrders.reduce((sum, order) => sum + Number(order.quantity ?? 0), 0),
-    orders: pendingOrders.slice(0, 10),
+  type Summary = {
+    totalSalesRmb: number;
+    totalOrders: number;
+    totalQuantity: number;
+    monthlySales: DashboardData["monthlySales"];
+    countrySales: DashboardData["countrySales"];
+    shipping: { count: number; sales: number; quantity: number; ready: number };
+    balances: { count: number; shipped: number; sales: number; paid: number; balance: number };
+    dueToday: number;
   };
 
-  return emptyResult({
-    period,
-    totalSalesRmb,
-    totalOrders,
-    totalQuantity,
-    averageOrderAmountRmb: totalOrders > 0 ? totalSalesRmb / totalOrders : 0,
-    monthlySales: Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
-    countrySales: Array.from(countryMap.values()).sort((a, b) => b.sales - a.sales),
-    followCustomers,
-    pendingShipping,
-  });
+  const summary = summaryResult.data as Summary | null;
+  const shipping = () => supabase.from("orders").select("*", { count: "exact" })
+    .eq("is_refund_or_cancelled", false).in("shipping_status", [...PENDING_SHIPPING_STATUSES])
+    .order("order_date").order("id");
+  const balanceQuery = () => supabase.from("orders").select("*", { count: "exact" })
+    .eq("is_refund_or_cancelled", false).eq("payment_status", "定金").order("order_date").order("id");
+  const riskStates = ["部分发货", "已发货"];
+
+  try {
+    const [pendingOrders, pendingBalances, salesRows] = await Promise.all([
+      summary
+        ? shipping().limit(10).then(result => {
+            if (result.error) throw new Error(result.error.message);
+            return (result.data ?? []) as Order[];
+          })
+        : readAllPages<Order>((from, to) => shipping().range(from, to)),
+      summary
+        ? Promise.all([
+            balanceQuery().in("shipping_status", riskStates).limit(10),
+            balanceQuery().in("shipping_status", ["未发货", "备货中", "无需发货"]).limit(10),
+          ]).then(results => {
+            const failed = results.find(result => result.error);
+            if (failed?.error) throw new Error(failed.error.message);
+            return results.flatMap(result => result.data ?? []) as Order[];
+          })
+        : readAllPages<Order>((from, to) => balanceQuery().range(from, to)),
+      summary ? [] : readAllPages<Pick<Order, "order_date" | "country" | "quantity" | "sales_amount_effective_rmb">>((from, to) =>
+        supabase.from("orders").select("order_date,country,quantity,sales_amount_effective_rmb", { count: "exact" })
+          .eq("is_refund_or_cancelled", false).gte("order_date", period.startDate).lte("order_date", period.endDate)
+          .order("id").range(from, to)),
+    ]);
+    const balanceOrders = pendingBalances.filter(order => computeOrderBalance(order).isPendingBalance).sort((a, b) =>
+      Number(computeOrderBalance(b).isShippedUnpaid) - Number(computeOrderBalance(a).isShippedUnpaid) ||
+      a.order_date.localeCompare(b.order_date),
+    );
+    const monthlyMap = buildTrendBucketMap(period.startDate, period.endDate, period.grain);
+    const countries = new Map<string, DashboardData["countrySales"][number]>();
+    if (summary) {
+      for (const row of summary.monthlySales) monthlyMap.set(row.month, row);
+      for (const row of summary.countrySales) countries.set(row.country, row);
+    } else {
+      for (const order of salesRows) {
+        const sales = Number(order.sales_amount_effective_rmb);
+        const quantity = Number(order.quantity);
+        const month = trendKey(order.order_date, period.grain);
+        const country = order.country || "未填写";
+        monthlyMap.set(month, { month, sales: (monthlyMap.get(month)?.sales ?? 0) + sales, quantity: (monthlyMap.get(month)?.quantity ?? 0) + quantity });
+        countries.set(country, { country, sales: (countries.get(country)?.sales ?? 0) + sales, quantity: (countries.get(country)?.quantity ?? 0) + quantity });
+      }
+    }
+
+    const totalOrders = summary?.totalOrders ?? salesRows.length;
+    const totalSalesRmb = summary?.totalSalesRmb ?? salesRows.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb), 0);
+    const dueFollowCustomers = (dueFollowResult.data ?? []) as DashboardData["dueFollowCustomers"];
+    return emptyResult({
+      period,
+      totalSalesRmb,
+      totalOrders,
+      totalQuantity: summary?.totalQuantity ?? salesRows.reduce((sum, order) => sum + Number(order.quantity), 0),
+      averageOrderAmountRmb: totalOrders > 0 ? totalSalesRmb / totalOrders : 0,
+      monthlySales: [...monthlyMap.values()].sort((a, b) => a.month.localeCompare(b.month)),
+      countrySales: [...countries.values()].sort((a, b) => b.sales - a.sales),
+      followCustomers: (customersResult.data ?? []) as DashboardData["followCustomers"],
+      dueFollowCustomers,
+      dueTodayCount: summary?.dueToday ?? dueFollowCustomers.filter(c => c.next_follow_date && c.next_follow_date <= today).length,
+      pendingShipping: {
+        count: summary?.shipping.count ?? pendingOrders.length,
+        readyCount: summary?.shipping.ready ?? pendingOrders.filter(order => !computeOrderBalance(order).isPendingBalance).length,
+        salesTotal: summary?.shipping.sales ?? pendingOrders.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb), 0),
+        quantityTotal: summary?.shipping.quantity ?? pendingOrders.reduce((sum, order) => sum + Number(order.quantity), 0),
+        orders: pendingOrders.slice(0, 10),
+      },
+      pendingBalance: {
+        count: summary?.balances.count ?? balanceOrders.length,
+        shippedUnpaidCount: summary?.balances.shipped ?? balanceOrders.filter(order => computeOrderBalance(order).isShippedUnpaid).length,
+        salesTotal: summary?.balances.sales ?? roundRmb(balanceOrders.reduce((sum, order) => sum + computeOrderBalance(order).effectiveSales, 0)),
+        depositTotal: summary?.balances.paid ?? roundRmb(balanceOrders.reduce((sum, order) => sum + computeOrderBalance(order).paidRmb, 0)),
+        balanceTotal: summary?.balances.balance ?? roundRmb(balanceOrders.reduce((sum, order) => sum + computeOrderBalance(order).balanceRmb, 0)),
+        orders: balanceOrders.slice(0, 10),
+      },
+    });
+  } catch (error) {
+    return emptyResult(fallback, error instanceof Error ? error.message : "看板数据加载失败");
+  }
 }
 
 export type DataCheckData = {
   orders: Array<{ label: string; value: number; severity: "ok" | "warn" | "error" }>;
   customers: Array<{ label: string; value: number; severity: "ok" | "warn" | "error" }>;
   shipping: Array<{ label: string; value: number; severity: "ok" | "warn" | "error"; kind?: "number" | "money" }>;
+  duplicateCustomers: DuplicateCustomerGroup[];
   importReview: ImportReviewData;
 };
 
 export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
-  const fallback: DataCheckData = { orders: [], customers: [], shipping: [], importReview: emptyImportReviewData() };
+  const fallback: DataCheckData = { orders: [], customers: [], shipping: [], duplicateCustomers: [], importReview: emptyImportReviewData() };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
@@ -487,7 +862,7 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     supabase
       .from("orders")
       .select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date"),
-    supabase.from("customers").select("name,contact,country,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date"),
+    supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date"),
   ]);
 
   if (ordersResult.error || customersResult.error) {
@@ -501,6 +876,17 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     (order) => !order.is_refund_or_cancelled && PENDING_SHIPPING_STATUSES.includes((order.shipping_status ?? "未发货") as (typeof PENDING_SHIPPING_STATUSES)[number]),
   );
   const shippedOrders = orders.filter((order) => order.shipping_status === "已发货");
+  const duplicateCustomers = findSuspectedDuplicateCustomers(
+    customers.map((c) => ({
+      id: String(c.id),
+      name: String(c.name ?? ""),
+      contact: c.contact ?? null,
+      country: c.country ?? null,
+      total_orders: Number(c.total_orders ?? 0),
+      total_sales_rmb: Number(c.total_sales_rmb ?? 0),
+      last_order_date: c.last_order_date ?? null,
+    })),
+  );
   const topCustomers = [...customers]
     .sort((a, b) => Number(b.total_sales_rmb ?? 0) - Number(a.total_sales_rmb ?? 0))
     .slice(0, 10)
@@ -531,7 +917,9 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
       metric("优先跟进客户数", customers.filter((customer) => customer.follow_priority === "优先跟进").length, "warn"),
       metric("可跟进客户数", customers.filter((customer) => customer.follow_priority === "可跟进").length, "warn"),
       metric("最近下单日期为空的客户数", customers.filter((customer) => !customer.last_order_date).length, "warn"),
+      metric("疑似重复建档客户组数（号码格式/同名差异）", duplicateCustomers.length, "warn"),
     ],
+    duplicateCustomers,
     shipping: [
       { label: "待发货订单数量", value: pendingShippingOrders.length, kind: "number", severity: pendingShippingOrders.length > 0 ? "warn" : "ok" },
       {

@@ -2,10 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
+import {
+  FOLLOWUP_ACTION_TYPES,
+  FOLLOWUP_CHANNELS,
+  buildCustomerMatchKey,
+  hongKongToday,
+} from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export async function refreshCustomerStatsAction() {
+  await requireUser();
   await refreshCustomersFromOrders();
 
   revalidatePath("/customers");
@@ -18,24 +26,176 @@ function textValue(formData: FormData, key: string) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function isMissingFollowupsTable(message?: string | null) {
+  return Boolean(message && /customer_followups/i.test(message) && /does not exist|schema cache|Could not find/i.test(message));
+}
+
+function isMissingDefaultTradeCol(message?: string | null) {
+  return Boolean(message && /default_buyer_|default_currency|default_incoterm|default_payment_terms/i.test(message));
+}
+
+export async function createProspectCustomer(formData: FormData) {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  const name = textValue(formData, "name");
+  const contact = textValue(formData, "contact");
+  const country = textValue(formData, "country");
+  const remark = textValue(formData, "remark");
+  const nextFollowDate = textValue(formData, "next_follow_date");
+  const firstSummary = textValue(formData, "first_summary");
+  const channelRaw = textValue(formData, "channel");
+  const actionRaw = textValue(formData, "action_type");
+
+  if (!name) {
+    redirect(`/customers?error=${encodeURIComponent("新增意向客户失败：客户名不能为空")}`);
+  }
+
+  const customerKey = buildCustomerMatchKey(contact, name, country);
+  if (customerKey) {
+    const { data: existing } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("customer_key", customerKey)
+      .maybeSingle();
+    if (existing?.id) {
+      redirect(`/customers/${existing.id}?exists=1`);
+    }
+  }
+
+  const today = hongKongToday();
+  const { data: created, error } = await supabase
+    .from("customers")
+    .insert({
+      customer_key: customerKey,
+      name,
+      contact,
+      country,
+      total_orders: 0,
+      total_quantity: 0,
+      total_sales_rmb: 0,
+      last_follow_date: firstSummary ? today : null,
+      last_follow_result: firstSummary ? "已联系-有兴趣" : null,
+      next_follow_date: nextFollowDate,
+      remark,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created?.id) {
+    redirect(`/customers?error=${encodeURIComponent(`新增意向客户失败：${error?.message ?? "未知错误"}`)}`);
+  }
+
+  if (firstSummary) {
+    const channel = channelRaw && (FOLLOWUP_CHANNELS as readonly string[]).includes(channelRaw) ? channelRaw : "WhatsApp";
+    const actionType = actionRaw && (FOLLOWUP_ACTION_TYPES as readonly string[]).includes(actionRaw) ? actionRaw : "发产品手册";
+    const { error: followError } = await supabase.from("customer_followups").insert({
+      customer_id: created.id,
+      follow_date: today,
+      channel,
+      action_type: actionType,
+      result: "已联系-有兴趣",
+      summary: firstSummary,
+      next_follow_date: nextFollowDate,
+    });
+    if (followError && !isMissingFollowupsTable(followError.message)) {
+      console.error("Failed to insert initial prospect followup:", followError.message);
+    }
+  }
+
+  revalidatePath("/customers");
+  revalidatePath("/dashboard");
+  redirect(`/customers/${created.id}?created=1`);
+}
+
+export async function addCustomerFollowup(customerId: string, formData: FormData) {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  const followDate = textValue(formData, "follow_date") ?? hongKongToday();
+  const channelRaw = textValue(formData, "channel");
+  const channel = channelRaw && (FOLLOWUP_CHANNELS as readonly string[]).includes(channelRaw) ? channelRaw : "WhatsApp";
+  const actionRaw = textValue(formData, "action_type");
+  const actionType = actionRaw && (FOLLOWUP_ACTION_TYPES as readonly string[]).includes(actionRaw) ? actionRaw : "常规跟进";
+  const result = textValue(formData, "result") ?? "";
+  const summary = textValue(formData, "summary");
+  const nextFollowDate = textValue(formData, "next_follow_date");
+
+  if (!summary) {
+    redirect(`/customers/${customerId}?error=${encodeURIComponent("请填写本次跟进内容摘要")}`);
+  }
+
+  const { error: insertError } = await supabase.rpc("save_customer_followup", {
+    p_customer_id: customerId,
+    p_date: followDate,
+    p_channel: channel,
+    p_action: actionType,
+    p_result: result,
+    p_summary: summary,
+    p_next_date: nextFollowDate,
+    p_clear_reminder: formData.get("clear_reminder") === "on",
+  });
+  if (insertError) {
+    const message = insertError.code === "PGRST202" ? "数据库尚未执行跟进校验迁移" : insertError.message;
+    redirect("/customers/" + customerId + "?error=" + encodeURIComponent("保存跟进失败：" + message));
+  }
+
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath(`/customers/${customerId}/edit`);
+  revalidatePath("/dashboard");
+  redirect(`/customers/${customerId}?followupSaved=1`);
+}
+
+export async function deleteCustomerFollowup(customerId: string, followupId: string) {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  const { error } = await supabase.rpc("remove_customer_followup", {
+    p_customer_id: customerId,
+    p_followup_id: followupId,
+  });
+  if (error) {
+    redirect("/customers/" + customerId + "?error=" + encodeURIComponent("删除跟进失败：" + error.message));
+  }
+
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath("/dashboard");
+  redirect(`/customers/${customerId}?followupSaved=1`);
+}
+
 export async function updateCustomerFollowFields(id: string, formData: FormData) {
+  await requireUser();
   const supabase = getSupabaseAdminClient();
   const name = textValue(formData, "name");
   if (!name) {
     redirect(`/customers/${id}/edit?error=${encodeURIComponent("保存失败：客户名不能为空")}`);
   }
 
-  const { error } = await supabase
+  const basePayload = {
+    name,
+    country: textValue(formData, "country"),
+    last_follow_date: textValue(formData, "last_follow_date"),
+    last_follow_result: textValue(formData, "last_follow_result"),
+    next_follow_date: textValue(formData, "next_follow_date"),
+    remark: textValue(formData, "remark"),
+  };
+
+  const extendedPayload = {
+    ...basePayload,
+    default_buyer_name: textValue(formData, "default_buyer_name"),
+    default_buyer_address: textValue(formData, "default_buyer_address"),
+    default_currency: textValue(formData, "default_currency"),
+    default_incoterm: textValue(formData, "default_incoterm"),
+    default_payment_terms: textValue(formData, "default_payment_terms"),
+  };
+
+  let { error } = await supabase
     .from("customers")
-    .update({
-      name,
-      country: textValue(formData, "country"),
-      last_follow_date: textValue(formData, "last_follow_date"),
-      last_follow_result: textValue(formData, "last_follow_result"),
-      next_follow_date: textValue(formData, "next_follow_date"),
-      remark: textValue(formData, "remark"),
-    })
+    .update(extendedPayload)
     .eq("id", id);
+
+  if (error && isMissingDefaultTradeCol(error.message)) {
+    ({ error } = await supabase.from("customers").update(basePayload).eq("id", id));
+  }
 
   if (error) {
     redirect(`/customers/${id}/edit?error=${encodeURIComponent(`保存失败：${error.message}`)}`);

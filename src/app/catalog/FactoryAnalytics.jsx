@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Plus, RefreshCw, Settings2, X } from 'lucide-react';
+import { BarChart3, Plus, RefreshCw, Settings2, TrendingUp, X } from 'lucide-react';
+import { catalogFetch } from '@/lib/catalog/catalogSession';
 import { factoryProductLabel, factoryVariantLabel } from '@/lib/catalog/factorySku';
 import { factoryGender } from '@/lib/catalog/factoryCatalog';
 import { analyticsDimensions, categoryPriceBands, defaultAnalyticsFilters, filterAnalyticsProducts, listedFactoryProducts, normalizePriceBands, priceBandLabel, quoteInfo, share } from '@/lib/catalog/factoryAnalytics';
@@ -15,7 +16,19 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
   const [drill, setDrill] = useState(null), [page, setPage] = useState(0);
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(() => structuredClone(config.priceBands));
   const [editCategory, setEditCategory] = useState('travel');
+  const [salesInsights, setSalesInsights] = useState(null);
+  const [salesLoading, setSalesLoading] = useState(true);
+  const [salesTab, setSalesTab] = useState('top');
   const detailsRef = useRef(null);
+  useEffect(() => {
+    let active = true;
+    catalogFetch('/api/catalog/factory/sales-insights')
+      .then(r => r.json())
+      .then(data => { if (active && data?.ok) setSalesInsights(data.insights); })
+      .catch(() => {})
+      .finally(() => { if (active) setSalesLoading(false); });
+    return () => { active = false; };
+  }, [products.length]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(config.priceBands);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { setDraft(structuredClone(config.priceBands)); }, [config]);
@@ -128,6 +141,122 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
       {!details.length && <p className="f-help">该组合当前没有匹配款式。</p>}
       {details.length > 24 && <div className="f-actions f-detail-pages"><button className="f-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>上一页</button><span>第 {currentPage + 1} ／ {Math.ceil(details.length / 24)} 页</span><button className="f-button" disabled={(currentPage + 1) * 24 >= details.length} onClick={() => setPage(currentPage + 1)}>下一页</button></div>}
     </section>}
+    <section className="f-panel f-section" aria-label="款号动销与价格复盘">
+      <div className="f-section-head">
+        <div>
+          <h2><span className="f-heading-icon"><TrendingUp size={15} /></span>款号动销与成交价复盘（来自真实订单）</h2>
+          <p className="f-help">基于订单明细中已关联工厂款号的真实成交记录，自动统计畅销款、客户复购数、实际成交折让与 60 天零成交滞销提醒。</p>
+        </div>
+        <div className="f-analytics-tabs" role="group" aria-label="动销视图切换">
+          <button type="button" className={'f-button ' + (salesTab === 'top' ? 'selected' : '')} onClick={() => setSalesTab('top')}>
+            畅销款与折让分析（{salesInsights?.topSkus?.length ?? 0}）
+          </button>
+          <button type="button" className={'f-button ' + (salesTab === 'slow' ? 'selected' : '')} onClick={() => setSalesTab('slow')}>
+            上架超 {salesInsights?.slowDaysThreshold ?? 60} 天零成交（{salesInsights?.slowMovingSkus?.length ?? 0}）
+          </button>
+        </div>
+      </div>
+      {salesLoading ? <div className="f-empty-inline">正在汇总真实订单款号动销…</div> : !salesInsights ? <div className="f-empty-inline">暂无动销数据。</div> : <>
+        <div className="f-stat-cards f-stat-cards--4">
+          <div className="f-stat-card"><span>已关联款号订单</span><strong>{salesInsights.linkedOrderCount}<small>单</small></strong><small>已关联 {salesInsights.linkedOrderItemCount} / {salesInsights.eligibleItems ?? salesInsights.linkedOrderItemCount} 条有效明细</small></div>
+          <div className="f-stat-card"><span>款号累计成交额</span><strong>¥{Math.round(salesInsights.linkedSalesRmb).toLocaleString('en-US')}</strong><small>不含取消与退款单</small></div>
+          <div className="f-stat-card"><span>平均成交价实现率</span><strong>{salesInsights.avgRealizationPct !== null ? `${salesInsights.avgRealizationPct}%` : '—'}</strong><small>实际成交均价 ÷ 目录参考价</small></div>
+          <div className="f-stat-card"><span>超 {salesInsights.slowDaysThreshold} 天零成交</span><strong>{salesInsights.slowMovingSkus.length}<small>款</small></strong><small>建议优化主图、价格或下架清理</small></div>
+        </div>
+        {salesTab === 'top' ? (
+          salesInsights.topSkus.length === 0 ? (
+            <div className="f-empty-inline">目前尚无关联工厂产品库款号的成交明细。后续在「新增订单」或「PI 一键转订单」中选择工厂款号后，这里会自动沉淀真实畅销榜与谈单折让分析。</div>
+          ) : (
+            <div className="f-table-wrap">
+              <table className="f-table">
+                <thead>
+                  <tr>
+                    <th>款号</th>
+                    <th>品名 / 规格</th>
+                    <th className="f-num">累计销量</th>
+                    <th className="f-num">累计销售额</th>
+                    <th>成交单数 / 复购客</th>
+                    <th>实际均价 vs 参考价</th>
+                    <th>最近成交</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salesInsights.topSkus.map(row => (
+                    <tr key={row.key}>
+                      <td><strong className="text-slate-950">{row.orderCode}</strong></td>
+                      <td>{row.title || '-'} {row.specification ? <small className="text-slate-500">（{row.specification}）</small> : null}</td>
+                      <td className="f-num">{row.totalQty} 件</td>
+                      <td className="f-num"><strong className="text-slate-950">¥{row.totalSalesRmb.toLocaleString('en-US')}</strong></td>
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{row.orderCount} 单 · {row.buyerCount} 客</span>
+                          {row.repeatBuyerCount > 0 ? <span className="f-badge f-badge-info">复购 {row.repeatBuyerCount}</span> : null}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-950 tabular-nums">¥{row.avgDealPriceRmb.toFixed(2)}</span>
+                          {row.referenceCny ? <span className="text-xs text-slate-500 tabular-nums">参考 ¥{row.referenceCny}</span> : null}
+                          {row.discountPct !== null ? (
+                            <span className={row.discountPct >= 0 ? 'f-badge' : row.discountPct <= -10 ? 'f-badge f-badge-warning' : 'f-badge off'}>
+                              {row.discountPct > 0 ? `+${row.discountPct}%` : `${row.discountPct}%`}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap text-slate-600 tabular-nums">{row.lastOrderDate || '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : (
+          salesInsights.slowMovingSkus.length === 0 ? (
+            <div className="f-empty-inline">当前没有上架超过 {salesInsights.slowDaysThreshold} 天且零成交的在售款式。</div>
+          ) : (
+            <div className="f-table-wrap">
+              <table className="f-table">
+                <thead>
+                  <tr>
+                    <th>货号</th>
+                    <th>名称</th>
+                    <th>品类 / 材质</th>
+                    <th className="f-num">最低参考价</th>
+                    <th>上架日期 / 天数</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salesInsights.slowMovingSkus.map(row => {
+                    const matchedProduct = products.find(p => p.id === row.productId);
+                    return (
+                      <tr key={row.productId}>
+                        <td><strong className="text-slate-950">{row.sku}</strong></td>
+                        <td>{row.title}</td>
+                        <td>{label(dims.categories, row.category)} · {label(dims.materials, row.material)}</td>
+                        <td className="f-num">{priceText(row.minPriceCny)}</td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="tabular-nums text-slate-600">{row.createdDate}</span>
+                            <span className={row.listedDays >= 120 ? 'f-badge f-badge-danger' : 'f-badge f-badge-warning'}>
+                              已上架 {row.listedDays} 天
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          {matchedProduct ? <button type="button" className="f-button f-button-sm" disabled={busy} onClick={() => onEdit(matchedProduct)}>查看 / 调整</button> : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
+      </>}
+    </section>
   </div>;
 }
 function Choice({ label: name, value, options, all, disabled, onChange }) {

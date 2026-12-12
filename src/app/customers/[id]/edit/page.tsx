@@ -71,6 +71,18 @@ export default async function EditCustomerPage({
           </div>
         </section>
 
+        <FormSection title="默认外贸单据资料（选填）" description="填写后，从客户详情页点「制作 PI」时会自动带入买方抬头、地址和常用条款。">
+          <div className="business-field-grid">
+            <FormField label="默认买方公司 / 抬头" name="default_buyer_name" defaultValue={customer.default_buyer_name ?? ""} />
+            <FormField label="默认结算币种（如 USD / NGN / GHS）" name="default_currency" defaultValue={customer.default_currency ?? ""} />
+            <FormField label="默认贸易条款（如 EXW / FOB）" name="default_incoterm" defaultValue={customer.default_incoterm ?? ""} />
+            <FormField label="默认付款条款（如 T/T / Pay in Full）" name="default_payment_terms" defaultValue={customer.default_payment_terms ?? ""} />
+          </div>
+          <div className="mt-3">
+            <FormField label="默认收货地址" name="default_buyer_address" textarea rows={2} defaultValue={customer.default_buyer_address ?? ""} />
+          </div>
+        </FormSection>
+
         <FormSection title="人工跟进字段" description="这里只维护跟进记录，不影响订单汇总出来的客户统计。">
           <div className="business-field-grid">
             <FormField label="最后跟进日期" name="last_follow_date" type="date" defaultValue={customer.last_follow_date ?? ""} />

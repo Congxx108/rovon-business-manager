@@ -12,7 +12,19 @@ export type CatalogLine = CatalogChoice & {
   referenceCny: number | null;
 };
 
-export type CatalogOption = CatalogLine & { previousSku: string };
+export type CatalogCurrencyRate = {
+  code: string;
+  rate: number;
+  enabled?: boolean;
+};
+
+export type CatalogOption = CatalogLine & {
+  previousSku: string;
+  imageUrl?: string;
+  material?: string;
+  materialEnglish?: string;
+  weightKg?: number | null;
+};
 
 export function normalizeCatalogChoice(input: unknown): CatalogChoice {
   const row = input as Partial<CatalogChoice> | null;
@@ -56,4 +68,22 @@ export function catalogTradeFields(line: CatalogLine) {
     chinese_name: englishTitle ? "" : line.title.slice(0, 100),
     model: [line.orderCode, line.specification].filter(Boolean).join(" · ").slice(0, 100),
   };
+}
+
+export function suggestTradeUnitPrice(
+  referenceCny: number | null | undefined,
+  currencyCode: string | null | undefined,
+  currencies?: CatalogCurrencyRate[] | null,
+) {
+  if (typeof referenceCny !== "number" || !Number.isFinite(referenceCny) || referenceCny <= 0) return "";
+  const raw = String(currencyCode || "").trim();
+  const code = raw === "RMB" ? "CNY" : raw === "Cedis" ? "GHS" : raw === "Naira" ? "NGN" : raw.toUpperCase();
+  if (!code) return "";
+  if (code === "CNY") return referenceCny.toFixed(2);
+  const match = (currencies ?? []).find(
+    (entry) => entry && entry.enabled !== false && String(entry.code || "").toUpperCase() === code && Number(entry.rate) > 0,
+  );
+  if (!match) return "";
+  const converted = Math.round((referenceCny / Number(match.rate)) * 100) / 100;
+  return converted > 0 ? converted.toFixed(2) : "";
 }

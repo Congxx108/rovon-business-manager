@@ -1,4 +1,6 @@
-import { PDFDocument, PDFName } from 'pdf-lib';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { PDFDocument, PDFName, degrees, rgb } from 'pdf-lib';
 import sharp from 'sharp';
 import { catalogPlan, catalogIssues, catalogTargets, normalizeFactoryFilters, factoryFiltersForCategory, factoryFilterFileSuffix, selectCatalogProducts } from '@/lib/catalog/factoryCatalog';
 import { resolveCurrencyPlan, currencyDescriptionLines } from '@/lib/catalog/factoryCurrencies';
@@ -9,6 +11,7 @@ import { readFactoryImage } from '@/lib/catalog/factoryRepository';
 import { ink, textLines, planBodyPages, drawBodyHeader, drawBodyCell, drawBodyFooter } from '@/lib/catalog/factoryBody';
 import { planCombinedContents, drawCombinedContents } from '@/lib/catalog/factoryCombinedContents';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
+import { normalizeWatermarkText } from '@/lib/catalog/shareSecurity';
 
 export const FACTORY_PAGE = [600, 800];
 const IMAGE_PREFETCH_PAGES = 3;
@@ -26,7 +29,7 @@ function contents(page,fonts,plan,category,s,date,total,test){
   };
   draw('MATERIAL CONTENTS',40,745,22,520,fonts.bold,t.text);
   let y=692;
-  for(const item of [category.en,...currencyDescriptionLines(s.currencyPlan,date),...(s.moq?[`Minimum order quantity: ${s.moq} pcs.`]:[]),...(s.whatsapp?[`WhatsApp: ${s.whatsapp}`]:[]),...(s.email?[`Email: ${s.email}`]:[]),'Color dots are representative. Confirm actual colors before ordering.'])y-=draw(item,40,y)+9;
+  for(const item of [category.en,...currencyDescriptionLines(s.currencyPlan,date,!s.hideSecondaryCurrency),...(s.moq?[`Minimum order quantity: ${s.moq} pcs.`]:[]),...(s.whatsapp?[`WhatsApp: ${s.whatsapp}`]:[]),...(s.email?[`Email: ${s.email}`]:[]),'Color dots are representative. Confirm actual colors before ordering.'])y-=draw(item,40,y)+9;
   y=Math.min(y-30,505);
   for(const [i,c] of plan.entries()){
     const h=draw(`${String(i+1).padStart(2,'0')}   ${c.material.en}`,40,y,17,405,fonts.bold,s.materialThemes[c.material.key].accent);
@@ -54,10 +57,41 @@ export async function createCombinedFactoryPdf(products,settings,options={}){
   if(!taxonomyOf(settings).categories.some(c=>c.key===templateCategory))throw new Error('请选择有效的合册模板品类。');
   return createCatalogDocument(products,settings,targets,templateCategory,{...options,filters,combined:true});
 }
-async function createCatalogDocument(products,settings,categories,templateCategory,{allowOmissions=false,versionDate,testData=false,imageLoader=readFactoryImage,onProgress=()=>{},filters={},combined=false,currencies,currencyPlan,currencyFileSuffix=currencies!==undefined,selectionSource='filters'}={}){
+async function resolveWatermarkFont(doc, fonts, text) {
+  if (!text) return null;
+  if (!/[^\x20-\x7E\u00A0-\u00FF\u00B7\u2013\u2014]/.test(text)) return fonts.bold;
+  const bytes = await readFile(path.join(process.cwd(), 'assets/trade-documents/NotoSansSC-Regular.ttf'));
+  return doc.embedFont(bytes);
+}
+
+function drawPageWatermark(page, font, text) {
+  if (!font || !text) return;
+  const { width, height } = page.getSize();
+  const size = text.length > 36 ? 13 : 16;
+  const textWidth = font.widthOfTextAtSize(text, size);
+  const stepX = Math.max(240, textWidth + 72);
+  const stepY = 175;
+  for (let row = -1; row * stepY < height + 180; row++) {
+    const offsetX = row % 2 === 0 ? 0 : stepX * 0.5;
+    for (let x = -stepX + offsetX; x < width + stepX; x += stepX) {
+      page.drawText(text, {
+        x,
+        y: row * stepY,
+        size,
+        font,
+        color: rgb(0.28, 0.34, 0.44),
+        opacity: 0.12,
+        rotate: degrees(32),
+      });
+    }
+  }
+}
+
+async function createCatalogDocument(products,settings,categories,templateCategory,{allowOmissions=false,versionDate,testData=false,imageLoader=readFactoryImage,onProgress=()=>{},filters={},combined=false,currencies,currencyPlan,currencyFileSuffix=currencies!==undefined,selectionSource='filters',watermarkText='',hideSecondaryCurrency=false}={}){
   products=structuredClone(products);settings={...structuredClone(settings),...validateAppearance(settings)};
   filters=combined?normalizeFactoryFilters(filters,settings):factoryFiltersForCategory(filters,categories[0].key,settings);
   settings.currencyPlan=currencyPlan||resolveCurrencyPlan(settings,currencies,selectCatalogProducts(products,filters,settings));
+  settings.hideSecondaryCurrency=hideSecondaryCurrency;
   for(const category of categories){
     const issues=catalogIssues(products,category.key,settings,filters,currencies);
     if(issues.errors.length||(issues.warnings.length&&!allowOmissions))throw Object.assign(new Error('目录资料需要处理。'),{issues});
@@ -97,11 +131,14 @@ async function createCatalogDocument(products,settings,categories,templateCatego
       images.set(key,image);return image;
     }catch(e){throw new Error(`${label}: 图片读取失败，请检查图片并重试。 ${e.message}`);}
   }
+  const cleanWatermark = normalizeWatermarkText(watermarkText);
+  const watermarkFont = await resolveWatermarkFont(doc, fonts, cleanWatermark);
   const add=()=>doc.addPage(FACTORY_PAGE),templates=settings.templates?.[templateCategory]||{};
   async function templatePage(slot,label){const p=add();if(templates[slot])contain(p,await embedded(templates[slot],label,true),0,0,600,800);return p;}
   await templatePage('cover','封面');await templatePage('about','介绍页');
   const tocPages=auto?(pagedContents?directory.map((layout,i)=>{const p=add();drawCombinedContents(p,layout,fonts,i+3,total,testData);return p;}):[add()]):[];
   if(auto&&!pagedContents)contents(tocPages[0],fonts,plan,category,settings,date,total,testData);
+  if(cleanWatermark)for(const p of tocPages)drawPageWatermark(p,watermarkFont,cleanWatermark);
   let no=3+tocPages.length,done=0;const count=plan.reduce((n,c)=>n+c.items.length,0);
   const bodyPages = plan.flatMap(chapter => layouts.get(chapter).map(body => ({ chapter, body })));
   for (let offset = 0; offset < bodyPages.length; offset += IMAGE_PREFETCH_PAGES) {
@@ -125,9 +162,10 @@ async function createCatalogDocument(products,settings,categories,templateCatego
         onProgress(++done, count);
       }
       drawBodyFooter(page, settings, fonts, no++, material, `${testData?'TEST DATA - NOT FOR CUSTOMERS.  ':''}Shipping not included.  L: Length · H: Height · W: Width`);
+      if (cleanWatermark) drawPageWatermark(page, watermarkFont, cleanWatermark);
     }
   }
   await templatePage('backCover','结尾页');
   if(auto)for(const c of plan)tocPages[c.tocPageIndex||0].node.addAnnot(doc.context.register(doc.context.obj({Type:'Annot',Subtype:'Link',Rect:c.linkRect,Border:[0,0,0],Dest:[doc.getPage(c.startPage-1).ref,PDFName.of('Fit')]})));
-  return {bytes:await doc.save(),fileName:`ROVON_${combined?'Combined_Collection':category.en.replace(/[^A-Za-z0-9]+/g,'_')}_${date}${currencyFileSuffix?`_${settings.currencyPlan.primary.code}-${settings.currencyPlan.secondary.code}`:''}${selectionSource==='selected'?`_Selected_${plan.reduce((n,c)=>n+c.items.length,0)}`:''}${factoryFilterFileSuffix(filters,settings)}${testData?'_TEST':''}.pdf`,pageCount:total,plan,contentsPageCount:tocPages.length,currencyPlan:settings.currencyPlan};
+  return {bytes:await doc.save(),fileName:`ROVON_${combined?'Combined_Collection':category.en.replace(/[^A-Za-z0-9]+/g,'_')}_${date}${currencyFileSuffix?`_${settings.currencyPlan.primary.code}${hideSecondaryCurrency?'':`-${settings.currencyPlan.secondary.code}`}`:''}${selectionSource==='selected'?`_Selected_${plan.reduce((n,c)=>n+c.items.length,0)}`:''}${factoryFilterFileSuffix(filters,settings)}${testData?'_TEST':''}.pdf`,pageCount:total,plan,contentsPageCount:tocPages.length,currencyPlan:settings.currencyPlan};
 }

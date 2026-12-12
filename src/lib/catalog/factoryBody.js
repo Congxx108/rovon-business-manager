@@ -190,7 +190,7 @@ function measureBodyCell(s,f,p,material,width,category,compact){
   const dual=!!second;
   const prices=dual&&Number(first.priceCny)!==Number(second.priceCny)?p.variants:[first];
   const amount=currency=>`${currency.code} ${prices.map(v=>formatCurrencyPrice(v.priceCny,currency)).join(' & ')} / pc`;
-  const u=block(rs.usd,amount(currencyPlan.primary),width),c=block(rs.cny,amount(currencyPlan.secondary),width);
+  const u=block(rs.usd,amount(currencyPlan.primary),width),c=s.hideSecondaryCurrency ? {r:rs.cny,lines:[],height:0} : block(rs.cny,amount(currencyPlan.secondary),width);
   const priceWidth=Math.max(...[u,c].flatMap(b=>b.lines.map(line=>b.r.font.widthOfTextAtSize(line,b.r.size))));
   const sizeGutter=compact&&!dual?2.5:6;
   const dividerX=Math.min(width*152/266,width-priceWidth-(compact?sizeGutter:12));
@@ -214,7 +214,7 @@ function measureBodyCell(s,f,p,material,width,category,compact){
     detailEnd=sizeY+size.height;
   }
   const priceY=stacked?detailEnd+Math.max(rs.size.leading,16)+l.blockGap:compact?materialY:Math.max(rows[0].sizeY-13,materialY+3);
-  const priceGap=Math.max(19,19*(rs.usd.size/14)*(l.lineHeight/(16/11)))+l.blockGap;
+  const priceGap=s.hideSecondaryCurrency ? 0 : Math.max(19,19*(rs.usd.size/14)*(l.lineHeight/(16/11)))+l.blockGap;
   const quote={u,c,priceY,cnyY:priceY+u.height+priceGap,priceGap};
   const colorGap=Math.max(17,rs.size.leading)+l.blockGap;
   const minColorsY=ih+76+Math.max(0,headingEnd-headingY);

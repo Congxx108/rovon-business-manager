@@ -2,7 +2,7 @@ type StatCardProps = {
   label: string;
   value: string;
   hint?: string;
-  tone?: "default" | "warning" | "success" | "info";
+  tone?: "default" | "warning" | "success" | "info" | "danger";
 };
 
 export function StatCard({ label, value, hint, tone = "default" }: StatCardProps) {
@@ -11,6 +11,7 @@ export function StatCard({ label, value, hint, tone = "default" }: StatCardProps
     warning: "from-white to-amber-50/90",
     success: "from-white to-emerald-50/90",
     info: "from-white to-blue-50/90",
+    danger: "from-white to-rose-50/90",
   }[tone];
 
   return (

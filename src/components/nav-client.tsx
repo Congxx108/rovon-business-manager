@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentType, type MouseEvent } from "react";
 import {
   BarChart3,
@@ -92,17 +92,18 @@ export function ShellLink({ href, module, ...props }: Omit<ComponentPropsWithout
   module?: CatalogModule;
 }) {
   const navigation = useCatalogNavigation();
-  if (!navigation && !module) return <Link {...props} href={href} />;
+  const router = useRouter();
+  if (!navigation) return <Link {...props} href={href} />;
 
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const workspace = navigation?.workspace.current;
     if (!workspace) return;
+    event.preventDefault();
     if (module) {
-      event.preventDefault();
       workspace.switchModule(module);
-    } else if (!workspace.leave()) {
-      event.preventDefault();
+    } else if (workspace.leave()) {
+      router.push(href);
     }
   }
 

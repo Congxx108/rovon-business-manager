@@ -19,6 +19,7 @@ export async function POST(request: Request) {
     const id = body.id ? requireUuid(body.id) : null;
     const orderId = body.order_id ? requireUuid(body.order_id) : null;
     const sourceId = body.source_document_id ? requireUuid(body.source_document_id) : null;
+    const customerId = body.customer_id ? requireUuid(body.customer_id) : null;
     const draft = normalizeTradeData(body.data);
     const choices = draft.items.map(item => item.catalog_snapshot ?? null);
     if (choices.some(Boolean)) {
@@ -45,9 +46,7 @@ export async function POST(request: Request) {
         if (saved) item.catalog_snapshot = saved;
       });
     }
-    const { data, error } = await getSupabaseAdminClient().rpc(
-      "save_trade_document",
-      {
+    const args = {
         p_id: id,
         p_revision: revision(body.revision ?? 0),
         p_type: body.document_type,
@@ -56,8 +55,11 @@ export async function POST(request: Request) {
         p_order_id: orderId,
         p_source_id: sourceId,
         p_data: draft,
-      },
-    );
+    };
+    const client = getSupabaseAdminClient();
+    const { data, error } = customerId
+      ? await client.rpc("save_trade_document_for_customer", { ...args, p_customer_id: customerId })
+      : await client.rpc("save_trade_document", args);
     if (error)
       throw new Error(
         error.code === "23505"

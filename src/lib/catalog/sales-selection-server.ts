@@ -1,5 +1,5 @@
 import "server-only";
-import { readFactoryProducts } from "@/lib/catalog/factoryRepository";
+import { readFactoryProducts, readFactorySettings } from "@/lib/catalog/factoryRepository";
 import { readTaxonomySettings } from "@/lib/catalog/factoryTaxonomyRepository";
 import { requireAuthorizedUser } from "@/lib/catalog/auth";
 import {
@@ -14,6 +14,7 @@ import {
   normalizeCatalogChoice,
   normalizeCatalogLine,
   type CatalogChoice,
+  type CatalogCurrencyRate,
   type CatalogLine,
   type CatalogOption,
 } from "@/lib/catalog/sales-selection";
@@ -23,19 +24,24 @@ export async function catalogSalesOptions(): Promise<CatalogOption[]> {
   const [products, { registry }] = await Promise.all([
     readFactoryProducts(), readTaxonomySettings(),
   ]);
-  const categories = (registry as { categories: Array<{ key: string; zh: string; en: string }> }).categories;
+  const { categories, materials } = registry as {
+    categories: Array<{ key: string; zh: string; en: string }>;
+    materials: Array<{ key: string; zh: string; en: string }>;
+  };
   const result: CatalogOption[] = [];
   for (const product of products) {
     if (product.businessLine !== "factory" || !product.listed || product.deletionPending ||
         !isFactorySku(product.sku) || !factorySpecsLocked(product) || !validFactorySpecs(product)) continue;
     const category = categories.find((value) => value.key === product.category);
     if (!category) continue;
+    const material = materials?.find((value) => value.key === product.material);
     for (const variant of product.variants) {
       const orderCode = factoryOrderCode(product, variant);
       const dimensions = [variant.l, variant.h, variant.w];
       const size = dimensions.every(value => Number.isFinite(Number(value)) && Number(value) > 0)
         ? dimensions.join(" × ") + " cm" : "";
       const cny = variant.priceCny;
+      const weight = Number(variant.weightKg);
       result.push({
         productId: product.id,
         suffix: variant.suffix || 0,
@@ -47,10 +53,27 @@ export async function catalogSalesOptions(): Promise<CatalogOption[]> {
         categoryEnglish: category.en,
         specification: [variant.name, size].filter(Boolean).join(" · "),
         referenceCny: typeof cny === "number" && Number.isFinite(cny) && cny > 0 ? cny : null,
+        imageUrl: variant.image || product.mainImage || "",
+        material: material?.zh || "",
+        materialEnglish: material?.en || "",
+        weightKg: Number.isFinite(weight) && weight > 0 ? weight : null,
       });
     }
   }
   return result.sort((a, b) => a.orderCode.localeCompare(b.orderCode));
+}
+
+export async function catalogSalesCurrencies(): Promise<CatalogCurrencyRate[]> {
+  await requireAuthorizedUser();
+  const settings = await readFactorySettings();
+  const list = Array.isArray(settings?.currencies) ? settings.currencies : [];
+  return list
+    .filter((item: { code?: unknown; rate?: unknown; enabled?: unknown }) => item && typeof item.code === "string" && Number(item.rate) > 0)
+    .map((item: { code: string; rate: number; enabled?: boolean }) => ({
+      code: String(item.code).toUpperCase(),
+      rate: Number(item.rate),
+      enabled: item.enabled !== false,
+    }));
 }
 
 export async function catalogSnapshots(

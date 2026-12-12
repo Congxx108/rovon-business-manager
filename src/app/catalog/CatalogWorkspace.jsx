@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Plus, Search, Pencil, Download, Eye, X, Package, Loader2, Trash2 } from 'lucide-react';
+import { Plus, Search, Pencil, Download, Eye, X, Package, Loader2, Trash2, Link2 } from 'lucide-react';
 import { useCatalogNavigation } from '@/components/catalog-navigation';
 import { FACTORY_GENDERS, factoryGender, MAX_FACTORY_COLORS, emptyProduct, filterFactoryProducts, sortFactoryProductsForCatalog, minimumPrice, catalogPlanForItems, catalogIssuesForItems, catalogIssues, usd, defaultFactoryFilters, normalizeFactoryFilters, factoryFiltersForCategory, selectCatalogProducts, catalogTargets, factoryFilterSummary } from '@/lib/catalog/factoryCatalog';
 import { hasContents } from '@/lib/catalog/factoryAppearance';
@@ -20,6 +20,7 @@ import { inspectFactorySelection, selectionProblem, restoreFactorySelection, per
 import ProductImage, { ProductImagePreviewProvider } from './ProductImage';
 import FactoryCurrenciesEditor, { FactoryCurrencySelection, CurrencyPlanSummary } from './FactoryCurrencies';
 import { DEFAULT_CURRENCY_SELECTION, resolveCurrencyPlan, formatCurrencyPrice } from '@/lib/catalog/factoryCurrencies';
+import { CatalogPresetsBar, CatalogShareModal, CatalogSharesPanel } from './CatalogPresetsShares';
 const LegacyCatalog = dynamic(() => import('./LegacyCatalog'), { loading: () => <p>加载尾货女包…</p> });
 const FactoryAnalytics = dynamic(() => import('./FactoryAnalytics'), { loading: () => <p>加载产品结构统计…</p> });
 const FactoryOrderEditor = dynamic(() => import('./FactoryOrderEditor'), { loading: () => <div className="f-overlay"><p className="f-panel f-section">正在打开出册顺序…</p></div> });
@@ -40,7 +41,7 @@ async function prepareImage(file) {
   } finally { bitmap.close(); }
 }
 
-export default function CatalogWorkspace({ userId, directTemplateUpload }) {
+export default function CatalogWorkspace({ userId, directTemplateUpload, shareCustomer }) {
   const { module: tab, activateModule, bind } = useCatalogNavigation();
   const [products, setProducts] = useState([]), [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
@@ -73,6 +74,9 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
   const [exportMode, setExportMode] = useState('separate');
   const [exportCurrencies, setExportCurrencies] = useState(DEFAULT_CURRENCY_SELECTION);
   const [combinedTemplateCategory, setCombinedTemplateCategory] = useState('travel');
+  const [pdfWatermark, setPdfWatermark] = useState('');
+  const [presets, setPresets] = useState([]), [activePresetId, setActivePresetId] = useState('');
+  const [shares, setShares] = useState([]), [shareModalOpen, setShareModalOpen] = useState(false);
   const combining = (customSelection || !filters.category) && exportMode === 'combined';
   const perCategoryPrices = !customSelection && !filters.category && filters.priceMode === 'perCategory';
   const [templateCategory, setTemplateCategory] = useState('travel'), [fontStatus, setFontStatus] = useState([]);
@@ -232,7 +236,17 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
   async function load() {
     setLoading(true); setError('');
     try {
-      const [p, rawSettings, fonts, analytics, taxonomy, order, identity] = await Promise.all([api('/api/catalog/factory/products'), api('/api/catalog/factory/settings'), api('/api/catalog/factory/fonts'), api('/api/catalog/factory/analytics-settings'), api('/api/catalog/factory/taxonomy'), api('/api/catalog/factory/catalog-order'), api('/api/catalog/session')]);
+      const [p, rawSettings, fonts, analytics, taxonomy, order, identity, presetData, shareData] = await Promise.all([
+        api('/api/catalog/factory/products'),
+        api('/api/catalog/factory/settings'),
+        api('/api/catalog/factory/fonts'),
+        api('/api/catalog/factory/analytics-settings'),
+        api('/api/catalog/factory/taxonomy'),
+        api('/api/catalog/factory/catalog-order'),
+        api('/api/catalog/session'),
+        api('/api/catalog/factory/presets').catch(() => ({ presets: [] })),
+        api('/api/catalog/factory/shares').catch(() => ({ shares: [] })),
+      ]);
       const s = normalizeAppearance({ ...rawSettings, registry: taxonomy.registry });
       const owner = identity.user.id;
       if (selectionOwnerRef.current !== owner) {
@@ -241,7 +255,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
         setExportIds(restored); setSelectionOpen(false); setLibraryPicking(false); setExportSource('filters');
         selectionOwnerRef.current = owner; setSelectionOwner(owner);
       }
-      setProducts(p); setSettings(s); setSavedSettings(JSON.stringify(s)); setFontStatus(fonts); setAnalyticsConfig(analytics); setTaxonomyConfig(taxonomy); setOrderConfig(order); setFilters(f => reconcileFactoryFilters(f, registry, taxonomy.registry)); if (!taxonomy.registry.categories.some(c => c.key === templateCategory)) setTemplateCategory(taxonomy.registry.categories[0].key); if (!taxonomy.registry.categories.some(c => c.key === combinedTemplateCategory)) setCombinedTemplateCategory(taxonomy.registry.categories[0].key); clearPdf(); setOmissions(false);
+      setProducts(p); setSettings(s); setSavedSettings(JSON.stringify(s)); setFontStatus(fonts); setAnalyticsConfig(analytics); setTaxonomyConfig(taxonomy); setOrderConfig(order); setPresets(presetData.presets || []); setShares(shareData.shares || []); setFilters(f => reconcileFactoryFilters(f, registry, taxonomy.registry)); if (!taxonomy.registry.categories.some(c => c.key === templateCategory)) setTemplateCategory(taxonomy.registry.categories[0].key); if (!taxonomy.registry.categories.some(c => c.key === combinedTemplateCategory)) setCombinedTemplateCategory(taxonomy.registry.categories[0].key); clearPdf(); setOmissions(false);
     }
     catch (e) { setError(e.message); } finally { setLoading(false); }
   }
@@ -380,9 +394,52 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
     catch (e) { if (e.status === 409) { setSettingsConflict(true); window.scrollTo({ top: 0 }); } setError(e.message); } finally { setBusy(false); }
   }
   function download(pdf) { const a = document.createElement('a'); a.href = pdf.url; a.download = pdf.fileName; a.click(); }
+  async function refreshPresets(nextActiveId) {
+    const data = await api('/api/catalog/factory/presets');
+    setPresets(data.presets || []);
+    if (nextActiveId !== undefined) setActivePresetId(nextActiveId);
+  }
+  async function refreshShares() {
+    const data = await api('/api/catalog/factory/shares');
+    setShares(data.shares || []);
+  }
+  function applyPreset(preset) {
+    if (busyRef.current) return;
+    setActivePresetId(preset.id);
+    if (preset.source === 'selected') {
+      setExportSource('selected');
+      setExportIds(Array.isArray(preset.productIds) ? preset.productIds : []);
+    } else {
+      setExportSource('filters');
+      setFilters(prev => ({
+        ...normalizeFactoryFilters(preset.filters || {}, registry),
+        search: prev.search,
+        status: prev.status,
+      }));
+    }
+    if (preset.currencies?.primary && preset.currencies?.secondary) {
+      setExportCurrencies({ primary: preset.currencies.primary, secondary: preset.currencies.secondary });
+    }
+    setExportMode(preset.exportMode === 'combined' ? 'combined' : 'separate');
+    if (preset.templateCategory && FACTORY_CATEGORIES.some(c => c.key === preset.templateCategory)) {
+      setCombinedTemplateCategory(preset.templateCategory);
+    }
+    clearPdf();
+    setOmissions(false);
+    setError('');
+    setNotice(`已套用预设「${preset.name}」。`);
+  }
+  const currentCatalogPresetPayload = useMemo(() => ({
+    source: exportSource,
+    filters: filteredCatalogSelection.normalized || defaultFactoryFilters(registry),
+    productIds: exportIds,
+    currencies: exportCurrencies,
+    exportMode,
+    templateCategory: combinedTemplateCategory,
+  }), [exportSource, filteredCatalogSelection.normalized, registry, exportIds, exportCurrencies, exportMode, combinedTemplateCategory]);
   async function getPdfs(fixedFilters, allowOmissions, mode, source = exportSource) {
     setProgress('正在检查资料和读取图片…');
-    const r = await fetch('/api/catalog/factory/pdf', json('POST', { source, ...(source === 'selected' ? { productIds: exportIds } : { filters: fixedFilters }), allowOmissions, exportMode: mode, orderUpdatedAt: orderConfig?.updatedAt ?? null, currencies: exportCurrencies, ...(mode === 'combined' ? { templateCategory: combinedTemplateCategory } : {}) }));
+    const r = await fetch('/api/catalog/factory/pdf', json('POST', { source, ...(source === 'selected' ? { productIds: exportIds } : { filters: fixedFilters }), allowOmissions, exportMode: mode, orderUpdatedAt: orderConfig?.updatedAt ?? null, currencies: exportCurrencies, ...(pdfWatermark.trim() ? { watermarkText: pdfWatermark.trim() } : {}), ...(mode === 'combined' ? { templateCategory: combinedTemplateCategory } : {}) }));
     if (!r.ok) { const e = await r.json(); throw new Error([e.error, ...(e.errors || []).map(x => `${x.sku}: ${x.message}`), ...(e.warnings || []).map(x => `${x.sku}: ${x.message}`)].join('\n')); }
     const reader = r.body.getReader(), decoder = new TextDecoder(), chunks = new Map(), files = []; let buffer = '', complete = false, currencyPlan;
     try { while (true) {
@@ -501,6 +558,27 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
       </>}
       {tab === 'catalog' && <>
         <div className="f-title"><div><p>WHOLESALE CATALOG</p><h1>产品手册</h1><span>支持分品类出册或多品类合册，材质分章，章内可手动调整款式顺序。</span></div><button className="f-button" disabled={busy || !orderConfig || !candidates.length || !!selection.error} onClick={() => setOrderOpen(true)}>调整出册顺序</button></div>
+        <div className="f-catalog-actions f-panel">
+          <div>
+            <strong>{candidates.length} 款可用</strong>
+            <span className="f-help"> · {selection.targets.length} 个品类 · {exportCurrencies.primary} + {exportCurrencies.secondary}</span>
+            {shareCustomer && <div className="f-help">关联客户：{shareCustomer.name}</div>}
+          </div>
+          <div className="f-actions">
+            <button className="f-button" disabled={busy || !!selection.error || !candidates.length || !!issues.errors.length || (!!issues.warnings.length && !omissions)} onClick={() => makePdf()}><Eye size={16} />生成 PDF 预览</button>
+            <button type="button" className="f-button primary" disabled={busy || !!selection.error || !candidates.length} onClick={() => setShareModalOpen(true)}><Link2 size={16} />生成客户分享链接</button>
+          </div>
+        </div>
+        <CatalogPresetsBar
+          presets={presets}
+          activePresetId={activePresetId}
+          currentPayload={currentCatalogPresetPayload}
+          busy={busy}
+          onApply={applyPreset}
+          onChanged={refreshPresets}
+          onNotice={setNotice}
+          onError={setError}
+        />
         <div className="f-panel f-section">
           <div className="f-export-source"><Select label="产品来源" disabled={busy} value={exportSource} onChange={changeExportSource} options={[{ key: 'filters', zh: '按条件筛选' }, { key: 'selected', zh: '自选产品' }]} />{customSelection && <div className="f-actions"><button className="f-button" disabled={busy} onClick={() => setSelectionOpen(true)}>查看已选清单（{exportIds.length} 款）</button><button className="f-button" disabled={busy} onClick={() => { changeTab('library'); setLibraryPicking(true); }}>继续选款</button><button className="f-button" disabled={busy} onClick={refreshSelection}>刷新产品状态</button></div>}</div>
           {customSelection ? <><p className="f-help">只导出自选清单中的产品。产品库的品类、材质、价格和搜索条件不会缩减本次名单。</p>{selection.error && <p className="f-alert" role="alert">{selection.error}</p>}</> : <FactoryFilters registry={registry} value={filters} onChange={changeFilters} disabled={busy} error={selection.error} summary={selection.summary} categoryCounts={selection.categoryCounts} />}
@@ -508,14 +586,40 @@ export default function CatalogWorkspace({ userId, directTemplateUpload }) {
           {settingsDirty && <p className="f-help">品牌设置尚未保存，请先保存，再生成使用新汇率和规则的手册。</p>}
           {(customSelection || !filters.category) && <><div className="f-grid f-export-options"><Select label="出册方式" disabled={busy} value={exportMode} onChange={changeExportMode} options={[{ key: 'separate', zh: '分品类独立 PDF' }, { key: 'combined', zh: customSelection ? '自选产品合并为一份 PDF' : '全部品类合并为一份 PDF' }]} />{combining && <Select label="合册封面／介绍／结尾模板" disabled={busy} value={combinedTemplateCategory} onChange={changeCombinedTemplate} options={FACTORY_CATEGORIES} />}</div>{combining && <p className="f-help">合册只使用所选品类的一套封面、介绍、结尾及目录开关；建议选择适合多品类的通用图片。正文按品类→材质分章，连续页码，空品类跳过。</p>}</>}
           <p className="f-result" data-testid="catalog-count">{customSelection ? '自选清单' : '匹配已上架'} <strong>{customSelection ? exportIds.length : candidates.length}</strong> 款{customSelection && manualSelection.invalid.length > 0 && `（有效 ${candidates.length} 款，失效 ${manualSelection.invalid.length} 款）`} · {combining ? `${selection.targets.length} 个品类合并为 ${candidates.length ? 1 : 0} 份手册` : `${selection.targets.length} 个品类独立手册`}；资料检查通过后可出册。</p>
-          <div className="f-material-counts">{MATERIALS.map(m => <span key={m.key}>{m.zh}：<strong>{candidates.filter(p => p.material === m.key).length}</strong> 款</span>)}</div>
-          <div className="f-chapters">{plans.map(({ category, chapters }) => <section key={category.key}><h3>{category.zh}</h3>{chapters.map((c, i) => <div key={c.material.key}><strong>{String(i + 1).padStart(2, '0')}　{c.material.en}</strong><span>{c.items.length} 款 · 正常四款布局约 {c.pages.length} 页；实际页序随长信息排版重算</span></div>)}</section>)}{!selection.error && !candidates.length && <p role="status">{customSelection ? '自选清单为空，请先到产品库选款。' : '当前筛选没有匹配的已上架产品，不生成空册。'}</p>}</div>
+          <details className="f-candidates"><summary>查看品类与材质章节</summary><div className="f-material-counts">{MATERIALS.map(m => <span key={m.key}>{m.zh}：<strong>{candidates.filter(p => p.material === m.key).length}</strong> 款</span>)}</div>
+          <div className="f-chapters">{plans.map(({ category, chapters }) => <section key={category.key}><h3>{category.zh}</h3>{chapters.map((c, i) => <div key={c.material.key}><strong>{String(i + 1).padStart(2, '0')}　{c.material.en}</strong><span>{c.items.length} 款 · 正常四款布局约 {c.pages.length} 页；实际页序随长信息排版重算</span></div>)}</section>)}{!selection.error && !candidates.length && <p role="status">{customSelection ? '自选清单为空，请先到产品库选款。' : '当前筛选没有匹配的已上架产品，不生成空册。'}</p>}</div></details>
           <details className="f-candidates"><summary>查看候选产品清单（{candidates.length} 款）</summary><div className="f-table-wrap"><table className="f-table"><thead><tr><th>主图 / 货号</th><th>品类</th><th>材质</th><th>款式适用</th><th>全部规格 / 导出报价</th></tr></thead><tbody>{plans.flatMap(({ chapters }) => chapters.flatMap(c => c.items)).map(p => <tr key={p.id}><td><div className="f-product"><ProductImage src={p.mainImage} label={factoryProductLabel(p, registry)} /><strong>{factoryProductLabel(p, registry)}</strong></div></td><td>{label(FACTORY_CATEGORIES, p.category)}</td><td>{label(MATERIALS, p.material)}</td><td>{label(FACTORY_GENDERS, factoryGender(p))}</td><td><VariantQuotes p={p} plan={currencySelection.plan} copy={copyOrderCode} /></td></tr>)}</tbody></table></div></details>
           {(issues.errors.length > 0 || issues.warnings.length > 0) && <div className="f-preflight"><h3>出册资料检查</h3>{issues.errors.map((x, i) => <p key={'e' + i} className="text-red-700">{x.sku}：{x.message}</p>)}{issues.warnings.map((x, i) => <p key={'w' + i}>{x.sku}：{x.message}</p>)}{issues.warnings.length > 0 && <label><input type="checkbox" disabled={busy} checked={omissions} onChange={e => setOmissions(e.target.checked)} /> 我确认省略未填写完整的尺寸／颜色词条（适用于本次导出）</label>}</div>}
-          <div className="f-actions"><button className="f-button primary" disabled={busy || !!selection.error || !candidates.length || !!issues.errors.length || (!!issues.warnings.length && !omissions)} onClick={() => makePdf()}><Eye size={16} />{combining ? '生成合并 PDF 预览' : !customSelection && filters.category ? '生成 PDF 预览' : '生成各品类 PDF 预览'}</button><button className="f-button" disabled={busy || !preview} onClick={() => preview.forEach(download)}><Download size={16} />下载当前预览</button><button className="f-button" disabled={busy || !!selection.error || (customSelection && (!candidates.length || !!issues.errors.length || (!!issues.warnings.length && !omissions)))} onClick={() => { if (customSelection) { makePdf(true); return; } const allow = filters.category ? false : omissions; if (filters.category) changeFilters({ ...filters, category: '', priceMode: 'uniform' }); makePdf(true, '', allow); }}>{customSelection ? `导出自选 ${exportIds.length} 款` : `${perCategoryPrices ? '导出当前组合' : combining ? '合并全部品类导出' : '全部品类导出'} · 保留价格/材质/款式`}</button></div>
+          <div className="f-watermark-row">
+            <label className="f-field">
+              PDF 客户专属水印（选填，防同行转发；留空则导出原版 PDF）
+              <input
+                type="text"
+                maxLength={80}
+                disabled={busy}
+                placeholder="例如：Lagos Ahmed · 2026-12-12"
+                value={pdfWatermark}
+                onChange={e => { setPdfWatermark(e.target.value); clearPdf(); }}
+              />
+            </label>
+          </div>
+          <div className="f-actions"><button className="f-button" disabled={busy || !preview} onClick={() => preview.forEach(download)}><Download size={16} />下载当前预览</button><button className="f-button" disabled={busy || !!selection.error || (customSelection && (!candidates.length || !!issues.errors.length || (!!issues.warnings.length && !omissions)))} onClick={() => { if (customSelection) { makePdf(true); return; } const allow = filters.category ? false : omissions; if (filters.category) changeFilters({ ...filters, category: '', priceMode: 'uniform' }); makePdf(true, '', allow); }}>{customSelection ? `导出自选 ${exportIds.length} 款` : `${perCategoryPrices ? '导出当前组合' : combining ? '合并全部品类导出' : '全部品类导出'} · 保留价格/材质/款式`}</button></div>
           <p className="f-help">{customSelection ? '自选名单按品类与材质分章，章内沿用现有出册顺序。清单只保存本次选择，产品资料以生成时的最新记录为准。' : perCategoryPrices ? '当前组合仅包含勾选品类，各自使用本行价格区间；材质和款式适用为共同条件。按上方出册方式生成独立 PDF 或一份合册，无匹配品类跳过。' : '全部品类可以与统一价格、材质、款式适用条件自由组合，也可切换按品类分别设价。单品类点击全部品类导出时，保留当前统一价格、材质和款式适用条件。'}</p>
           <p className="f-help">封面 → 第2页介绍 → 可选目录 → 四款正文 → 结尾。合册目录按实际章节自动分页。缺少的整页模板保留真正空白页。仅收录已上架款式。图片异常会阻止出册，可修复后重试。</p>
         </div>{pdfPreviews('实际生成的产品 PDF')}
+        <CatalogSharesPanel shares={shares} busy={busy} onRefresh={refreshShares} onNotice={setNotice} onError={setError} />
+        <CatalogShareModal
+          key={shareCustomer?.id || 'no-customer'}
+          customer={shareCustomer}
+          open={shareModalOpen}
+          onClose={() => setShareModalOpen(false)}
+          currentPayload={currentCatalogPresetPayload}
+          matchedCount={candidates.length}
+          activePresetId={activePresetId}
+          onCreated={refreshShares}
+          onNotice={setNotice}
+          onError={setError}
+        />
       </>}
       {tab === 'settings' && <div className="f-settings-page">
         {settingsConflict && <div className="f-panel f-settings-conflict" role="alert"><p>其他窗口已修改设置。本页修改仍保留，继续保存不会覆盖新版本。</p><button className="f-button" disabled={busy} onClick={reloadSettings}>载入最新设置</button></div>}

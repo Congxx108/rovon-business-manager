@@ -2,10 +2,47 @@ export const PAYMENT_CURRENCIES = ["RMB", "USD", "Naira", "Cedis", "TZS", "KES",
 
 export const RMB_PAYMENT_METHODS = ["支付宝", "微信", "银行转账", "现金", "其他"] as const;
 
+export const PAYMENT_TYPES = ["定金", "尾款", "全款", "补款"] as const;
+export type PaymentType = (typeof PAYMENT_TYPES)[number];
+
 export function formatPaymentCurrency(currency: string | null | undefined) {
   if (currency === "Cedis") return "GHS";
   if (currency === "Naira") return "NGN";
   return currency ?? "";
+}
+
+export function roundRmb(value: number) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+export function computeOrderBalance(order: {
+  sales_amount_rmb?: number | null;
+  sales_amount_effective_rmb?: number | null;
+  payment_status?: string | null;
+  deposit_amount_rmb?: number | null;
+  received_amount_rmb?: number | null;
+  waived_amount_rmb?: number | null;
+  shipping_status?: string | null;
+  is_refund_or_cancelled?: boolean | null;
+}) {
+  const effectiveSales = roundRmb(Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0));
+  if (order.is_refund_or_cancelled) {
+    return { effectiveSales: 0, paidRmb: 0, waivedRmb: 0, balanceRmb: 0, isPendingBalance: false, isShippedUnpaid: false };
+  }
+  const isDeposit = order.payment_status === "定金";
+  const paidRmb = Math.max(0, roundRmb(Number(order.received_amount_rmb ?? (isDeposit ? order.deposit_amount_rmb ?? 0 : effectiveSales))));
+  const waivedRmb = Math.max(0, roundRmb(Number(order.waived_amount_rmb ?? 0)));
+  const balanceRmb = Math.max(0, roundRmb(effectiveSales - paidRmb - waivedRmb));
+  const isPendingBalance = balanceRmb > 0;
+  const isShippedUnpaid = isPendingBalance && (order.shipping_status === "已发货" || order.shipping_status === "部分发货");
+  return {
+    effectiveSales,
+    paidRmb,
+    waivedRmb,
+    balanceRmb,
+    isPendingBalance,
+    isShippedUnpaid,
+  };
 }
 
 export function suggestPaymentCurrency(countryOrChannel: string | null | undefined) {

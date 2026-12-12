@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { getDataCleanupPreview } from "@/lib/data";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
@@ -15,6 +16,7 @@ export type DataCleanupState = {
 };
 
 export async function cleanupTestDataAction(_previousState: DataCleanupState | null, formData: FormData): Promise<DataCleanupState> {
+  await requireUser();
   const confirmation = formData.get("confirmation");
   if (confirmation !== "我确认只清理测试数据") {
     return { ok: false, message: "请输入确认文字：我确认只清理测试数据" };

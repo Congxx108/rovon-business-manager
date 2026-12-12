@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
 import { PageHeader } from "@/components/page-header";
 import {
   Badge,
@@ -13,8 +14,10 @@ import {
   tableShellClassName,
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { getOrderById } from "@/lib/data";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { DOCUMENT_TYPES, isDocumentType } from "@/lib/trade-documents/model";
+import { UUID } from "@/lib/trade-documents/server";
+import { DOCUMENT_TYPES, isDocumentType, totals, type TradeData } from "@/lib/trade-documents/model";
 export const dynamic = "force-dynamic";
 export default async function TradeDocumentsPage({
   searchParams,
@@ -34,14 +37,18 @@ export default async function TradeDocumentsPage({
   let query = getSupabaseAdminClient()
     .from("trade_documents")
     .select(
-      "id,document_type,document_no,document_date,status,current_version,order_id,buyer_name:data->buyer->>name",
+      "id,document_type,document_no,document_date,status,current_version,order_id,data",
       { count: "exact" },
     );
   if (isDocumentType(p.type)) query = query.eq("document_type", p.type);
   if (["draft", "issued", "void"].includes(p.status ?? ""))
     query = query.eq("status", p.status);
-  if (p.order && /^[a-f0-9-]{36}$/i.test(p.order))
-    query = query.eq("order_id", p.order);
+  if (p.order && UUID.test(p.order)) {
+    const { data: order } = await getOrderById(p.order);
+    query = order?.source_pi_id
+      ? query.or(`order_id.eq.${p.order},id.eq.${order.source_pi_id}`)
+      : query.eq("order_id", p.order);
+  }
   if (p.search) {
     const search = p.search.replace(/[%_(),"\\]/g, "").slice(0, 80);
     if (search)
@@ -73,10 +80,14 @@ export default async function TradeDocumentsPage({
         <Button href="/trade-documents/new?type=packing" variant="secondary">
           新建装箱单
         </Button>
+        <Button href="/trade-documents/calculator" variant="secondary">
+          装柜 / CBM 估算
+        </Button>
         <Button href="/trade-documents/settings" variant="ghost">
-          公司、银行与条款设置
+          公司、银行与箱规设置
         </Button>
       </div>
+      <ExchangeRateStrip />
       <form>
         <FilterBar className="grid gap-3 md:grid-cols-4">
           <label className={labelClassName}>
@@ -146,7 +157,7 @@ export default async function TradeDocumentsPage({
         <EmptyState message="暂无单据。客户需要时，可独立新建，也可从订单页面进入。" />
       ) : (
         <div className={tableShellClassName}>
-          <table className="w-full min-w-[850px] text-sm">
+          <table className="w-full min-w-[960px] text-sm">
             <thead className={tableHeadClassName}>
               <tr>
                 {[
@@ -155,6 +166,7 @@ export default async function TradeDocumentsPage({
                   "编号",
                   "日期",
                   "买方",
+                  "金额 / 装箱汇总",
                   "状态",
                   "历史版本",
                   "关联订单",
@@ -166,7 +178,27 @@ export default async function TradeDocumentsPage({
               </tr>
             </thead>
             <tbody>
-              {data.map((doc) => (
+              {data.map((doc) => {
+                const docData = doc.data as TradeData | null;
+                const buyerName = String(docData?.buyer?.name ?? "");
+                let summaryText = "-";
+                if (docData) {
+                  try {
+                    const t = totals(docData);
+                    if (doc.document_type === "packing") {
+                      summaryText = `${t.cartons} 箱 · ${t.cbm} CBM`;
+                    } else {
+                      const amountNum = Number(t.amount);
+                      const formatted = Number.isFinite(amountNum)
+                        ? amountNum.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        : t.amount;
+                      summaryText = `${docData.currency || "USD"} ${formatted}`;
+                    }
+                  } catch {
+                    summaryText = docData.currency || "-";
+                  }
+                }
+                return (
                 <tr key={doc.id} className={tableRowClassName}>
                   <td className="px-4 py-3">
                     <Button
@@ -188,9 +220,12 @@ export default async function TradeDocumentsPage({
                   </td>
                   <td
                     className="max-w-[220px] truncate px-4 py-3"
-                    title={String(doc.buyer_name ?? "")}
+                    title={buyerName}
                   >
-                    {String(doc.buyer_name || "未填写")}
+                    {buyerName || "未填写"}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-slate-900">
+                    {summaryText}
                   </td>
                   <td className="px-4 py-3">
                     <Badge
@@ -223,7 +258,8 @@ export default async function TradeDocumentsPage({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

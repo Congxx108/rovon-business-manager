@@ -44,6 +44,17 @@ export async function readDocument(id: string): Promise<TradeDocument> {
   if (error || !data) throw new Error("单据不存在或读取失败");
   return data as TradeDocument;
 }
+export async function readConvertedPiOrder(id: string) {
+  const { data, error } = await getSupabaseAdminClient()
+    .from("orders")
+    .select("id,order_no,source_pi_version")
+    .eq("source_pi_id", requireUuid(id))
+    .maybeSingle();
+  if (error && error.code !== "42703" && error.code !== "PGRST204") {
+    throw new Error(`PI 转单关系读取失败：${error.message}`);
+  }
+  return data;
+}
 export async function readVersions(id: string): Promise<TradeVersion[]> {
   const { data, error } = await getSupabaseAdminClient()
     .from("trade_document_versions")

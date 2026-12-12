@@ -1,7 +1,17 @@
 "use client";
 
 import { CatalogPicker } from "@/components/catalog-picker";
-import { catalogChoiceKey, catalogTradeFields, type CatalogLine } from "@/lib/catalog/sales-selection";
+import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
+import { TextParseHelper } from "@/components/text-parse-helper";
+import { estimatePackingLoad } from "@/lib/packing-estimator";
+import {
+  catalogChoiceKey,
+  catalogTradeFields,
+  suggestTradeUnitPrice,
+  type CatalogCurrencyRate,
+  type CatalogLine,
+  type CatalogOption,
+} from "@/lib/catalog/sales-selection";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -11,11 +21,13 @@ import {
   textareaClassName as baseTextareaClassName,
 } from "@/components/ui";
 import {
+  DEFAULT_CARTON_TEMPLATES,
   TRADE_SELECT_OPTIONS,
   emptyGroup,
   emptyItem,
   localDate,
   totals,
+  type CartonTemplate,
   type DocumentType,
   type Seller,
   type TradeData,
@@ -179,6 +191,8 @@ export function TradeDocumentEditor({
   versions = [],
   sourceId = null,
   initialOrderId = "",
+  initialCustomerId = null,
+  convertedOrder = null,
   catalogAvailable = false,
 }: {
   initial?: TradeDocument;
@@ -189,6 +203,8 @@ export function TradeDocumentEditor({
   versions?: TradeVersion[];
   sourceId?: string | null;
   initialOrderId?: string;
+  initialCustomerId?: string | null;
+  convertedOrder?: { id: string; order_no: string; source_pi_version?: number | null } | null;
   catalogAvailable?: boolean;
 }) {
   const router = useRouter(),
@@ -232,20 +248,69 @@ export function TradeDocumentEditor({
       data.items.map((x, i) => (i === index ? { ...x, [key]: value } : x)),
     );
   }
-  function pickCatalogLine(line: CatalogLine) {
+  async function importFactoryImage(itemId: string, factoryImageUrl: string) {
+    try {
+      const r = await fetch("/api/trade-documents/assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ factoryImageUrl }),
+      });
+      const json = await r.json().catch(() => ({}));
+      if (!r.ok || !json.path) return;
+      setData((prev) => ({
+        ...prev,
+        items: prev.items.map((row) =>
+          row.id === itemId && !row.image_path ? { ...row, image_path: json.path } : row,
+        ),
+      }));
+      setDirty(true);
+    } catch {
+      /* Product data already applied; manual upload remains available if image copy fails. */
+    }
+  }
+  function pickCatalogLine(option: CatalogOption, currencies: CatalogCurrencyRate[] = []) {
     if (catalogIndex === null) return;
     const old = data.items[catalogIndex];
-    const selected = old.catalog_snapshot && catalogChoiceKey(old.catalog_snapshot) === catalogChoiceKey(line)
-      ? old.catalog_snapshot : line;
+    const cleanLine: CatalogLine = {
+      productId: option.productId,
+      suffix: option.suffix,
+      catalogSku: option.catalogSku,
+      orderCode: option.orderCode,
+      title: option.title,
+      category: option.category,
+      categoryEnglish: option.categoryEnglish,
+      specification: option.specification,
+      referenceCny: option.referenceCny,
+    };
+    const selected = old.catalog_snapshot && catalogChoiceKey(old.catalog_snapshot) === catalogChoiceKey(cleanLine)
+      ? old.catalog_snapshot : cleanLine;
     const suggested = catalogTradeFields(selected);
     const prior = old.catalog_snapshot ? catalogTradeFields(old.catalog_snapshot) : null;
+    const suggestedPrice = type !== "packing"
+      ? suggestTradeUnitPrice(selected.referenceCny, data.currency, currencies)
+      : "";
+    const priorPrice = type !== "packing" && old.catalog_snapshot
+      ? suggestTradeUnitPrice(old.catalog_snapshot.referenceCny, data.currency, currencies)
+      : "";
+    const suggestedMaterial = option.materialEnglish || option.material || "";
+    const nextPrice = suggestedPrice && (!old.unit_price || old.unit_price === priorPrice)
+      ? suggestedPrice
+      : old.unit_price;
     patch("items", data.items.map((item, index) => index === catalogIndex ? {
       ...item,
       description: !item.description || item.description === prior?.description ? suggested.description : item.description,
       chinese_name: !item.chinese_name || item.chinese_name === prior?.chinese_name ? suggested.chinese_name : item.chinese_name,
       model: !item.model || item.model === prior?.model ? suggested.model : item.model,
+      material: type === "packing" && suggestedMaterial && !item.material ? suggestedMaterial : item.material,
+      unit_price: type !== "packing" ? nextPrice : item.unit_price,
       catalog_snapshot: selected,
     } : item));
+    if (suggestedPrice && nextPrice === suggestedPrice) {
+      setMessage(`已带入款号 ${selected.orderCode} 资料及参考单价（${data.currency} ${suggestedPrice}），可按谈单优惠调整。`);
+    }
+    if (option.imageUrl && !old.image_path) {
+      void importFactoryImage(old.id, option.imageUrl);
+    }
     setCatalogIndex(null);
   }
   function updateGroup(
@@ -260,6 +325,46 @@ export function TradeDocumentEditor({
       ),
     );
   }
+  const cartonTemplates: CartonTemplate[] =
+    settings.carton_templates && settings.carton_templates.length > 0
+      ? settings.carton_templates
+      : DEFAULT_CARTON_TEMPLATES;
+  function applyCartonTemplate(index: number, templateId: string) {
+    const tpl = cartonTemplates.find((t) => t.id === templateId);
+    if (!tpl) return;
+    patch(
+      "packing_groups",
+      data.packing_groups.map((g, i) =>
+        i === index
+          ? {
+              ...g,
+              label: g.label || tpl.name,
+              length: tpl.length || g.length,
+              width: tpl.width || g.width,
+              height: tpl.height || g.height,
+              gross_weight: tpl.gross_weight || g.gross_weight,
+              net_weight: tpl.net_weight || g.net_weight,
+            }
+          : g,
+      ),
+    );
+  }
+  const packingEstimate =
+    type === "packing"
+      ? estimatePackingLoad(
+          data.packing_groups.map((g, i) => ({
+            id: g.id,
+            label: g.label || `装箱组 ${i + 1}`,
+            cartons: Number(g.cartons) || 0,
+            pcsPerCarton: 0,
+            lengthCm: Number(g.length) || 0,
+            widthCm: Number(g.width) || 0,
+            heightCm: Number(g.height) || 0,
+            grossKgPerCarton: Number(g.gross_weight) || 0,
+            netKgPerCarton: Number(g.net_weight) || 0,
+          })),
+        )
+      : null;
   function selectBank(id: string, currency = data.currency) {
     const bank = settings.banks.find((b) => b.id === id);
     setBankOpen(!bank);
@@ -295,6 +400,7 @@ export function TradeDocumentEditor({
       document_no: no,
       document_date: date,
       order_id: orderId || null,
+      customer_id: saved?.customer_id ?? initialCustomerId,
       source_document_id: sourceId,
       data,
     });
@@ -387,6 +493,7 @@ export function TradeDocumentEditor({
         客户需要时才制作。单据可以不关联订单，PI
         未成单可保留；保存、出具或作废均不改变订单与经营统计。
       </div>
+      {type !== "packing" ? <ExchangeRateStrip /> : null}
       {error && (
         <div
           role="alert"
@@ -422,6 +529,19 @@ export function TradeDocumentEditor({
               复制为 {t === "packing" ? "装箱单" : t.toUpperCase()}
             </Link>
           ))}
+          {convertedOrder && (
+            <Link className="text-blue-700 underline" href={`/orders/${convertedOrder.id}/edit`}>
+              已转订单 {convertedOrder.order_no}{convertedOrder.source_pi_version ? ` · PI 第 ${convertedOrder.source_pi_version} 版` : ""}
+            </Link>
+          )}
+          {type === "pi" && saved.status !== "void" && !saved.order_id && !convertedOrder && (
+            <Link
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+              href={`/orders/new?fromDoc=${saved.id}`}
+            >
+              一键转为正式订单
+            </Link>
+          )}
         </div>
       )}
       <fieldset disabled={disabled} className="space-y-3 disabled:opacity-80">
@@ -494,6 +614,29 @@ export function TradeDocumentEditor({
                   : undefined
               }
             >
+              {key === "buyer" && !locked ? (
+                <div className="mb-2.5">
+                  <TextParseHelper
+                    mode="trade"
+                    onApply={(parsed) => {
+                      const nextName = parsed.companyName || parsed.customerName || data.buyer.name;
+                      const nextContact = parsed.customerName || data.buyer.contact;
+                      const nextPhone = parsed.contact || data.buyer.phone;
+                      const nextAddress = parsed.address
+                        ? parsed.country && !parsed.address.toLowerCase().includes(parsed.country.toLowerCase())
+                          ? `${parsed.address}, ${parsed.country}`
+                          : parsed.address
+                        : data.buyer.address;
+                      patch("buyer", {
+                        name: nextName,
+                        contact: nextContact,
+                        phone: nextPhone,
+                        address: nextAddress,
+                      });
+                    }}
+                  />
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-2">
                 <Field
                   className="col-span-2"
@@ -767,6 +910,12 @@ export function TradeDocumentEditor({
                   </label>
                   {item.image_path && (
                     <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/trade-documents/assets?path=${encodeURIComponent(item.image_path)}`}
+                        alt={item.description || `商品 ${i + 1}`}
+                        className="h-10 w-10 rounded border border-slate-200 bg-white object-contain"
+                      />
                       <a
                         className="text-sm text-blue-700"
                         target="_blank"
@@ -798,39 +947,123 @@ export function TradeDocumentEditor({
             添加商品
           </Button>
         </FormSection>
+        {type === "pi" && (
+          <details
+            open={Boolean(data.promised_delivery_date || data.customization_notes || data.sample_confirmation)}
+            className="min-w-0 rounded-xl border border-slate-200/80 bg-white/95 p-3 shadow-sm sm:p-4"
+          >
+            <summary className="cursor-pointer text-sm font-semibold text-slate-950">
+              工厂交期与定制 / 打样确认（选填，贴牌改款单使用；标准款可留空）
+            </summary>
+            <p className="mt-1 text-xs text-slate-500">
+              仅用于内部工厂排单留痕及「一键转为正式订单」带入备注，不改变对外 PI PDF 版式。
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field
+                label="承诺交期 / 预计出货日"
+                type="date"
+                value={data.promised_delivery_date ?? ""}
+                onChange={(v) => patch("promised_delivery_date", v)}
+              />
+              <Field
+                label="样品版本与客户确认依据"
+                value={data.sample_confirmation ?? ""}
+                onChange={(v) => patch("sample_confirmation", v)}
+                className="sm:col-span-2"
+              />
+              <Field
+                label="贴牌 / 改款定制要求（Logo、材质、颜色、五金或包装要求）"
+                value={data.customization_notes ?? ""}
+                onChange={(v) => patch("customization_notes", v)}
+                wide
+                rows={2}
+                className="sm:col-span-3"
+              />
+            </div>
+          </details>
+        )}
         {type === "packing" && (
           <FormSection
             title="实际装箱资料"
-            description="重量填单箱 kg，外箱长宽高填 cm。不同箱规建立不同组；混箱共用同一组。"
+            description="重量填单箱 kg，外箱长宽高填 cm。可一键套用常用箱规模板，自动实时核算 CBM 与整柜装载率。"
           >
+            {packingEstimate && packingEstimate.totalCartons > 0 ? (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2 text-xs text-slate-700">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-semibold text-blue-950">
+                    合计 {packingEstimate.totalCartons} 箱 · {packingEstimate.totalCbm.toFixed(3)} CBM · 毛重 {packingEstimate.totalGrossKg} kg
+                  </span>
+                  {packingEstimate.containers.map((c) => (
+                    <span key={c.code} className="rounded-full bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200">
+                      {c.code}: {c.effectivePct}%
+                    </span>
+                  ))}
+                </div>
+                <Link
+                  href="/trade-documents/calculator"
+                  className="font-semibold text-blue-700 hover:underline"
+                >
+                  打开装柜估算器 →
+                </Link>
+              </div>
+            ) : null}
             <div className="space-y-4">
-              {data.packing_groups.map((g, i) => (
+              {data.packing_groups.map((g, i) => {
+                const lineSummary = packingEstimate?.lines[i];
+                return (
                 <div
                   key={g.id}
                   className="rounded-lg border border-slate-200 p-3"
                 >
-                  <div className="mb-3 flex justify-between">
-                    <span className="text-sm font-semibold">
-                      装箱组 {i + 1}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        change({
-                          ...data,
-                          packing_groups: data.packing_groups.filter(
-                            (_, j) => i !== j,
-                          ),
-                          items: data.items.map((x) =>
-                            x.packing_group === g.id
-                              ? { ...x, packing_group: "" }
-                              : x,
-                          ),
-                        })
-                      }
-                    >
-                      移除
-                    </Button>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold">
+                        装箱组 {i + 1}
+                      </span>
+                      {lineSummary && lineSummary.totalCbm > 0 ? (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                          小计 {lineSummary.totalCbm.toFixed(3)} CBM · 毛重 {lineSummary.totalGrossKg} kg
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        aria-label={`装箱组 ${i + 1} 套用箱规`}
+                        className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
+                        defaultValue=""
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            applyCartonTemplate(i, e.target.value);
+                            e.target.value = "";
+                          }
+                        }}
+                      >
+                        <option value="">套用常用箱规…</option>
+                        {cartonTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.length}×{tpl.width}×{tpl.height})
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        variant="ghost"
+                        onClick={() =>
+                          change({
+                            ...data,
+                            packing_groups: data.packing_groups.filter(
+                              (_, j) => i !== j,
+                            ),
+                            items: data.items.map((x) =>
+                              x.packing_group === g.id
+                                ? { ...x, packing_group: "" }
+                                : x,
+                            ),
+                          })
+                        }
+                      >
+                        移除
+                      </Button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
                     {(
@@ -855,20 +1088,25 @@ export function TradeDocumentEditor({
                     ))}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
-            <Button
-              className="mt-4"
-              variant="secondary"
-              onClick={() =>
-                patch("packing_groups", [
-                  ...data.packing_groups,
-                  emptyGroup(crypto.randomUUID()),
-                ])
-              }
-            >
-              添加装箱组
-            </Button>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  patch("packing_groups", [
+                    ...data.packing_groups,
+                    emptyGroup(crypto.randomUUID()),
+                  ])
+                }
+              >
+                添加装箱组
+              </Button>
+              <Button href="/trade-documents/settings" variant="ghost">
+                管理常用箱规
+              </Button>
+            </div>
           </FormSection>
         )}
         {type !== "packing" ? (

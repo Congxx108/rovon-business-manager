@@ -1,0 +1,373 @@
+import { catalogRequest } from './auth-fixture.mjs';
+import { register } from 'node:module';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import { PDFDocument } from 'pdf-lib';
+import { testBagImages } from './factory-fixtures.mjs';
+
+register('./alias-loader.mjs', import.meta.url);
+process.env.CATALOG_DATA_SOURCE = 'local';
+process.env.CATALOG_TEST_DATA = 'true';
+
+const root = await mkdtemp(path.join(os.tmpdir(), 'rovon-shares-'));
+process.env.CATALOG_LOCAL_ROOT = root;
+
+const model = await import('../../src/lib/catalog/factoryCatalog.js');
+const sec = await import('../../src/lib/catalog/shareSecurity.js');
+const resolver = await import('../../src/lib/catalog/catalogShareResolver.js');
+const shareRepo = await import('../../src/lib/catalog/catalogShareRepository.js');
+const factoryPdf = await import('../../src/lib/catalog/factoryPdf.js');
+const factoryRepo = await import('../../src/lib/catalog/factoryRepository.js');
+const presetsRoute = await import('../../src/app/api/catalog/factory/presets/route.js');
+const presetByIdRoute = await import('../../src/app/api/catalog/factory/presets/[id]/route.js');
+const sharesRoute = await import('../../src/app/api/catalog/factory/shares/route.js');
+const shareByIdRoute = await import('../../src/app/api/catalog/factory/shares/[id]/route.js');
+const unlockRoute = await import('../../src/app/api/share/[token]/unlock/route.js');
+const imageRoute = await import('../../src/app/api/share/[token]/image/route.js');
+const eventRoute = await import('../../src/app/api/share/[token]/event/route.js');
+const pdfShareRoute = await import('../../src/app/api/share/[token]/pdf/route.js');
+
+await mkdir(path.join(root, 'public/uploads'), { recursive: true });
+await writeFile(path.join(root, 'public/uploads/bag.png'), (await testBagImages())[0]);
+await writeFile(
+  path.join(root, 'catalog-settings.json'),
+  JSON.stringify({ exchangeRate: 7.0, whatsapp: '+86 13800138000', moq: 20 })
+);
+
+const products = [
+  {
+    ...model.emptyProduct('travel', 'pu'),
+    id: 'prod-pu-1',
+    sku: 'TR-1001',
+    title: 'PU Travel Tote',
+    feature: { text: 'Easy carry', icon: 'generic' },
+    mainImage: '/uploads/bag.png',
+    images: ['/uploads/bag.png'],
+    colors: ['black'],
+    variants: [{ name: '', suffix: 0, l: 42, h: 30, w: 18, priceCny: 35, image: '' }],
+    listed: true,
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+  },
+  {
+    ...model.emptyProduct('shoulder', 'nylon'),
+    id: 'prod-nylon-1',
+    sku: 'SC-3001',
+    title: 'Nylon Crossbody',
+    mainImage: '/uploads/bag.png',
+    images: ['/uploads/bag.png'],
+    colors: ['black'],
+    variants: [{ name: '', suffix: 0, l: 25, h: 18, w: 10, priceCny: 68, image: '' }],
+    listed: true,
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+  },
+  {
+    ...model.emptyProduct('travel', 'pu'),
+    id: 'prod-unlisted',
+    sku: 'TR-1002',
+    title: 'Hidden Draft Bag',
+    mainImage: '/uploads/bag.png',
+    images: ['/uploads/bag.png'],
+    colors: ['black'],
+    variants: [{ name: '', suffix: 0, l: 40, h: 28, w: 16, priceCny: 30, image: '' }],
+    listed: false,
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+  },
+];
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify(products));
+
+// 1. Security primitives
+const tokenA = sec.createShareToken();
+const tokenB = sec.createShareToken();
+assert.ok(tokenA.length >= 40 && tokenA !== tokenB);
+assert.match(sec.createShortCode(), /^[A-Z0-9]{6}$/);
+const pwHash = sec.hashSharePassword('PASS99');
+assert.equal(sec.verifySharePassword('PASS99', pwHash), true);
+assert.equal(sec.verifySharePassword('WRONG', pwHash), false);
+assert.throws(() => sec.hashSharePassword('12'), /4–64/);
+
+const adminReq = (url, method = 'GET', body) =>
+  catalogRequest(url, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      Authorization: 'Bearer isolated-local',
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+
+// 2. Presets CRUD
+const createPresetRes = await presetsRoute.POST(
+  adminReq('http://localhost/api/catalog/factory/presets', 'POST', {
+    name: '非洲跑量 · PU旅行包',
+    description: '价格 20–50 元',
+    source: 'filters',
+    filters: { category: 'travel', materials: ['pu'], priceMin: '20', priceMax: '50' },
+    currencies: { primary: 'USD', secondary: 'CNY' },
+    exportMode: 'separate',
+  })
+);
+assert.equal(createPresetRes.status, 201);
+const { preset } = await createPresetRes.json();
+assert.equal(preset.name, '非洲跑量 · PU旅行包');
+assert.equal(preset.currencies.primary, 'USD');
+assert.equal(preset.currencies.secondary, 'CNY');
+
+const emptySelRes = await presetsRoute.POST(
+  adminReq('http://localhost/api/catalog/factory/presets', 'POST', {
+    name: '空自选',
+    source: 'selected',
+    productIds: [],
+  })
+);
+assert.equal(emptySelRes.status, 422);
+
+const patchPresetRes = await presetByIdRoute.PATCH(
+  adminReq(`http://localhost/api/catalog/factory/presets/${preset.id}`, 'PATCH', { name: '非洲跑量更新' }),
+  { params: Promise.resolve({ id: preset.id }) }
+);
+assert.equal(patchPresetRes.status, 200);
+assert.equal((await patchPresetRes.json()).preset.name, '非洲跑量更新');
+
+const listPresetsRes = await presetsRoute.GET(adminReq('http://localhost/api/catalog/factory/presets'));
+assert.equal((await listPresetsRes.json()).presets.length, 1);
+
+// 3. Shares creation & anti-leak boundaries
+const emptyShareRes = await sharesRoute.POST(
+  adminReq('http://localhost/api/catalog/factory/shares', 'POST', {
+    customerLabel: 'Nobody',
+    source: 'filters',
+    filters: { category: 'chest_waist' },
+  })
+);
+assert.equal(emptyShareRes.status, 422, 'cannot create empty catalog share');
+
+const createShareRes = await sharesRoute.POST(
+  adminReq('http://localhost/api/catalog/factory/shares', 'POST', {
+    customerLabel: 'Lagos Ahmed',
+    title: 'ROVON Travel Bags 2026',
+    source: 'filters',
+    filters: { category: 'travel', materials: ['pu'] },
+    currencies: { primary: 'USD', secondary: 'CNY' },
+    expiresInDays: 15,
+    password: 'BAG888',
+    maxViews: 5,
+  })
+);
+assert.equal(createShareRes.status, 201);
+const { share: createdShare } = await createShareRes.json();
+assert.equal(createdShare.hasPassword, true);
+assert.equal('passwordHash' in createdShare, false, 'passwordHash must never leak');
+assert.equal(createdShare.showSecondaryCurrency, true, 'defaults to primary + secondary currency');
+assert.equal(createdShare.allowPdfDownload, false, 'PDF download disabled by default');
+
+const ctx = { params: Promise.resolve({ token: createdShare.token }) };
+
+// Locked before password unlock
+assert.equal((await imageRoute.GET(new Request(`http://localhost/api/share/${createdShare.token}/image?pid=prod-pu-1`), ctx)).status, 403);
+assert.equal((await pdfShareRoute.GET(new Request(`http://localhost/api/share/${createdShare.token}/pdf`), ctx)).status, 403);
+assert.equal(
+  (await unlockRoute.POST(
+    new Request(`http://localhost/api/share/${createdShare.token}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'WRONG' }),
+    }),
+    ctx
+  )).status,
+  401
+);
+
+// Unlock with correct password
+const unlockOk = await unlockRoute.POST(
+  new Request(`http://localhost/api/share/${createdShare.token}/unlock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'BAG888' }),
+  }),
+  ctx
+);
+assert.equal(unlockOk.status, 200);
+const setCookie = unlockOk.headers.get('set-cookie') || '';
+assert.match(setCookie, /HttpOnly/i);
+const cookieHeader = setCookie.split(';')[0];
+
+// Public payload contains ONLY matched listed product, with USD + CNY prices
+const rawShare = await shareRepo.getCatalogShareByToken(createdShare.token);
+const payload = await resolver.buildPublicSharePayload(rawShare);
+assert.equal(payload.products.length, 1);
+assert.equal(payload.products[0].id, 'prod-pu-1');
+assert.equal(payload.products[0].featureText, 'Easy carry');
+assert.equal(payload.currency.primary.code, 'USD');
+assert.equal(payload.currency.secondary.code, 'CNY');
+assert.ok(payload.products[0].variants[0].primaryPrice);
+assert.ok(payload.products[0].variants[0].secondaryPrice);
+assert.equal(payload.brand.whatsappDigits, '8613800138000');
+
+// Share-scoped image proxy works for matched product and blocks unlisted / out-of-scope products
+const imgOk = await imageRoute.GET(
+  new Request(`http://localhost/api/share/${createdShare.token}/image?pid=prod-pu-1&size=thumb`, {
+    headers: { cookie: cookieHeader },
+  }),
+  ctx
+);
+assert.equal(imgOk.status, 200);
+const imgMeta = await sharp(Buffer.from(await imgOk.arrayBuffer())).metadata();
+assert.equal(imgMeta.format, 'jpeg');
+assert.ok((imgMeta.width || 0) <= 520);
+
+for (const blockedPid of ['prod-nylon-1', 'prod-unlisted', 'non-existent']) {
+  const res = await imageRoute.GET(
+    new Request(`http://localhost/api/share/${createdShare.token}/image?pid=${blockedPid}`, {
+      headers: { cookie: cookieHeader },
+    }),
+    ctx
+  );
+  assert.equal(res.status, 404, `product ${blockedPid} must not be accessible through share`);
+}
+
+// Public event logging
+assert.equal(
+  (await eventRoute.POST(
+    new Request(`http://localhost/api/share/${createdShare.token}/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookieHeader },
+      body: JSON.stringify({ eventType: 'product_click', productId: 'prod-pu-1', productSku: 'TR-1001' }),
+    }),
+    ctx
+  )).status,
+  200
+);
+assert.equal(
+  (await eventRoute.POST(
+    new Request(`http://localhost/api/share/${createdShare.token}/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookieHeader },
+      body: JSON.stringify({ eventType: 'product_click', productId: 'prod-unlisted' }),
+    }),
+    ctx
+  )).status,
+  404
+);
+
+// PDF download blocked while disabled, then works with watermark once enabled
+assert.equal(
+  (await pdfShareRoute.GET(
+    new Request(`http://localhost/api/share/${createdShare.token}/pdf`, { headers: { cookie: cookieHeader } }),
+    ctx
+  )).status,
+  403
+);
+
+const enablePdfRes = await shareByIdRoute.PATCH(
+  adminReq(`http://localhost/api/catalog/factory/shares/${createdShare.id}`, 'PATCH', { allowPdfDownload: true }),
+  { params: Promise.resolve({ id: createdShare.id }) }
+);
+assert.equal(enablePdfRes.status, 200);
+
+const pdfOk = await pdfShareRoute.GET(
+  new Request(`http://localhost/api/share/${createdShare.token}/pdf`, { headers: { cookie: cookieHeader } }),
+  ctx
+);
+assert.equal(pdfOk.status, 200, pdfOk.status !== 200 ? await pdfOk.clone().text() : '');
+assert.equal(pdfOk.headers.get('content-type'), 'application/pdf');
+const pdfBytes = new Uint8Array(await pdfOk.arrayBuffer());
+assert.ok((await PDFDocument.load(pdfBytes)).getPageCount() >= 4);
+
+// Direct factory PDF generation with both ASCII and Chinese watermarks
+const settings = await factoryRepo.readFactorySettings();
+const zhWatermarkPdf = await factoryPdf.createFactoryPdf(products, settings, 'travel', {
+  watermarkText: '客户张总 · #RV8888 · 2026-12-12',
+  allowOmissions: true,
+});
+assert.ok((await PDFDocument.load(zhWatermarkPdf.bytes)).getPageCount() >= 4);
+
+// Revocation blocks image, PDF, event, unlock immediately
+const revokeRes = await shareByIdRoute.PATCH(
+  adminReq(`http://localhost/api/catalog/factory/shares/${createdShare.id}`, 'PATCH', { action: 'revoke' }),
+  { params: Promise.resolve({ id: createdShare.id }) }
+);
+assert.equal(revokeRes.status, 200);
+assert.equal((await revokeRes.json()).share.status, 'revoked');
+
+assert.equal(
+  (await imageRoute.GET(
+    new Request(`http://localhost/api/share/${createdShare.token}/image?pid=prod-pu-1`, { headers: { cookie: cookieHeader } }),
+    ctx
+  )).status,
+  403
+);
+assert.equal(
+  (await pdfShareRoute.GET(
+    new Request(`http://localhost/api/share/${createdShare.token}/pdf`, { headers: { cookie: cookieHeader } }),
+    ctx
+  )).status,
+  403
+);
+
+// Cleanup delete
+assert.equal(
+  (await presetByIdRoute.DELETE(
+    adminReq(`http://localhost/api/catalog/factory/presets/${preset.id}`, 'DELETE'),
+    { params: Promise.resolve({ id: preset.id }) }
+  )).status,
+  200
+);
+assert.equal(
+  (await shareByIdRoute.DELETE(
+    adminReq(`http://localhost/api/catalog/factory/shares/${createdShare.id}`, 'DELETE'),
+    { params: Promise.resolve({ id: createdShare.id }) }
+  )).status,
+  200
+);
+
+console.log('PASS catalog presets, anti-leak share links (password/cookie/scope/image/events/revocation), USD+CNY default display, and ASCII/CJK watermarked PDF');
+
+const lockedResponse = await sharesRoute.POST(adminReq('http://localhost/api/catalog/factory/shares', 'POST', {
+  customerLabel: 'Fixed quote fixture',
+  source: 'filters',
+  filters: { category: 'travel' },
+  expiresInDays: 15,
+  lockQuote: true,
+  showSecondaryCurrency: false,
+  allowPdfDownload: true,
+}));
+assert.equal(lockedResponse.status, 201);
+const { share: fixed } = await lockedResponse.json();
+assert.equal(fixed.source, 'selected');
+assert.equal(fixed.quoteLocked, true);
+assert.equal('quoteSnapshot' in fixed, false);
+const lockedShare = await shareRepo.getCatalogShareByToken(fixed.token);
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify(products.map(product => ({
+  ...product, variants: product.variants.map(variant => ({ ...variant, priceCny: 55 })),
+}))));
+const locked = await resolver.buildPublicSharePayload(lockedShare);
+assert.equal(locked.products[0].variants[0].primaryPrice, '5.00');
+assert.equal(locked.currency.secondary, null);
+const lockedPdf = await pdfShareRoute.GET(new Request('http://localhost/api/share/' + fixed.token + '/pdf'), { params: Promise.resolve({ token: fixed.token }) });
+assert.equal(lockedPdf.status, 200);
+assert.match(lockedPdf.headers.get('content-disposition') || '', /_USD_Selected_/);
+
+const largeImage = await sharp((await testBagImages())[0]).resize(900, 900, { fit: 'inside' }).jpeg({ quality: 90 }).toBuffer();
+const largeProducts = Array.from({ length: 240 }, (_, index) => {
+  const asset = '/uploads/large-' + index + '.jpg';
+  return { ...products[index % 2], id: 'large-' + index, sku: 'QA-LARGE-' + index, mainImage: asset, images: [asset] };
+});
+await Promise.all(largeProducts.map(product => writeFile(path.join(root, 'public', product.mainImage.slice(1)), largeImage)));
+await writeFile(path.join(root, 'factory-products.json'), JSON.stringify(largeProducts));
+const largeResponse = await sharesRoute.POST(adminReq('http://localhost/api/catalog/factory/shares', 'POST', {
+  customerLabel: 'Large PDF fixture', source: 'filters', allowPdfDownload: true,
+}));
+assert.equal(largeResponse.status, 201);
+const { share: largeShare } = await largeResponse.json();
+const streamed = await pdfShareRoute.GET(new Request('http://localhost/api/share/' + largeShare.token + '/pdf'), { params: Promise.resolve({ token: largeShare.token }) });
+assert.equal(streamed.status, 200);
+const received = Buffer.from(await streamed.arrayBuffer());
+assert.ok(received.byteLength > 4_500_000, `large share PDF returned only ${received.byteLength} bytes`);
+assert.ok((await PDFDocument.load(received)).getPageCount() > 50);
+console.log(`PASS fixed share price and currency plus ${(received.byteLength / 1e6).toFixed(2)} MB streamed public PDF`);

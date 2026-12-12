@@ -33,7 +33,7 @@ export async function POST(request) {
           send({ type: 'currencies', plan: currencyPlan });
           for (const c of outputs) {
             if (canceled) break;
-            const options = { filters, selectionSource: source, templateCategory, versionDate, currencyPlan, currencies: body.currencies, currencyFileSuffix: body.currencies !== undefined, allowOmissions: body.allowOmissions === true, testData: process.env.CATALOG_TEST_DATA === 'true', onProgress: (done, total) => send({ type: 'progress', category: c.key, done, total }) };
+            const options = { filters, selectionSource: source, templateCategory, versionDate, currencyPlan, currencies: body.currencies, currencyFileSuffix: body.currencies !== undefined, allowOmissions: body.allowOmissions === true, watermarkText: typeof body.watermarkText === 'string' ? body.watermarkText : '', testData: process.env.CATALOG_TEST_DATA === 'true', onProgress: (done, total) => send({ type: 'progress', category: c.key, done, total }) };
             const pdf = exportMode === 'combined' ? await createCombinedFactoryPdf(products, settings, options) : await createFactoryPdf(products, settings, c.key, options);
             for (let i = 0; i < pdf.bytes.length; i += 32768) send({ type: 'chunk', category: c.key, data: Buffer.from(pdf.bytes.slice(i, i + 32768)).toString('base64') });
             send({ type: 'done', category: c.key, fileName: pdf.fileName });

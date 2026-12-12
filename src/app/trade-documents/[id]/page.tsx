@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { getOrders, getOrderById } from "@/lib/data";
 import {
   readDocument,
+  readConvertedPiOrder,
   readSettings,
   readVersions,
 } from "@/lib/trade-documents/server";
@@ -24,6 +25,7 @@ export default async function EditTradeDocumentPage({
     getOrders({}, 200),
     readVersions(id),
   ]);
+  const convertedOrder = doc.document_type === "pi" ? await readConvertedPiOrder(doc.id) : null;
   if (doc.order_id && !orders.data.some((x) => x.id === doc.order_id)) {
     const result = await getOrderById(doc.order_id);
     if (result.data) orders.data.unshift(result.data);
@@ -44,6 +46,7 @@ export default async function EditTradeDocumentPage({
         orders={orders.data}
         versions={versions}
         sourceId={doc.source_document_id}
+        convertedOrder={convertedOrder}
       />
     </AppShell>
   );

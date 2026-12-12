@@ -30,11 +30,22 @@ export type Seller = {
   contact: string;
   phone: string;
 };
+export type CartonTemplate = {
+  id: string;
+  name: string;
+  length: string;
+  width: string;
+  height: string;
+  gross_weight: string;
+  net_weight: string;
+  pcs_per_carton: string;
+};
 export type TradeSettings = {
   seller: Seller;
   banks: BankProfile[];
   terms: string[];
   currencies: string[];
+  carton_templates?: CartonTemplate[];
 };
 export type TradeItem = {
   id: string;
@@ -84,11 +95,15 @@ export type TradeData = {
   invoice_reference: string;
   remark: string;
   declaration: string;
+  promised_delivery_date?: string;
+  customization_notes?: string;
+  sample_confirmation?: string;
   items: TradeItem[];
   packing_groups: PackingGroup[];
   template_version: string;
 };
 export type TradeDocument = {
+  customer_id?: string | null;
   id: string;
   document_type: DocumentType;
   document_no: string;
@@ -123,6 +138,38 @@ export const EMPTY_BANK = {
   address: "",
   remark: "",
 };
+export const DEFAULT_CARTON_TEMPLATES: CartonTemplate[] = [
+  {
+    id: "ctn-std-women",
+    name: "常规女包箱 (60×40×50)",
+    length: "60",
+    width: "40",
+    height: "50",
+    gross_weight: "14",
+    net_weight: "12.5",
+    pcs_per_carton: "30",
+  },
+  {
+    id: "ctn-school-travel",
+    name: "书包/旅行包大箱 (65×45×55)",
+    length: "65",
+    width: "45",
+    height: "55",
+    gross_weight: "18",
+    net_weight: "16.5",
+    pcs_per_carton: "25",
+  },
+  {
+    id: "ctn-men-compact",
+    name: "男包/斜挎小箱 (55×38×42)",
+    length: "55",
+    width: "38",
+    height: "42",
+    gross_weight: "12",
+    net_weight: "10.8",
+    pcs_per_carton: "40",
+  },
+];
 export const DEFAULT_SETTINGS: TradeSettings = {
   seller: {
     name: "ROVON GLOBAL Bag Manufacturing Co., Ltd.(Yiwu surong)",
@@ -384,6 +431,15 @@ export function normalizeTradeData(value: unknown): TradeData {
     invoice_reference: str(v.invoice_reference, "关联发票编号", 100),
     remark: str(v.remark, "备注", 650),
     declaration: str(v.declaration, "声明", 650),
+    ...(typeof v.promised_delivery_date === "string" && v.promised_delivery_date.trim()
+      ? { promised_delivery_date: validDate(v.promised_delivery_date, "承诺交期", true) }
+      : {}),
+    ...(typeof v.customization_notes === "string" && v.customization_notes.trim()
+      ? { customization_notes: str(v.customization_notes, "定制/改款要求", 1000) }
+      : {}),
+    ...(typeof v.sample_confirmation === "string" && v.sample_confirmation.trim()
+      ? { sample_confirmation: str(v.sample_confirmation, "样品确认依据", 600) }
+      : {}),
     items,
     packing_groups: groups,
     template_version: TEMPLATE_VERSION,
@@ -467,11 +523,43 @@ export function normalizeSettings(value: unknown): TradeSettings {
   );
   if (!currencies.length || currencies.some((x) => !/^[A-Z]{3}$/.test(x)))
     throw new Error("币种列表不正确");
+  let cartonTemplates: CartonTemplate[] | undefined;
+  if (v.carton_templates !== undefined) {
+    if (!Array.isArray(v.carton_templates) || v.carton_templates.length > 40)
+      throw new Error("常用箱规模板最多 40 项");
+    cartonTemplates = v.carton_templates.map((raw, i) => {
+      const x = record(raw);
+      const id = str(x.id, `箱规模板 ${i + 1} 标识`, 100);
+      const name = str(x.name, `箱规模板 ${i + 1} 名称`, 100);
+      const length = decimal(x.length, `箱规模板 ${i + 1} 长`, 2, 10000);
+      const width = decimal(x.width, `箱规模板 ${i + 1} 宽`, 2, 10000);
+      const height = decimal(x.height, `箱规模板 ${i + 1} 高`, 2, 10000);
+      const gross_weight = decimal(x.gross_weight ?? "", `箱规模板 ${i + 1} 毛重`, 3, 100000);
+      const net_weight = decimal(x.net_weight ?? "", `箱规模板 ${i + 1} 净重`, 3, 100000);
+      const pcs_per_carton = decimal(x.pcs_per_carton ?? "", `箱规模板 ${i + 1} 装箱数`, 0, 100000);
+      if (!id || !name) throw new Error(`箱规模板 ${i + 1} 须填写名称`);
+      if (gross_weight && net_weight && Number(net_weight) > Number(gross_weight))
+        throw new Error(`箱规模板「${name}」净重不能大于毛重`);
+      return {
+        id,
+        name,
+        length,
+        width,
+        height,
+        gross_weight,
+        net_weight,
+        pcs_per_carton,
+      };
+    });
+    if (new Set(cartonTemplates.map((t) => t.id)).size !== cartonTemplates.length)
+      throw new Error("箱规模板标识重复");
+  }
   return {
     seller: party(v.seller, "卖方"),
     terms: texts(v.terms, "条款", 4, 450),
     banks,
     currencies: [...new Set(currencies)],
+    ...(cartonTemplates !== undefined ? { carton_templates: cartonTemplates } : {}),
   };
 }
 function scaled(s: string, n: number) {

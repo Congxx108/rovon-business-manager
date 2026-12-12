@@ -1,531 +1,137 @@
-# ROVON 经营管理系统项目上下文
+# ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
+
+> 最后同步：2026-12-12
+> 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
+
+## 1. 技术栈与运行模式
+
+- **框架与库**：Next.js 16.2.9 (App Router / Turbopack)、React 19.2.4、TypeScript 5、Tailwind CSS 4、Recharts 3、lucide-react、pdf-lib + `@pdf-lib/fontkit`、sharp。
+- **认证与数据**：Supabase Auth（邮箱密码登录，`src/proxy.ts` 路由保护，放行 `/login`、`/c/[token]` 与 `/api/share/*`）；服务端统一通过 `getSupabaseAdminClient()`（`SUPABASE_SERVICE_ROLE_KEY`）读写 RLS 表。
+- **产品手册数据源**：`CATALOG_DATA_SOURCE=unified`（生产默认，复用经营库与已验证邮箱的 `catalog_staff` 授权）；本机隔离测试可用 `local` + `CATALOG_LOCAL_ROOT`。
+- **可选 AI 配置**：`AI_OCR_API_KEY`（或 `AI_HELPER_API_KEY` / `OPENAI_API_KEY`）、`AI_OCR_API_URL`、`AI_OCR_MODEL`。未配置时文本拆分走规则引擎、底单功能仅留档。
+
+## 2. 路由与代码地图
+
+### 2.1 经营管理（`/dashboard`、`/orders`、`/customers`、`/data-check`）
+
+| 模块 | 路由 | 关键文件 |
+| --- | --- | --- |
+| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/components/app-shell.tsx`、`src/components/nav-client.tsx` |
+| Dashboard | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
+| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import` | `src/app/orders/actions.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
+| 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
+| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit` | `src/app/customers/actions.ts`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
+| 数据检查与清理 | `/data-check`、`/data-cleanup` | `src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
+
+### 2.2 外贸单据与装柜估算（`/trade-documents`）
+
+| 功能 | 路由 | 关键文件 |
+| --- | --- | --- |
+| 单据列表/新建/编辑 | `/trade-documents`、`/trade-documents/new`、`/trade-documents/[id]` | `src/components/trade-document-editor.tsx`、`src/lib/trade-documents/model.ts`、`src/lib/trade-documents/pdf.ts`、`src/lib/trade-documents/server.ts` |
+| 单据与箱规设置 | `/trade-documents/settings` | `src/components/trade-settings-editor.tsx`、`src/app/api/trade-documents/settings/route.ts` |
+| 装柜 / 拼箱 CBM 估算 | `/trade-documents/calculator` | `src/components/packing-calculator.tsx`、`src/lib/packing-estimator.ts` |
+| 单据 API 与汇率 | `/api/trade-documents/*`、`/api/exchange-rates` | `src/app/api/trade-documents/assets/route.ts`、`src/components/exchange-rate-strip.tsx` |
+
+### 2.3 产品库、手册与防扩散分享（`/catalog`、`/c/[token]`）
+
+| 功能 | 路由 / 入口 | 关键文件 |
+| --- | --- | --- |
+| 工作台与六项入口 | `/catalog?module=library\|catalog\|legacy\|analytics\|taxonomy\|settings` | `src/app/catalog/CatalogWorkspace.jsx`、`src/components/catalog-navigation.tsx`、`src/app/catalog/SessionRecovery.jsx` |
+| 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js` |
+| 目录预设与分享链接 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
+| 客户公开在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`src/app/api/share/[token]/{unlock,image,event,pdf}/route.js` |
+| 结构统计与款号动销 | `/catalog?module=analytics`、`/api/catalog/factory/sales-insights` | `src/app/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts` |
+| 报价、PDF 与尾货 | `/api/catalog/factory/pdf`、`/catalog?module=legacy` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js`、`src/app/catalog/LegacyCatalog.jsx`、`pdfCatalog.js` |
+| 经营选款联动 | `/api/catalog/order-options` | `src/lib/catalog/sales-selection.ts`、`sales-selection-server.ts`、`src/components/catalog-picker.tsx` |
+
+## 3. 数据库结构、存储与迁移
+
+### 3.1 主要数据表
+
+- **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
+- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种字段）、`customer_followups`（追加式结构化跟进时间线）。
+- **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
+- **产品与手册**：`factory_products`、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（尾货女包）、`catalog_staff`、`catalog_presets`、`catalog_share_links`、`catalog_share_views`。
+
+### 3.2 关键数据库函数
+
+- `public.refresh_customers_from_orders()`：汇总有效订单更新客户统计，保留零订单意向客户并在首单时按 `customer_key` 原地转正。
+- `public.customer_match_key(contact, name, country)`：统一匹配键（优先 `contact`，否则 `name + country`）。
+- `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力与跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`）。
+- `public.save_order_with_catalog_items(...)`：事务内原子保存订单头、月度编号与货号明细。
+- `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
+
+### 3.3 Supabase Storage 私有/公有桶
+
+- `catalog-product-images`：工厂与尾货商品图。
+- `catalog-template-assets` / `catalog-template-staging`：手册整页模板及 >4 MiB 大图限时中转桶（处理后清理，上限 20 MiB）。
+- `trade-document-files`（私有，服务端签发 300s 链接）：外贸单据商品图 (`images/`)、PDF 版本，以及订单凭证附件 (`order-attachments/<order_id>/`)。
+- `order-attachment-staging`（私有，单文件上限 8 MiB）。订单附件超过 4 MiB 时直传暂存桶。服务端复核文件类型和大小，保存附件记录后移除暂存对象。底单 OCR 读取已留档图片。
+
+### 3.4 迁移文件列表（`supabase/migrations/`）
+
+1. `20260627052249_init_rovon_core.sql` — 核心订单与客户表
+2. `20260627054338_phase2_core_business_loop.sql` — 客户统计刷新与衍生字段函数
+3. `20260628090000_add_order_shipping_fields.sql` — 发货六字段
+4. `20260628093000_add_daily_lead_manual_increase_overrides.sql` —（历史潜客表，已于 2026-12-11 移除）
+5. `20260628120000_add_order_items_and_deposit.sql` — 订单明细与定金字段
+6. `20260628123000_add_order_payment_details.sql` — 支付货币、RMB 收款方式与付款备注
+7. `20260917070334_add_daily_leads_whatsapp3.sql` —（历史潜客表）
+8. `20260918025512_add_whatsapp4_whatsapp_only_leads.sql` —（历史潜客表）
+9. `20261008033128_optional_trade_documents.sql` — 外贸单据三表与存储桶
+10. `20261012102757_monthly_order_numbers.sql` — 月度短号兼容结构
+11. `20261012104117_activate_monthly_order_numbers.sql` — 历史短号转换与激活
+12. `20261211053845_drop_retired_daily_leads.sql` — 移除已下线潜客表与函数
+13. `20261211082902_integrate_catalog_data.sql` — 并入产品库与手册数据表
+14. `20261211082907_save_catalog_order_lines.sql` — `order_items.catalog_snapshot` 与原子保存 RPC
+15. `20261211083521_stage_catalog_template_uploads.sql` — 模板大文件暂存桶
+16. `20261212021648_allow_native_catalog_staff.sql` — 原生经营账号手册成员授权
+17. `20261212110000_catalog_presets_and_shares.sql` — 目录预设与客户分享链接/浏览回流
+18. `20261212120000_order_payments_ledger.sql` — 订单分笔/跨币种收款台账
+19. `20261212130000_customer_prospects_and_followups.sql` — 意向客户状态、默认单据字段与跟进时间线
+20. `20261212140000_order_attachments.sql` — 订单凭证附件表
+21. `20261212150000_guard_order_payments_and_shipping.sql` — 收款、减免、余额和发货校验
+22. `20261212151000_customer_followup_consistency.sql` — 跟进时间线与提醒的事务更新
+23. `20261212152000_link_customers_and_pi_orders.sql` — 联系方式匹配、客户关联、PI 转单与分享报价快照
+24. `20261212153000_stage_order_attachments.sql` — 大附件私有暂存桶
+25. `20261212154000_business_dashboard_summary.sql` — 看板和款号动销数据库汇总
+26. `20261212155000_import_orders_atomically.sql` — CSV 订单与明细事务导入
+
+## 4. 核心业务计算口径
+
+### 4.1 Dashboard 与销售统计
 
-最后整理日期：2026-12-11
+- 周期配置由 `getDashboardData()` 统一解析：`default_12m` / `this_year` 按月；`this_month` / `last_30d` / `last_90d` 按天；`custom` 跨度 ≤ 90 天按天、> 90 天按月，图表标题随粒度自动切换。
+- 首屏待办包含已发未清、待收尾款、可安排发货和今日到期及逾期跟进。这些指标始终按当前状态汇总。销售周期由 `business_dashboard_summary()` 按日或月、按国家聚合。
 
-本文档用于在新对话、新任务或上下文压缩后快速恢复项目背景。后续改动前应优先阅读本文档、`CHANGELOG.md`、`README.md`、`AGENT.md`，再查看具体代码文件。
+### 4.2 订单、分笔收款与发货
 
-## 产品手册合并与统一导航（2026-12-11）
+- **多明细汇总**：`orders.quantity` 和 `orders.sales_amount_rmb` 等于 `order_items` 合计；单品类保留原类目，多品类汇总为 `混合`。
+- **分笔收款与减免**。首次登记导入旧付款汇总作为期初记录。`record_order_payment()` 锁定订单，按单笔请求 ID 防重。汇总保存累计人民币实收与减免，应收余额为成交额减实收与减免。减免保留原因和经手人，销售额口径保持按成交额统计。
+- **发货状态**。数据库校验部分发货和已发货的状态切换。未结清或已取消的订单不可标记发货。存量已发未清订单可在 Dashboard 核对。未取消/退款且处于未发货、备货中或部分发货的订单计入待发货。本地物流允许物流单号留空。
+- **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
 
-- 经营系统承载原手册的工厂品、尾货女包、分类、统计、出册与模板。统一侧栏在「数据检查」下方依原顺序呈现六个入口，手机从同一页头切换。入口可直接打开，登录后回到相应模块。
-- 正式环境使用 `CATALOG_DATA_SOURCE=unified`。经营系统 Auth 用户 ID 和 `catalog_staff` 控制手册权限。旧入口跳转至经营系统，原业务数据保留在冻结写入的源库。
-- 订单明细与外贸单据可按工厂规格选款并保存当时的货号、规格、品名和人民币参考价。已关联货号的订单经编辑页维护明细，月度订单编号与工厂货号各自分配。
-- 迁移核对 226 款工厂品、227 条货号台账、108 条尾货记录、6 项设置和 338 个文件；正式工厂合册 71 页、18 项目录链接，尾货 PDF 16 页。旧网址、版本、存储桶及回退边界见 [产品手册整合](docs/CATALOG_INTEGRATION.md)。
+### 4.3 客户跟进、全景档案与去重
 
-## 每日潜客统计下线（2026-12-11）
+- **跟进时间线**。补录旧记录只增加历史。登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。长期备注由客户资料页维护。
+- **全景档案** (`/customers/[id]`)：上半区保留客户快捷操作与 3 列核心资料卡（基础/默认单据、自动统计、最新跟进状态），下半区通过 `CustomerPanoramicTabs` 收口为 4 个客户端即时切换 Tab（`跟进时间线` / `历史报价与成交价` / `历史订单` / `单据·画册·已购款号`，支持 `?tab=` URL 同步与计数徽章）。
+- **匹配与重复排查**。自动匹配规范化电话格式并优先使用显式 `customer_id`。姓名和国家只在联系方式缺失时作联合匹配。数据检查用尾号等相似线索标出待人工核对的历史记录。
 
-- WA1～WA4 与已接入的社媒在 SaleSmartly 统一统计潜客。移除 ROVON 的每日潜客页面及导入导出，以及 Dashboard 潜客和群增长趋势、数据检查摘要、测试数据清理中的潜客操作。
-- 2026-01-06 至 2026-11-24 的 222 条历史记录保存在 `ROVON_daily_leads_2026-12-11.csv`，涵盖 WA1～WA4、Facebook、女包群、双肩包群、手动修正、换群标记和备注。Supabase 迁移 `20261211053845_drop_retired_daily_leads.sql` 已删除 `daily_leads` 表及专用函数。
+### 4.4 工厂产品、图像管线与动销
 
-## 订单物流单号/货运单号搜索（2026-10-15）
+- **图像与字体打包**：商品上传在浏览器压缩至最长边 ≤1600 px JPEG，服务端限像素入库；整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用）。
+- **款号动销**。统一库通过 `factory_sales_insights_summary()` 汇总未取消订单的货号快照，同时显示明细关联覆盖率。隔离数据源沿用 `buildFactorySalesInsights()`。
+- **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
 
-- 用户确认扩展现有订单搜索框：`tracking_no` 与客户名、联系方式、新旧编号/别名共同参与包含匹配；支持完整/部分号码、不区分字母大小写、首尾空格和前导零，同号多单全部保留。全部历史订单先匹配再分页，其余筛选继续生效。
-- 空结果根据当前状态区分无匹配、无订单和加载失败；关键词加其他筛选无匹配时，提供保留关键词、清除其他条件并返回第一页的重查链接。未录入单号的历史订单需先补录才可按单号搜索。
-- 只更改订单查询和搜索/空状态提示，不改数据库结构、真实数据、CSV、订单/发货保存、统计、单据/PDF 和正常结果表格排版。组合查询保护引号/逗号/括号/反斜杠及 LIKE 特殊字符。
-- 隔离真实查询/PostgreSQL/页面渲染验证及生产只读查询通过，290 条订单前后完整摘要一致；lint/build 通过。功能提交 `6b64333` 已推送 `main`，Vercel 部署 `Hw5mTTGJ9ZH3KA7iRUvY91ma3WwS` 状态 success。正式域名 HTTP 和备用 Browser Use 均确认 `/orders` 跳转授权登录页；应用内浏览器打开/读取超时，备用通道无登录会话，未输入凭据或新建测试账号。登录后的搜索点击、截图及手机响应式尚未验收，不将服务端只读查询视为线上页面验收。验证记录位于工作区外私有 `C:\Users\Win11\.codex\.tmp\order-tracking-search-20261015`，不提交真实业务记录。
+## 5. 回归测试索引
 
-## 新增订单号预显示与列表列宽/间距（2026-10-13）
+`package.json` 中的专项测试脚本（均可在无真实库写入的隔离环境运行）：
 
-- 新增页按订单日期自动显示预计编号，读取 counter/aliases/orders 而不取号；服务端预览要求登录，仅返回预计号。修改日期重新预览、过期响应不覆盖新日期，手填内容始终保留，清空恢复自动。保存时自动模式提交空编号，由原数据库机制分配；成功显示实际编号、继续新增重置预览状态。
-- 列表保留 16 列、2240px 页面上限和 2152px 表格基准宽度。操作 312px、编号 112px、客户 200px、联系 192px、付款至少 128px、单号 176px、取消 120px；付款文字保护可适度增加总宽度。统一组内 12px 留白、客户/数量/发货/物流/取消组起始 20px、金额付款之间 36px 留白；表头与内容相同，原 14px 字号、68px/114px 行高和 40px 按钮不变。
-- 原订单字段、提前录入物流、付款/币种、CSV/旧号搜索/统计/单据关系保持不变，无数据库迁移。编号隔离测试新增预览不写入、权限/错误回退、改月/改年/补录/999→1000/预留旧号、两份相同预计号分别保存、手填/继续新增与实际号提示；本地 lint/build 与测试通过。
-- `d337f21` 与 `3ea9234` 已 Production 部署并通过正式域名 2560px/375px 核验：50 行内容/链接/付款信息与 16 列表头一致，宽屏 2174px 表格无横向拖动，原字号/行高/按钮不变，取消提示与付款文字不挤压。新增页其余 24 字段值/选项/尺寸一致，预计号、原生日期改月/改年、手填保留/清空恢复与手机无溢出通过。线上订单 290 条、10 月 counter=5，测试月份没有产生 counter；保存已在隔离环境验证，没有生产测试写入。控制台无 error/warn，窗口已恢复，私有对照与截图位于工作区外 `order-preview-layout-20261013` 目录。
-
-## 两项付款币种显示统一（2026-10-13）
-
-- 用户要求仅将 `Cedis` 显示为 `GHS`、`Naira` 显示为 `NGN`。新增/编辑订单下拉、订单列表及提示、客户详情历史订单共享显示格式；历史及未来订单无需改写记录即可使用统一文字。
-- 下拉提交值与数据库仍保留原值，国家建议、CSV 导入导出、付款状态/金额/收款方式/统计均未改。其他币种、16 列、页面宽度、行高、字体/图标与按钮保持原样。本地 lint/build 通过。
-- 功能提交 `5bfe49b` 已 Production 部署；正式域名对照确认 50 条订单、16 列内容/链接/尺寸仅两个币种名称变化，新增页 25 字段仅选项文字变化，历史编辑币种保留。无生产业务写入；核验截图保存于工作区外私有 `currency-display-20261013` 目录。
-
-## 订单月度短编号与列宽调整（2026-10-12）
-
-- 用户已授权历史和今后的订单使用 `R2610-001`，并自主调整订单页列宽/页面宽度。R + 订单日期 YYMM + 至少三位月度流水号；每月从 001 开始，补录接该月末号，超过 999 增位，编辑日期不自动改号，取消/退款/删除不回收。历史所有原号（含导入/自定义号）保留对应关系，内部订单 ID、明细/单据关联、统计/支付/发货数据不变。
-- 数据库使用月度 counter 的原子 upsert 分配，独立 aliases 保存新旧号并防止旧号被重用，legacy_order_no 保留转换前编号；新表启用 RLS，表/函数仅授予 service_role。CSV 预览/保存按别名识别原单，分批解析避免 REST 行数上限；同一 CSV 混合原单新旧号时明确拒绝重复行。旧号也可搜索，表格编号悬停显示原号。
-- 订单页最大宽度 2240px、表格最小宽度 2152px（窄屏操作区收紧时 2052px）；编号列 208→128px，客户名 160→184px、联系方式 152→168px、物流单号 144→160px；保留 16 列、14px 正文、桌面 68px/手机 114px 行高、原按钮/筛选/分页/发货弹窗与客户/潜客宽版页面。
-- 两阶段迁移：`20261012102757_monthly_order_numbers.sql` 先准备兼容结构并保留旧取号行为；新程序成功部署后才运行 `20261012104117_activate_monthly_order_numbers.sql` 转换历史与激活短号。完整数据库及旧号对照备份位于工作区外私有目录，未进入 Git。
-- lint/build、编号/实际新增编辑/CSV 隔离测试、单据/PDF 回归通过。288 条真实订单的离线迁移演练验证 17 个月 counter、292 条明细/2 份单据的关联与全部其他业务字段/时间戳一致；宽屏/中屏/手机隔离预览无页面横向溢出，全部 16 列保留。
-- 功能提交 `e0e8264` 的 Vercel Production 部署成功；两阶段生产迁移均已应用，SQL 版本与 Supabase 记录同步。288 个订单全为九字符短号，576 条新旧映射、17 个月 counter 完整；与私有备份比较，所有订单非编号字段/ID/时间戳及 292 明细、212 客户、198 潜客、2 单据、1 历史版本、1 设置记录逐项一致。服务端 REST API 验证全部旧号仍识别原 ID，真实 PostgreSQL service_role 下的月度接续与 999/1000 在事务内验证并回滚，未消耗正式号码或创建测试订单。新增编号对象无新增安全 WARN/ERROR，两张仅服务端使用的 RLS 表无客户端策略为预期 INFO。
-- 正式域名 2560px 测试窗口：主内容 2240px，表格可见/实际宽度均 2174px，全部 16 列无横向拖动；50 行除编号外内容/链接、表头/筛选均与改前一致，字号 14px、行高 68px。旧号搜索返回唯一原 ID/新号，悬停显示原号；实际第二页 50 行和待发货空状态通过（当前数据库无待发货订单，没有在线发货保存）。375px 表格保留全部列和滚动，页面无横向溢出、行高 114px；控制台 error/warn 为 0。临时预览已停止、标签已关闭、窗口尺寸已恢复，原用户页保留在全部订单列表。
-
-## 客户列表加宽（2026-10-11）
-
-- 客户列表页面 `/customers` 启用 AppShell 的 wide 参数。宽屏可同时展示客户表 14 列和近期跟进 8 列，窄屏可横向滚动。字号、行高和原操作入口维持原规格。
-- 提交 `ca5fb63` 完成生产部署与桌面、手机核验。
-
-## 订单列表统一排版（2026-10-10）
-
-- 用户批准只调整订单列表排版，继续保持字体/图标尺寸与所有功能。订单列表使用侧栏右侧可用宽度，其他页面默认 1480px 最大宽度不变；订单编号列加宽，全部 16 列保留，窄窗口继续横向滚动。
-- 桌面数据行统一 68px，编辑/可选单据/标记已发货同排，按钮统一 40px；容器不超过 480px 时两排操作且全部数据行统一 114px。付款信息固定为状态/定金金额、货币两行；普通与返单白底，返单标签及取消/退款浅粉提示保留，固定操作格与整行底色/悬停一致。
-- lint/build 与隔离组件渲染对照通过：六种订单状态、空列表、带筛选分页、全部 16 列/单元格、原筛选字段与默认值/选项、链接和条件操作完整。原数据查询、CSV payload、返单/等待天数规则和发货弹窗内容/事件保持一致；实际弹窗组件在虚构记录下自动带入全部五项物流资料。
-- 功能提交 `af433c0` 已完成 Vercel 生产部署与正式域名核验：2560/1440/896px 测试窗口的数据行均为 68px，375px 为 114px；正文仍 14px，页面无横向溢出。宽屏主内容 1480→2294px，表格可见宽度 1416→2228px，当前 50 条订单所有 16 列内容与更新前逐行一致，宽屏订单编号均无截断。组合筛选、实际第二页加载通过，现有未发货订单的物流方式/公司/单号完整带入弹窗，Escape 关闭正常，弹窗层级高于固定操作列；375px 弹窗五字段仍为 14px、没有横向溢出且正常关闭。控制台 error/warn 为 0，没有保存生产测试订单。
-
-## 新增订单发货录入（2026-10-10）
-
-- 用户明确说明新订单状态默认未发货，但通常会提前录入物流资料，新增页必须直接提供状态、物流方式、公司、单号、日期、备注六项，不得只保留编辑页或发货弹窗。填写物流资料不自动改为已发货。
-- 已在付款状态后接回全部字段，默认“未发货”，物流资料可留空；沿用原保存 action 的发货 payload 和第二批响应式表单布局。未改业务统计、数据库、编辑页与发货弹窗。lint/build 与 19 个原保存 action 的内存隔离案例通过，包含填好物流资料仍未发货；原 18 个字段及产品表格渲染对照一致。
-- 功能提交 `3a27065` 已生产部署并在正式域名核验六字段、物流方式/公司录入后仍未发货、1440px 与 375px 布局；无页面横向溢出或控制台 error/warn。线上检查没有提交测试订单，临时填写内容检查后清除。
-
-## 排版优化第二批（2026-10-10）
-
-- 用户已授权第二批，并要求尽量保持字体、图标尺寸。业务表格使用独立 `business-table` 样式收紧水平内边距，显式分行长表头，调整操作/日期/付款等列宽；订单 16 列、客户 14 列、近期跟进 8 列与原操作入口完整保留。
-- `business-form` 按内容宽度适配。订单基础信息宽屏同排，付款备注独立一行。客户身份、统计和跟进各自分组。手机单列，业务宽表可横向滚动。
-- `FormField` 只新增可选布局 class，`FormSection` 只新增供上述表单作用的样式标记；`PaymentFields` 新增 children 布局位置，未更改条件渲染或支付联动。定金金额、RMB 收款方式、产品数组和所有保存参数保留。
-- 本地 lint、生产构建与隔离单据/PDF 回归通过；真实组件虚构数据预览检查 1440/896/390/375px，无新增页面横向溢出。与修改前渲染比对原字段属性/默认值/选项、表头与各行单元格完整一致。
-- 提交 `6dfdfd5` 完成生产部署和正式域名核验，涵盖订单定金和 RMB 字段、产品行、客户匹配、发货字段、客户统计及窄屏适配。
-- 第二批不调整侧栏、主内容最大宽度、Dashboard 图表、数据检查结构、单据编辑器和 PDF 模板，不涉及数据库、认证、导入导出内容或业务计算。
-
-## 排版优化第一批（2026-10-10）
-
-- 仅优化布局与间距，保留现有字号、图标、输入框尺寸、字段与业务逻辑。`PageHeader` 支持额外操作插槽，订单和客户的导出按钮归入标题工具栏，客户刷新统计仍使用原服务端 action。
-- Dashboard 指标卡和日期工具栏按实际内容宽度适配；订单/客户筛选支持单列、两列、三列和宽屏单行，按钮组保持完整中文文本。
-- “近5日已跟进客户”无记录时显示紧凑提示，有记录时仍展示原八列和详情/跟进入口；主客户表保留十四列、固定操作列与横向滚动。
-- 本批不调整侧栏/主内容最大宽度、表格列宽/行距和录入表单分组，不涉及数据库、认证、统计口径、导入导出数据或单据/PDF 模板。
-- 本地 lint、生产构建（含 TypeScript）及现有隔离单据/PDF 回归通过；真实组件的离线布局预览已检查 1440/896/390/375px，以及近期跟进有记录/空状态。离线预览只使用虚构记录，不代表线上交互验证。
-- 功能提交 `7ce1ad3` 的 Vercel 生产部署与正式域名排版核对通过；订单组合筛选、Dashboard 自定义日期/清除、客户空状态及 390px 手机均已在线检查。没有提交生产业务数据；CSV 下载自动核验超时，下载结果仍未确认。后续补充的客户按钮排列使用同一筛选表单，不改变 action 或参数。
-
-## 外贸单据模块（2026-10-08）
-
-- 新增独立入口 `/trade-documents`，PI / CI / 装箱单全部按客户需要制作；订单关联可为空，未成单 PI 可长期保留。
-- 单据状态为草稿、已出具、已作废。修改已出具单据会形成修订草稿，再次出具保存新版本；旧资料快照与 PDF 不变。
-- 商品描述、图片、成交币种/单价、实际箱规属于单据资料。订单只有品类和人民币统计金额，不能自动推算本次英文品名、外币成交价和包装资料。
-- 单据不参与 Dashboard、客户销售额、付款状态、发货状态和潜客统计，也不调用原有业务重算函数。
-- 新增三张表与私有文件桶，原三份 XLSX 保持不变。PI/CI 共用一套按币种配置的银行账户，按用户确认以 PI 资料合并原 20 项为 10 项；保留 13 项币种与历史单据账户副本，账号不进入 Git。
-- 录入页沿用原表付款条款、付款方式、贸易条款下拉，允许手动输入并保留旧值；币种来自设置。紧凑样式仅限单据编辑器，银行编辑/条款可展开，收起不清空内容。
-- 使用说明及维护边界见 `docs/TRADE_DOCUMENTS.md`。
-
-## 1. 项目基本信息
-
-- 项目名称：ROVON 经营管理系统
-- 项目目标：用轻量 Web 系统替代 Excel/Airtable 中已经验证过的核心经营管理需求，提升订单录入、客户跟进、发货和销售统计效率。
-- 主要使用者：外贸业务负责人和助理。
-- 业务场景：箱包外贸业务的订单、发货、客户统计、外贸单据，以及工厂产品和尾货女包的手册管理。
-- 当前技术栈：
-  - Next.js 16.2.9 App Router
-  - React 19.2.4
-  - TypeScript
-  - Tailwind CSS 4
-  - Supabase JS / Supabase SSR
-  - Recharts
-  - lucide-react
-- 本地运行：
-  - 安装依赖：`npm install`
-  - 配置 `.env.local`
-  - 启动：`npm run dev`
-  - 访问：`http://localhost:3000/dashboard`
-- 构建检查：
-  - `npm run lint`
-  - `npm run build`
-- 部署方式：
-  - GitHub 推送后由 Vercel 自动部署。
-  - 生产配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 和 `CATALOG_DATA_SOURCE=unified`。
-- 数据库/后端服务：
-  - 使用 Supabase PostgreSQL。
-  - 使用 Supabase Auth 邮箱密码登录。
-  - 业务读写目前主要通过服务端 Supabase admin client 和 `SUPABASE_SERVICE_ROLE_KEY` 完成。
-  - `SUPABASE_SERVICE_ROLE_KEY` 只能在服务端使用，不能暴露到浏览器端，也不能写入 `NEXT_PUBLIC_` 变量。
-
-## 2. 业务背景
-
-这是一个用于外贸订单管理和销售统计的系统。业务核心是箱包产品，例如 Mixed Handbag、Mixed Schoolbag，以及女包、书包、男包、混合、其他等产品类目。
-
-主要市场包括非洲、中东等地区，也存在微信订单、台湾微信、美国/加拿大等来源或渠道。订单来源可能包括 Facebook、TikTok、WhatsApp、微信等。系统需要替代原来的 Excel 订单统计方式，并承接已经通过 Airtable/Excel 验证过的核心业务流程。
-
-系统当前重点不是扩展大型业务模块，而是让真实日常使用更稳定：
-
-- 更快录入订单。
-- 更清晰地判断销售额、订单数、销售数量。
-- 更好地跟进老客户和潜在客户。
-- 避免漏发货和重复发货。
-- WA1～WA4 新增潜客统计统一在 SaleSmartly 查看。
-- 为广告投放和业务决策提供 Dashboard。
-
-明确不属于当前范围的模块：
-
-- 库存
-- 配货
-- PI 附件
-- 客户公开订单页
-- 微信小程序
-- 复杂权限或审批流
-- 物流 API 自动轨迹查询
-
-## 3. 当前系统已有功能
-
-以下内容根据当前代码、README、migration、路由和组件整理。
-
-### 3.1 全局与登录
-
-- 路由根路径：`src/app/page.tsx`
-- 登录页：`/login`
-- 全局布局：`src/components/app-shell.tsx`
-- 导航组件：`src/components/nav-client.tsx`
-- 手册的六项路径和选中状态由 `src/lib/catalog/navigation.ts` 与 `src/components/catalog-navigation.tsx` 管理。手册页面使用 `src/app/catalog`，API 位于 `src/app/api/catalog`。
-- Auth 相关：`src/app/auth/actions.ts`、`src/lib/auth.ts`、`src/lib/supabase/server.ts`
-- 登录保护：`src/proxy.ts`
-- 代码现状：项目已接入 Supabase Auth；未登录访问管理页会跳转登录页。
-
-### 3.2 Dashboard / 数据看板
-
-- 页面：`src/app/dashboard/page.tsx`
-- 图表：`src/app/dashboard/dashboard-charts.tsx`
-- 数据查询：`getDashboardData()` in `src/lib/data.ts`
-- 已有展示：
-  - 总销售额 RMB
-  - 总订单数
-  - 总销售数量
-  - 平均订单金额
-  - 待发货订单模块
-  - 销售趋势
-  - 销售数量趋势
-  - 国家销售额排行
-  - 国家销售额占比
-  - 需要跟进客户列表
-- 当前代码现状：
-  - Dashboard period 类型包括 `default_12m`、`this_month`、`last_30d`、`last_90d`、`this_year`、`custom`。
-  - 默认范围为最近 12 个月，按月统计。
-  - 本月、最近 30 天、最近 90 天按天统计。
-  - 今年按月统计。
-  - 自定义日期范围根据跨度自动按天或按月。
-  - 待发货订单不受顶部销售时间筛选影响，始终显示当前未完成发货订单。
-
-### 3.3 订单管理
-
-- 列表页：`/orders`，文件 `src/app/orders/page.tsx`
-- 新增页：`/orders/new`，文件 `src/app/orders/new/page.tsx`
-- 编辑页：`/orders/[id]/edit`，文件 `src/app/orders/[id]/edit/page.tsx`
-- 导入页：`/orders/import`
-- 动作：`src/app/orders/actions.ts`
-- 表单控件：`src/components/order-form-controls.tsx`
-- 发货弹窗：`src/components/mark-shipped-form.tsx`
-- CSV 导出按钮：`src/components/csv-export-button.tsx`
-- 已有功能：
-  - 订单列表筛选：搜索、国家/渠道、产品线、月份、发货状态、待发货快捷筛选。
-  - CSV 导出订单。
-  - CSV 导入订单，支持中文 CSV 表头、GBK/GB18030 兼容、字段映射、基础清洗。
-  - 新增订单后刷新客户统计。
-  - 编辑订单后刷新客户统计。
-  - 取消/退款订单不计入销售统计。
-  - 多产品明细行，通过 `order_items` 保存明细，`orders` 保留汇总字段。
-  - 订单列表操作列在最左侧，支持编辑和标记已发货。
-  - 老客户返单在订单列表中有浅色高亮/返单 badge。
-  - 订单列表在“发货状态”和“物流方式”之间显示“发货日期 / 待发货”列。
-- 当前新增订单页面结构：
-  1. 基础信息
-  2. 产品与金额
-  3. 付款状态
-  4. 备注
-  5. 底部操作按钮
-- 代码现状：
-  - 新增订单页不显示发货信息模块。
-  - 编辑订单页仍保留发货信息模块。
-  - 普通订单备注字段为 `remark`。
-  - “发货日期 / 待发货”列只做展示：已发货显示日期或“未填日期”提示；待发货订单显示从 `order_date` 到当前香港日期的等待天数。
-
-### 3.4 产品与金额录入
-
-- 组件：`OrderItemsInput` in `src/components/order-form-controls.tsx`
-- 表：`order_items`
-- 规则：
-  - 每个订单可包含多个产品明细行。
-  - 每行包含产品类目、数量、销售额 RMB。
-  - `orders.quantity` 是明细数量合计。
-  - `orders.sales_amount_rmb` 是明细销售额合计。
-  - 如果多个不同产品类目，`orders.product_line` 汇总为“混合”；如果只有一个类目则保留该类目。
-
-### 3.5 付款状态
-
-- 付款字段：
-  - `payment_status`
-  - `deposit_amount_rmb`
-  - `payment_currency`
-  - `rmb_payment_method`
-  - `payment_remark`
-- 当前付款状态主要选项：
-  - 已付全款
-  - 定金
-- 业务规则：
-  - 销售统计仍然按 `sales_amount_rmb` / `sales_amount_effective_rmb` 统计，不按定金金额统计。
-  - `payment_currency` 记录客户实际支付货币。
-  - `rmb_payment_method` 仅在客户支付货币为 RMB 时使用。
-
-### 3.6 发货状态与物流
-
-- 发货字段：
-  - `shipping_status`
-  - `shipping_method`
-  - `shipping_company`
-  - `tracking_no`
-  - `shipping_date`
-  - `shipping_remark`
-- 发货状态选项见 `src/lib/shipping.ts`：
-  - 未发货
-  - 备货中
-  - 部分发货
-  - 已发货
-  - 无需发货
-- 待发货状态：
-  - 未发货
-  - 备货中
-  - 部分发货
-- 代码现状：
-  - `/orders` 和 Dashboard 待发货模块可打开“标记已发货”Modal。
-  - `MarkShippedForm` 使用 Portal 渲染到 `document.body`，避免被表格 sticky 列遮挡。
-  - 标记已发货保存后更新发货状态和物流信息。
-  - Dashboard 和订单列表将订单已有的五个物流字段传入共用 `MarkShippedForm.initialShipping`；打开时自动预填，发货日期优先已有日期，缺失时沿用 `todayString()` 默认今天。
-  - Dashboard 待发货查询包含物流方式、公司、单号、日期和备注；保存仍使用原 `markOrderShipped`，不改变统计、待发货定义或数据库结构。
-
-### 3.7 客户管理
-
-- 列表页：`/customers`
-- 详情页：`/customers/[id]`
-- 跟进编辑页：`/customers/[id]/edit`
-- 动作：`src/app/customers/actions.ts`
-- 数据刷新：`refresh_customers_from_orders()` 数据库函数。
-- 已有功能：
-  - 客户列表按销售额排序。
-  - 客户列表操作列在最前面，支持横向滚动时固定显示。
-  - 客户详情展示基础信息、统计字段、跟进字段、关联历史订单。
-  - 客户跟进字段可编辑。
-  - 当前代码允许在客户跟进编辑页修改客户名和国家/渠道，联系方式和统计字段保持只读。
-  - 客户管理页顶部有“近5日已跟进客户”模块，展示最近 5 天内有 `last_follow_date` 的客户，最多 10 条。
-- 注意：
-  - 修改客户人工字段时，不应随意调用 `refresh_customers_from_orders()`，否则可能被订单汇总结果覆盖。
-  - 近5日已跟进客户模块是回顾模块，不是待跟进提醒；不改变跟进优先级计算。
-
-### 3.8 潜客统计
-
-- SaleSmartly 负责潜客统计，旧数据见 [README.md 的下线说明](README.md#每日潜客统计已下线)。
-
-### 3.9 数据检查与清理
-
-- 数据检查页：`/data-check`
-- 测试数据清理页：`/data-cleanup`
-- 代码现状：
-  - 检查订单、客户和发货数据质量。
-  - 清理测试订单有预览和确认流程，清理后刷新客户统计。
-
-### 3.10 数据库 migration / 表结构
-
-Migration 文件：
-
-- `20260627052249_init_rovon_core.sql`
-- `20260627054338_phase2_core_business_loop.sql`
-- `20260628090000_add_order_shipping_fields.sql`
-- `20260628093000_add_daily_lead_manual_increase_overrides.sql`
-- `20260628120000_add_order_items_and_deposit.sql`
-- `20260628123000_add_order_payment_details.sql`
-- `20260917070334_add_daily_leads_whatsapp3.sql`
-- `20260918025512_add_whatsapp4_whatsapp_only_leads.sql`
-- `20261008033128_optional_trade_documents.sql`
-- `20261012102757_monthly_order_numbers.sql`
-- `20261012104117_activate_monthly_order_numbers.sql`
-- `20261211053845_drop_retired_daily_leads.sql`
-- `20261211082902_integrate_catalog_data.sql`
-- `20261211082907_save_catalog_order_lines.sql`
-- `20261211083521_stage_catalog_template_uploads.sql`
-
-主要表：
-
-- `orders`
-  - 订单基础字段、销售额、取消/退款、付款、发货、备注。
-  - `sales_amount_effective_rmb` 是生成列：取消/退款为 0，否则等于 `sales_amount_rmb`。
-- `order_items`
-  - 一笔订单的多个产品明细行，关联手册规格时带 `catalog_snapshot`。
-- `customers`
-  - 由订单汇总生成的客户统计和人工跟进字段。
-- 手册表与文件桶见 [运行和数据位置](docs/CATALOG_INTEGRATION.md#运行和数据位置)。
-
-关键函数：
-
-- `public.refresh_customers_from_orders()`
-- `public.customer_match_key(...)`
-- `public.set_customer_derived_fields()`
-- `public.set_updated_at()`
-
-RLS/权限：
-
-- migration 中启用了 RLS。
-- 服务端使用 `SUPABASE_SERVICE_ROLE_KEY` 读写。
-- 不应把 service role key 暴露给客户端。
-
-## 4. 核心业务规则
-
-### 4.1 销售统计
-
-- 取消/退款订单不计入有效销售统计。
-- 有效销售额使用 `sales_amount_effective_rmb`。
-- 订单数量使用 `orders.quantity` 汇总值。
-- 客户销售额和客户购买数量来自有效订单汇总。
-- 订单发货状态不改变销售统计口径。
-
-### 4.2 Dashboard 日期范围和图表粒度
-
-- Dashboard 默认应统计最近 12 个月。
-- 默认统计方式为按月统计。
-- 本月、最近 30 天、最近 90 天应按天统计。
-- 今年应按月统计。
-- 自定义日期范围需要同时影响销售统计和潜客统计。
-- 自定义日期跨度小于等于 90 天时按天统计，大于 90 天时按月统计。
-- 如果筛选范围按天统计，趋势图标题应显示：
-  - 日销售趋势
-  - 日销售数量趋势
-- 如果筛选范围按月统计，趋势图标题应显示：
-  - 月度销售趋势
-  - 月度销售数量趋势
-- 待发货订单模块不受 Dashboard 顶部销售时间筛选影响，始终显示当前未完成发货订单。
-
-### 4.3 国家/渠道识别
-
-- 联系方式包含“台湾微信”时识别为台湾微信。
-- 联系方式包含“微信”、`Wechat`、`WeChat`、`wx` 时识别为微信订单。
-- WhatsApp 号码通过国家码识别国家，例如 +234 尼日利亚、+233 加纳、+255 坦桑尼亚等。
-- WhatsApp 号码无法判断国家时，业务期望可归入“其他”或由用户手动填写。
-- 微信订单可作为独立来源或国家/渠道统计。
-- 用户手动选择的国家/渠道不应被自动识别逻辑强制覆盖。
-
-### 4.4 订单录入页面结构
-
-新增订单页面理想结构：
-
-1. 基础信息
-2. 产品与金额
-3. 付款状态
-4. 备注
-
-当前代码现状符合以上结构。
-
-### 4.5 发货管理
-
-- 新增订单默认未发货。
-- 新增订单页不显示发货信息模块。
-- 编辑订单页保留发货信息模块。
-- Dashboard 和订单管理页提供“标记已发货”快捷操作。
-- 本地物流可能没有标准物流单号，因此物流单号不应强制必填。
-- 待发货定义：非取消/退款，且发货状态为未发货、备货中、部分发货。
-- 订单管理页“发货日期 / 待发货”列显示规则：
-  - 已发货且有 `shipping_date`：显示发货日期。
-  - 已发货但无 `shipping_date`：显示“已发货｜未填日期”，作为业务提示。
-  - 未发货、备货中、部分发货：显示下单等待天数。
-  - 等待 0-3 天普通提示，4-7 天浅橙提示，8 天以上浅红提示。
-  - `order_date` 缺失时显示 `-`。
-
-### 4.6 客户跟进可视化
-
-- 客户管理页应把操作列放在第一列，方便点击详情和跟进/编辑。
-- sticky 操作列 z-index 只在表格内部生效，不应超过 Modal/遮罩。
-- “近5日已跟进客户”模块使用现有客户人工跟进字段：
-  - `last_follow_date`
-  - `last_follow_result`
-  - `next_follow_date`
-  - `remark`
-  - `name`
-  - `contact`
-  - `country`
-- 近 5 日判断包含今天。
-- 无近 5 日跟进记录时显示空状态，不报错。
-- 该模块不新增客户、不修改客户、不刷新客户统计。
-
-## 5. UI / 交互偏好
-
-- 系统应偏实用、清晰、稳定，适合每天录入和查看。
-- Dashboard 统计需要直观，不要隐藏关键风险模块。
-- 不要为了视觉效果牺牲录入效率。
-- 卡片结构要清晰，减少信息混杂。
-- 表格列多时应允许横向滚动，避免表头竖排。
-- 操作入口应易找，例如订单列表操作列在最左侧。
-- 客户列表操作列也应在最左侧。
-- 订单列表应清晰显示发货日期或待发货等待天数，辅助日常发货优先级判断。
-- Modal/Dropdown/Autocomplete 必须注意层级和 overflow，避免：
-  - 固定高亮区域残留
-  - 遮罩被 sticky 元素盖住
-  - 下拉被卡片裁切
-  - 滚动时固定块异常
-- 修改 UI 时优先小范围优化，不要大规模重构。
-- 动效应简单自然，不要花哨，不要拖慢页面。
-
-## 6. 开发原则
-
-- 每次只处理一个明确任务。
-- 不要一次性大规模重构。
-- 不要删除已有功能。
-- 不要改动无关页面。
-- 修改前先确认相关文件和当前代码现状。
-- 如果用户要求“不要改业务逻辑”，则只做 UI/文档/局部交互修复。
-- 如果需要修改数据库结构：
-  - 必须说明原因。
-  - 必须新增 migration。
-  - 必须说明对现有真实数据的影响。
-- 如果涉及 Supabase：
-  - 检查 `.env.example` 和运行环境变量。
-  - 检查表结构、RLS/权限、查询逻辑。
-  - service role 只能在服务端使用。
-  - 不把 service role 写入客户端组件或 `NEXT_PUBLIC_` 环境变量。
-- 每次完成后必须说明：
-  - 修改了哪些文件。
-  - 改了什么。
-  - 如何测试。
-  - 是否存在风险或后续注意事项。
-- 提交前确认：
-  - 不提交 `.env.local`。
-  - 不提交真实 CSV、备份文件、清洗报告。
-  - 不提交无关改动。
-
-## 7. 常见问题记录
-
-### 7.1 Supabase 表已存在但页面仍提示 Setup required
-
-可能原因：
-
-- `.env.local` 缺少 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY` 或 `SUPABASE_SERVICE_ROLE_KEY`。
-- Vercel 环境变量未配置或配置到了错误环境。
-- 本地 `.env.local` 修改后未重启 dev server。
-- service role key 错误、过期或复制不完整。
-- migration 没有在当前 Supabase project 执行。
-- 连接的是另一个 Supabase project。
-- RLS/权限或表暴露设置导致查询失败。
-- 页面捕获 Supabase 查询错误后显示配置提示。
-
-### 7.2 本地 localhost 页面短暂可用后失效
-
-可能原因：
-
-- `npm run dev` 进程停止。
-- 端口被占用或 Next dev server 重启中。
-- 修改环境变量后没有重启。
-- Auth session 过期或 cookie 状态异常。
-- 网络/VPN 影响 Supabase 请求。
-- 构建缓存或 Turbopack dev 状态异常，可以尝试重启 dev server。
-
-### 7.3 migration 重复执行或环境变量错误风险
-
-- 有些 migration 使用 `if not exists`，但不是所有数据变更都适合重复执行。
-- 不要手动乱改 migration 历史。
-- 真实数据导入前后要先备份 CSV。
-- 新增字段前必须考虑旧数据默认值。
-- Supabase project ref 必须确认，避免把 migration 推到错误项目。
-
-### 7.4 UI 固定高亮区域、遮罩残留、滚动异常
-
-常见原因：
-
-- sticky table header/column 的 z-index 高于 Modal overlay。
-- 弹窗渲染在 table/overflow 容器内部，被裁切或层级压住。
-- 父元素使用 `overflow-hidden`、`overflow-auto`、`transform`、`isolate` 或较高 z-index 创建 stacking context。
-- 解决原则：
-  - Modal/Dialog 优先 Portal 到 `document.body`。
-  - overlay 使用足够高但统一的 z-index。
-  - sticky 列 z-index 只在表格内部够用即可，不要使用 z-50/z-[999]。
-  - 订单列表和客户列表操作列均可 sticky 在最左侧，但必须保持低层级。
-
-### 7.5 Dashboard 时间筛选和图表粒度不一致
-
-风险表现：
-
-- 用户选择本月/最近 30 天，但图表仍显示“月度销售趋势”。
-- 销售统计按日期筛选，潜客趋势没有同步筛选。
-- 自定义日期只影响部分卡片。
-
-当前代码现状：
-
-- `getDashboardData()` 已集中处理 period config、日期范围和 grain。
-- 图表标题根据 grain 自动显示“日销售趋势”或“月度销售趋势”。
-- 后续修改 Dashboard 时应继续复用这一套 period config，不要在各图表里写散乱逻辑。
+- `test:batch4` — 装柜/CBM 估算、箱规模板校验、WhatsApp 文本拆分、重复客户检测、款号动销/滞销统计
+- `test:batch3` — 跟进到期分级、意向客户匹配键、WhatsApp 直链、PI 工厂定制字段
+- `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
+- `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
+- `test:factory-shares` — 目录预设、防扩散分享链接（密码/Cookie/范围/图片/事件/作废）、USD+CNY 默认展示、ASCII/CJK 水印 PDF
+- `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
+- `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出
+- `test:factory*` — 工厂产品校验、货号、筛选、分品类定价、自选、排序、多币种、结构统计、分类、纹理、删除与 PDF 排版
