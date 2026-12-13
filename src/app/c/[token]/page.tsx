@@ -42,9 +42,9 @@ export default async function SharedCatalogPage({ params }: PageProps<"/c/[token
   // Give preview agents brand copy only, without looking up a share or using a customer visit.
   if (previewAgent.test((await headers()).get("user-agent") || "")) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 text-[#231D1A]">
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        <p className="mt-2">{description}</p>
+      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 text-[#F5F7FA]">
+        <h1 className="showroom-serif text-3xl font-normal tracking-[-0.008em] text-[#F5F7FA]">{title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-[#A7B0BC]">{description}</p>
       </main>
     );
   }

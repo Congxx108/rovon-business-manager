@@ -39,7 +39,7 @@ export const FEATURES = [
 export const MAX_FACTORY_COLORS = 64;
 export const emptyVariant = () => ({ name: '', l: '', h: '', w: '', priceCny: '', weightKg: '', image: '' });
 export function emptyProduct(category = 'travel', material = 'pu', listed = true) {
-  return { businessLine: 'factory', sku: '', title: '', category, material, gender: 'male', images: [], mainImage: '', imageScale: 1, variants: [emptyVariant()], colors: [], feature: { text: '', icon: 'generic' }, listed };
+  return { businessLine: 'factory', sku: '', title: '', category, material, gender: 'male', images: [], mainImage: '', imageScale: 1, variants: [emptyVariant()], colors: [], feature: { text: '', icon: 'generic' }, listed, isBestSeller: false };
 }
 export function english(value, max, label) {
   const text = String(value || '').trim();
@@ -86,7 +86,8 @@ export function normalizeFactoryProduct(input, source, previous) {
   if (mainImage && !images.includes(mainImage)) throw new Error('主图必须属于当前款式。');
   const feature = { text: english(input.feature?.text, 40, '功能特点'), icon: input.feature?.icon || 'generic' };
   if (!FEATURES.some(x => x.key === feature.icon)) throw new Error('功能图标无效。');
-  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true };
+  const isBestSeller = Object.hasOwn(input, 'isBestSeller') ? input.isBestSeller === true : previous?.isBestSeller === true;
+  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true, isBestSeller };
 }
 export function usd(cny, rate) {
   if (!Number.isFinite(Number(rate)) || Number(rate) <= 0) throw new Error('汇率必须大于 0，请先保存品牌设置。');

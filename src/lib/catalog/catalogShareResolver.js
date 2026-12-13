@@ -121,6 +121,7 @@ export async function buildPublicSharePayload(share) {
     const variants = (p.variants || []).map((v, idx) => {
       const priceCny = Number(v.priceCny);
       const validPrice = Number.isFinite(priceCny) && priceCny > 0;
+      const weightVal = Number(v.weightKg);
       return {
         index: idx,
         suffix: v.suffix || 0,
@@ -129,6 +130,7 @@ export async function buildPublicSharePayload(share) {
         l: v.l || null,
         h: v.h || null,
         w: v.w || null,
+        weightKg: Number.isFinite(weightVal) && weightVal > 0 ? weightVal : null,
         primaryPrice: validPrice ? formatCurrencyPrice(priceCny, currencyPlan.primary) : '',
         secondaryPrice: validPrice && showSecondary ? formatCurrencyPrice(priceCny, currencyPlan.secondary) : '',
       };
@@ -158,6 +160,7 @@ export async function buildPublicSharePayload(share) {
       featureText: typeof p.feature === 'string' ? p.feature.trim() : typeof p.feature?.text === 'string' ? p.feature.text.trim() : '',
       colors,
       imageCount: orderedImages.length,
+      isBestSeller: p.isBestSeller === true,
       variants,
     };
   });
