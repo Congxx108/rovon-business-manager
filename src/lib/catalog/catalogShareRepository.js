@@ -542,15 +542,19 @@ export async function recordShareEvent(share, { eventType, productId = null, pro
     });
     return event;
   }
-  await upsertRows('catalog_share_views', [{
-    id: event.id,
-    share_id: event.shareId,
-    event_type: event.eventType,
-    product_id: event.productId,
-    product_sku: event.productSku,
-    meta: event.meta,
-    created_at: event.createdAt,
-  }]);
+  await supabaseFetch('/rest/v1/catalog_share_views', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      id: event.id,
+      share_id: event.shareId,
+      event_type: event.eventType,
+      product_id: event.productId,
+      product_sku: event.productSku,
+      meta: event.meta,
+      created_at: event.createdAt,
+    }),
+  });
   if (eventType === 'view') {
     await patchRows('catalog_share_links', `id=eq.${encodeURIComponent(share.id)}`, {
       view_count: Number(share.viewCount || 0) + 1,

@@ -445,6 +445,44 @@ assert.equal((await shareByIdRoute.DELETE(adminReq(publicationUrl, 'DELETE'), {
 assert.equal(resolver.checkShareAccess(await shareRepo.getCatalogShareByToken(token)).status, 'ok');
 console.log('PASS stable preset publication, stale preview, republishing, pause/resume, business WhatsApp and scoped brand photos');
 
+const originalFetch = globalThis.fetch;
+const shareEventRequests = [];
+process.env.CATALOG_DATA_SOURCE = 'supabase';
+process.env.CATALOG_SUPABASE_URL = 'https://share-count-fixture.invalid';
+process.env.CATALOG_SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+try {
+  globalThis.fetch = async (url, { method, headers, body }) => {
+    const endpoint = new URL(url);
+    assert.equal(endpoint.origin, 'https://share-count-fixture.invalid');
+    shareEventRequests.push({ path: endpoint.pathname + endpoint.search, method, body: JSON.parse(body) });
+    if (endpoint.pathname === '/rest/v1/catalog_share_views') {
+      assert.equal(headers.Prefer, 'return=minimal', 'event inserts require no UPDATE permission');
+      return new Response(null, { status: 201 });
+    }
+    return Response.json([]);
+  };
+  const view = await shareRepo.recordShareEvent({ id: fixed.id, viewCount: 3 }, { eventType: 'view' });
+  assert.deepEqual(shareEventRequests, [
+    {
+      path: '/rest/v1/catalog_share_views',
+      method: 'POST',
+      body: {
+        id: view.id, share_id: fixed.id, event_type: 'view', product_id: null,
+        product_sku: null, meta: {}, created_at: view.createdAt,
+      },
+    },
+    {
+      path: `/rest/v1/catalog_share_links?id=eq.${fixed.id}`,
+      method: 'PATCH',
+      body: { view_count: 4, last_viewed_at: view.createdAt },
+    },
+  ]);
+} finally {
+  globalThis.fetch = originalFetch;
+  process.env.CATALOG_DATA_SOURCE = 'local';
+}
+console.log('PASS Supabase share views use an append-only insert and update the visit counter');
+
 const database = new PGlite();
 try {
   await database.exec(`

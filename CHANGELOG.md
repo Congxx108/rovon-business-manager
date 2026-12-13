@@ -5,7 +5,7 @@
 ## 2026-12-13 — 对客画册 WhatsApp 分享预览
 
 - 画册增加英文 Open Graph 标题、简介和 `Direct Bag Factory` 分享图。沿用官网暗色风格，使用 Cason 在车间检查包袋的实拍。对客页面首份 HTML 使用 `lang="en"`，经营后台继续使用 `zh-CN`。
-- 识别到的 WhatsApp／Meta 抓取和 `HEAD` 不占用浏览额度。隔离 HTTP 回归已验证元数据、图片、语言声明和画册权限。正式域名部署后核对手机端聊天卡片。[验收步骤](docs/PRODUCT_CATALOG.md#whatsapp-链接预览)
+- 识别到的 WhatsApp／Meta 抓取和 `HEAD` 不占用浏览额度。普通访客成功打开画册时，浏览事件以追加方式写入，符合生产数据库的写入权限，恢复查看次数统计。回归覆盖元数据、图片、语言声明、画册权限及计数写入。[验收步骤](docs/PRODUCT_CATALOG.md#whatsapp-链接预览)
 
 ## 2026-12-12 — 工厂展厅和预设长期手册
 

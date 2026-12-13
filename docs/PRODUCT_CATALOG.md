@@ -79,7 +79,7 @@
 - 在 WhatsApp 粘贴画册链接时，链接预览使用标题 `ROVON Bag Factory | Wholesale Catalog`、英文简介和 `Direct Bag Factory` 品牌图。画面使用 Cason 检查包袋的车间实拍。[官网照片来源](https://rovonglobal.com/media/cason/cason-floor-portrait.jpg)
 - 预览展示公开品牌信息。客户名、款式范围、报价仍在画册的访问规则内。系统识别到的 WhatsApp／Meta 预览抓取和 `HEAD` 请求不会占用查看次数，客户在浏览器成功打开画册时计入浏览。
 - 对客画册的首份 HTML 声明为英文，密码或失效提示里的中文单独声明。经营后台继续使用中文。
-- 发布后可用新建的测试链接，在 iPhone 或 Android 的 WhatsApp 里粘贴地址，核对标题、工厂照片和简介。正式发送前再点开测试画册，确认限次和密码规则按预期生效。
+- 发布后可先记下测试画册的查看次数，再在 WhatsApp 聊天输入框粘贴地址，核对标题、工厂照片和简介。出现预览后查看次数应保持原值。随后在浏览器正常打开一次，查看次数应增加 1。可用有密码的测试册另行核对解锁流程。
 
 ### PDF 编排与品牌报价
 
