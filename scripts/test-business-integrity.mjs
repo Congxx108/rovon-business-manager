@@ -111,6 +111,46 @@ try {
   assert.equal(sku.avgRealizationPct, 85.7);
   assert.deepEqual(sku.slowMovingSkus.map(row => row.sku), ["SKU-02"]);
   assert.equal((await db.query("select has_function_privilege('authenticated','public.import_business_orders(jsonb)','EXECUTE') allowed")).rows[0].allowed, false);
+
+  // Verify incremental customer refresh & single-RTT performance RPCs
+  const secondOrderId = randomUUID();
+  await db.query(
+    "insert into public.orders (id,order_date,customer_name,contact,country,product_line,quantity,sales_amount_rmb,payment_status) " +
+    "values ($1,'2026-12-13','Demo Coast','+233 200000001','加纳','男包',50,2500,'已付全款')",
+    [secondOrderId],
+  );
+  await db.query(
+    "select public.refresh_customer_stats_for_keys(array[public.customer_match_key('+233 200000001','Demo Coast','加纳')], array[$1::uuid])",
+    [customer.id],
+  );
+  assert.deepEqual((await db.query("select total_orders, total_sales_rmb::numeric::float8 as sales from public.customers where id=$1", [customer.id])).rows, [
+    { total_orders: 2, sales: 2590 },
+  ]);
+  const filterOpts = (await db.query("select public.get_order_filter_options() as opts")).rows[0].opts;
+  assert.deepEqual(filterOpts, { countries: ["加纳"], productLines: ["男包"], months: ["2026-12"] });
+  const repeatIds = (await db.query("select public.get_repeat_order_ids(array[$1::uuid, $2::uuid]) as ids", [first.rows[0].converted.id, secondOrderId])).rows[0].ids;
+  assert.deepEqual(repeatIds, [secondOrderId]);
+  const overview = (await db.query("select public.get_customer_overview_stats('2026-12-20') as stats")).rows[0].stats;
+  assert.equal(overview.counts.all, 2);
+  assert.equal(overview.counts.ordered, 2);
+  assert.deepEqual(overview.filterOptions.countries, ["加纳"]);
+  await db.query("update public.orders set is_refund_or_cancelled=true where id=$1", [secondOrderId]);
+  await db.query(
+    "select public.refresh_customer_stats_for_keys(array[public.customer_match_key('+233 200000001','Demo Coast','加纳')], array[$1::uuid])",
+    [customer.id],
+  );
+  assert.deepEqual((await db.query("select total_orders, total_sales_rmb::numeric::float8 as sales from public.customers where id=$1", [customer.id])).rows, [
+    { total_orders: 1, sales: 90 },
+  ]);
+  for (const fn of [
+    "public.get_order_filter_options()",
+    "public.get_repeat_order_ids(uuid[])",
+    "public.get_customer_overview_stats(date)",
+    "public.refresh_customer_stats_for_keys(text[],uuid[])",
+  ]) {
+    assert.equal((await db.query(`select has_function_privilege('authenticated','${fn}','EXECUTE') allowed`)).rows[0].allowed, false);
+    assert.equal((await db.query(`select has_function_privilege('service_role','${fn}','EXECUTE') allowed`)).rows[0].allowed, true);
+  }
   console.log("PASS normalized customer promotion, history and reminders, receipt retries and waivers, shipment gate, PI conversion, CSV rollback and dashboard totals");
 } finally {
   await db.close();

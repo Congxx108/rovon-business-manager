@@ -10,6 +10,19 @@ export async function availableFactoryFonts() {
     catch { return { ...f, available: false }; }
   }));
 }
+const fontFileCache = new Map();
+function readCachedFont(file) {
+  const fullPath = path.join(process.cwd(), 'assets/fonts', file);
+  let pending = fontFileCache.get(fullPath);
+  if (!pending) {
+    pending = readFile(fullPath).catch(err => {
+      fontFileCache.delete(fullPath);
+      throw err;
+    });
+    fontFileCache.set(fullPath, pending);
+  }
+  return pending;
+}
 export async function embedFactoryFonts(doc, key, source) {
   const selected = PDF_FONTS.find(f => f.key === key);
   if (!selected) throw new Error('请选择有效的内置 PDF 字体。');
@@ -19,7 +32,7 @@ export async function embedFactoryFonts(doc, key, source) {
     // Explicit options keep measurement and painting identical to that reference.
     // This supplied Cormorant instance has composite outlines that fontkit's
     // subset drops. Embed it whole so actual rendered glyphs remain intact.
-    const embed = async file => doc.embedFont(await readFile(path.join(process.cwd(),'assets/fonts',file)), { subset: file !== 'cormorantgaramond-600.ttf', features: { kern: false, liga: false, clig: false } });
+    const embed = async file => doc.embedFont(await readCachedFont(file), { subset: file !== 'cormorantgaramond-600.ttf', features: { kern: false, liga: false, clig: false } });
     const [regular, bold, manrope] = await Promise.all([embed('Lato-Regular.ttf'),embed('Lato-Bold.ttf'),embed('manrope-600.ttf')]);
     const presets = Object.fromEntries(await Promise.all(Object.entries(MATERIAL_TYPEFACES).map(async ([key,f]) => [key,{heading:await embed(f.file),sku:key==='pu'?bold:manrope}])));
     presets.default = { heading: regular, sku: bold };

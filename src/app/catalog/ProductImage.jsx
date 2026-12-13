@@ -2,9 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { factoryImageSrc } from '@/lib/catalog/catalogAssetUrl';
 
 const PreviewContext = createContext(null);
-const imageSrc = url => `/api/catalog/factory/images?url=${encodeURIComponent(url)}`;
 const HOVER_DELAY = 150, CLOSE_DELAY = 120, MARGIN = 16, GAP = 12, CAPTION_HEIGHT = 48;
 
 function previewPosition(anchor) {
@@ -110,7 +110,7 @@ export default function ProductImage({ src, label = '产品' }) {
   const anchor = useRef(null), id = useId();
   const controls = useContext(PreviewContext);
   const closeFor = controls?.closeFor;
-  const url = src ? imageSrc(src) + (retry ? `&retry=${retry}` : '') : '';
+  const url = src ? factoryImageSrc(src, retry) : '';
   useEffect(() => { setFailed(false); setRetry(0); }, [src]);
   useEffect(() => {
     const image = anchor.current;

@@ -1,30 +1,32 @@
-import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
-import { readFactoryProducts, saveFactoryProduct, deleteFactoryProducts } from '@/lib/catalog/factoryRepository';
+import { withCatalogAuth } from '@/lib/catalog/auth';
+import { readFactoryProductById, saveFactoryProduct, deleteFactoryProducts } from '@/lib/catalog/factoryRepository';
+
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
-export async function PATCH(request, context) {
-  try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
+
+export const PATCH = withCatalogAuth(async (request, context) => {
+  const [{ id }, body] = await Promise.all([context.params, request.json()]);
   try {
-    const { id } = await context.params;
-    const body = await request.json();
-    if (body.action === 'status') {
-      const previous = (await readFactoryProducts()).find(p => p.id === id);
-      if (!previous) return Response.json({ error: '产品不存在。' }, { status: 404 });
-      return Response.json(await saveFactoryProduct({ ...previous, listed: body.listed === true, updatedAt: body.updatedAt }, id));
+    if (body.action === 'status' || body.action === 'bestseller') {
+      const previous = await readFactoryProductById(id);
+      if (!previous) throw Object.assign(new Error('产品不存在。'), { status: 404 });
+      const patch = body.action === 'status'
+        ? { listed: body.listed === true }
+        : { isBestSeller: body.isBestSeller === true };
+      return await saveFactoryProduct({ ...previous, ...patch, updatedAt: body.updatedAt }, id);
     }
-    if (body.action === 'bestseller') {
-      const previous = (await readFactoryProducts()).find(p => p.id === id);
-      if (!previous) return Response.json({ error: '产品不存在。' }, { status: 404 });
-      return Response.json(await saveFactoryProduct({ ...previous, isBestSeller: body.isBestSeller === true, updatedAt: body.updatedAt }, id));
-    }
-    return Response.json(await saveFactoryProduct(body, id));
-  } catch (e) { return Response.json({ error: /23505|duplicate key/.test(e.message) ? '货号重复，请核对原款。' : e.message }, { status: e.status || 400 }); }
-}
-export async function DELETE(request, context) {
-  try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
-  try {
-    const { id } = await context.params, { updatedAt } = await request.json();
-    return Response.json(await deleteFactoryProducts([{ id, updatedAt }]));
-  } catch (e) { return Response.json({ error: e.message }, { status: e.status || 500 }); }
-}
+    return await saveFactoryProduct(body, id);
+  } catch (e) {
+    if (/23505|duplicate key/.test(e.message)) throw Object.assign(new Error('货号重复，请核对原款。'), { status: 400 });
+    throw e;
+  }
+});
+
+export const DELETE = withCatalogAuth(
+  async (request, context) => {
+    const [{ id }, { updatedAt }] = await Promise.all([context.params, request.json()]);
+    return deleteFactoryProducts([{ id, updatedAt }]);
+  },
+  { defaultStatus: 500 }
+);

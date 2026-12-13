@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateDataTags } from "@/lib/cache-tags";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { catalogChoiceKey, isItemId, normalizeCatalogChoice, type CatalogLine } from "@/lib/catalog/sales-selection";
@@ -180,9 +181,11 @@ async function saveCatalogOrder(
   return data as { id: string; order_no: string; alreadyConverted?: boolean };
 }
 
-export async function createOrder(formData: FormData) {
-  await requireUser();
-  const supabase = getSupabaseAdminClient();
+function parseOrderSubmission(
+  formData: FormData,
+  onError: (message: string) => never,
+  enforceShipmentPaymentGate = false,
+) {
   const orderDate = textValue(formData, "order_date");
   const customerName = textValue(formData, "customer_name");
   const contact = textValue(formData, "contact");
@@ -191,34 +194,53 @@ export async function createOrder(formData: FormData) {
   const shipping = shippingPayload(formData);
   const payment = paymentPayload(formData);
 
-  validateOrderItems(items, redirectWithOrderError);
+  validateOrderItems(items, onError);
   const summary = orderItemsSummary(items);
 
-  if (!orderDate) redirectWithOrderError("订单日期不能为空");
-  if (!customerName && !contact) redirectWithOrderError("客户名或联系方式至少填写一个");
-  if (!country) redirectWithOrderError("国家/渠道不能为空");
-  if (payment.deposit_amount_rmb < 0) redirectWithOrderError("定金金额不能小于 0");
-  if ((shipping.shipping_status === "已发货" || shipping.shipping_status === "部分发货") &&
-      (formData.get("is_refund_or_cancelled") === "on" ||
-        (payment.payment_status === "定金" && payment.deposit_amount_rmb < summary.salesAmountRmb))) {
-    redirectWithOrderError("尾款结清后才可发货，已取消或退款订单不可发货");
+  if (!orderDate) onError("订单日期不能为空");
+  if (!customerName && !contact) onError("客户名或联系方式至少填写一个");
+  if (!country) onError("国家/渠道不能为空");
+  if (payment.deposit_amount_rmb < 0) onError("定金金额不能小于 0");
+  if (
+    enforceShipmentPaymentGate &&
+    (shipping.shipping_status === "已发货" || shipping.shipping_status === "部分发货") &&
+    (formData.get("is_refund_or_cancelled") === "on" ||
+      (payment.payment_status === "定金" && payment.deposit_amount_rmb < summary.salesAmountRmb))
+  ) {
+    onError("尾款结清后才可发货，已取消或退款订单不可发货");
   }
 
-  const payload = {
-    order_no: textValue(formData, "order_no"),
-    order_date: orderDate,
-    customer_name: customerName ?? contact,
-    contact,
-    country,
-    product_line: summary.productLine,
-    quantity: summary.quantity,
-    sales_amount_rmb: summary.salesAmountRmb,
-    order_status: "已成交",
-    ...payment,
-    ...shipping,
-    is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
-    remark: textValue(formData, "remark"),
+  return {
+    items,
+    shipping,
+    customerTarget: {
+      customerId: textValue(formData, "customer_id"),
+      contact,
+      customerName: customerName ?? contact,
+      country,
+    },
+    payload: {
+      order_no: textValue(formData, "order_no"),
+      order_date: orderDate,
+      customer_name: customerName ?? contact,
+      contact,
+      country,
+      product_line: summary.productLine,
+      quantity: summary.quantity,
+      sales_amount_rmb: summary.salesAmountRmb,
+      order_status: "已成交",
+      ...payment,
+      ...shipping,
+      is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
+      remark: textValue(formData, "remark"),
+    },
   };
+}
+
+export async function createOrder(formData: FormData) {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  const { items, shipping, customerTarget, payload } = parseOrderSubmission(formData, redirectWithOrderError, true);
 
   let insertedOrder: { id: string; order_no: string; alreadyConverted?: boolean };
   try {
@@ -236,8 +258,9 @@ export async function createOrder(formData: FormData) {
   }
 
   if (insertedOrder.alreadyConverted) redirect(`/orders/${insertedOrder.id}/edit`);
-  await refreshCustomersFromOrders();
+  await refreshCustomersFromOrders([customerTarget]);
 
+  invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
@@ -257,37 +280,16 @@ export async function createOrder(formData: FormData) {
 export async function updateOrder(id: string, formData: FormData) {
   await requireUser();
   const supabase = getSupabaseAdminClient();
-  const orderDate = textValue(formData, "order_date");
-  const customerName = textValue(formData, "customer_name");
-  const contact = textValue(formData, "contact");
-  const country = textValue(formData, "country");
-  const items = orderItemsFromFormData(formData);
-  const shipping = shippingPayload(formData);
-  const payment = paymentPayload(formData);
+  const { items, shipping, customerTarget, payload } = parseOrderSubmission(
+    formData,
+    (message) => redirectWithEditOrderError(id, message),
+  );
+  const { data: previousOrder } = await supabase
+    .from("orders")
+    .select("customer_id,contact,customer_name,country")
+    .eq("id", id)
+    .maybeSingle();
 
-  validateOrderItems(items, (message) => redirectWithEditOrderError(id, message));
-  const summary = orderItemsSummary(items);
-
-  if (!orderDate) redirectWithEditOrderError(id, "订单日期不能为空");
-  if (!customerName && !contact) redirectWithEditOrderError(id, "客户名或联系方式至少填写一个");
-  if (!country) redirectWithEditOrderError(id, "国家/渠道不能为空");
-  if (payment.deposit_amount_rmb < 0) redirectWithEditOrderError(id, "定金金额不能小于 0");
-
-  const payload = {
-    order_no: textValue(formData, "order_no"),
-    order_date: orderDate,
-    customer_name: customerName ?? contact,
-    contact,
-    country,
-    product_line: summary.productLine,
-    quantity: summary.quantity,
-    sales_amount_rmb: summary.salesAmountRmb,
-    order_status: "已成交",
-    ...payment,
-    ...shipping,
-    is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
-    remark: textValue(formData, "remark"),
-  };
   try {
     if (formData.has("item_catalog_choice") || formData.has("customer_id")) {
       await saveCatalogOrder(id, payload, items, formData);
@@ -300,7 +302,16 @@ export async function updateOrder(id: string, formData: FormData) {
     redirectWithEditOrderError(id, "订单更新失败：" + (error instanceof Error ? error.message : "未知错误"));
   }
 
-  await refreshCustomersFromOrders();
+  await refreshCustomersFromOrders([
+    ...(previousOrder ? [{
+      customerId: previousOrder.customer_id,
+      contact: previousOrder.contact,
+      customerName: previousOrder.customer_name,
+      country: previousOrder.country,
+    }] : []),
+    { ...customerTarget, customerId: customerTarget.customerId ?? previousOrder?.customer_id },
+  ]);
+  invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
@@ -311,17 +322,29 @@ export async function updateOrder(id: string, formData: FormData) {
 export async function markOrderCancelled(id: string) {
   await requireUser();
   const supabase = getSupabaseAdminClient();
-  const { error } = await supabase
+  const { data: cancelledOrder, error } = await supabase
     .from("orders")
     .update({
       is_refund_or_cancelled: true,
       order_status: "已取消/退款",
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("customer_id,contact,customer_name,country")
+    .maybeSingle();
 
   if (error) redirectWithEditOrderError(id, `标记取消/退款失败：${error.message}`);
 
-  await refreshCustomersFromOrders();
+  await refreshCustomersFromOrders(
+    cancelledOrder
+      ? [{
+          customerId: cancelledOrder.customer_id,
+          contact: cancelledOrder.contact,
+          customerName: cancelledOrder.customer_name,
+          country: cancelledOrder.country,
+        }]
+      : [],
+  );
+  invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
@@ -357,6 +380,7 @@ export async function markOrderShipped(id: string, formData: FormData) {
   if (error) redirectWithEditOrderError(id, `标记已发货失败：${error.message}`);
   if (!data) redirectWithEditOrderError(id, "订单不可发货，请核对收款及订单状态");
 
+  invalidateDataTags("orders");
   revalidatePath("/orders");
   revalidatePath("/dashboard");
   revalidatePath("/data-check");
@@ -414,6 +438,7 @@ function paymentRpcMessage(error: { code: string; message: string }) {
 }
 
 function refreshPaymentPages(orderId: string) {
+  invalidateDataTags("orders");
   revalidatePath("/orders");
   revalidatePath("/dashboard");
   revalidatePath("/data-check");

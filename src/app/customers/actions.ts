@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateDataTags } from "@/lib/cache-tags";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
@@ -16,6 +17,7 @@ export async function refreshCustomerStatsAction() {
   await requireUser();
   await refreshCustomersFromOrders();
 
+  invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
   redirect("/customers?refreshed=1");
@@ -102,6 +104,7 @@ export async function createProspectCustomer(formData: FormData) {
     }
   }
 
+  invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
   redirect(`/customers/${created.id}?created=1`);

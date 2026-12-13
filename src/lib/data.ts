@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
 import { PENDING_SHIPPING_STATUSES, SHIPPING_STATUSES } from "@/lib/shipping";
@@ -42,22 +43,29 @@ function cleanFilter(value?: string) {
   return value && value.trim() ? value.trim() : undefined;
 }
 
+const getCachedPendingShippingCount = unstable_cache(
+  async (): Promise<number | null> => {
+    try {
+      const supabase = getSupabaseAdminClient();
+      const { count, error } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("is_refund_or_cancelled", false)
+        .in("shipping_status", [...PENDING_SHIPPING_STATUSES]);
+
+      if (error) return null;
+      return typeof count === "number" ? count : null;
+    } catch {
+      return null;
+    }
+  },
+  ["pending-shipping-count"],
+  { revalidate: 30, tags: ["orders"] },
+);
+
 export async function getPendingShippingCount(): Promise<number | null> {
   if (!isSupabaseConfigured()) return null;
-
-  try {
-    const supabase = getSupabaseAdminClient();
-    const { count, error } = await supabase
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("is_refund_or_cancelled", false)
-      .in("shipping_status", [...PENDING_SHIPPING_STATUSES]);
-
-    if (error) return null;
-    return typeof count === "number" ? count : null;
-  } catch {
-    return null;
-  }
+  return getCachedPendingShippingCount();
 }
 
 export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]>> {
@@ -126,20 +134,17 @@ export async function getOrderById(id: string): Promise<DataResult<Order | null>
 }
 
 export async function getOrderItemsByOrderId(order: Order): Promise<DataResult<OrderItem[]>> {
-  if (!isSupabaseConfigured()) {
-    return emptyResult([
-      {
-        id: "",
-        order_id: order.id,
-        product_line: order.product_line ?? "女包",
-        quantity: order.quantity,
-        sales_amount_rmb: order.sales_amount_rmb,
-        sort_order: 0,
-        created_at: "",
-        updated_at: "",
-      },
-    ]);
-  }
+  const fallbackItem: OrderItem[] = [{
+    id: "",
+    order_id: order.id,
+    product_line: order.product_line ?? "女包",
+    quantity: order.quantity,
+    sales_amount_rmb: order.sales_amount_rmb,
+    sort_order: 0,
+    created_at: "",
+    updated_at: "",
+  }];
+  if (!isSupabaseConfigured()) return emptyResult(fallbackItem);
 
   const supabase = getSupabaseAdminClient();
   const { data, error } = await supabase
@@ -149,36 +154,9 @@ export async function getOrderItemsByOrderId(order: Order): Promise<DataResult<O
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true });
 
-  if (error) {
-    return emptyResult([
-      {
-        id: "",
-        order_id: order.id,
-        product_line: order.product_line ?? "女包",
-        quantity: order.quantity,
-        sales_amount_rmb: order.sales_amount_rmb,
-        sort_order: 0,
-        created_at: "",
-        updated_at: "",
-      },
-    ], error.message);
-  }
-
+  if (error) return emptyResult(fallbackItem, error.message);
   const items = (data ?? []) as OrderItem[];
-  if (items.length) return emptyResult(items);
-
-  return emptyResult([
-    {
-      id: "",
-      order_id: order.id,
-      product_line: order.product_line ?? "女包",
-      quantity: order.quantity,
-      sales_amount_rmb: order.sales_amount_rmb,
-      sort_order: 0,
-      created_at: "",
-      updated_at: "",
-    },
-  ]);
+  return emptyResult(items.length ? items : fallbackItem);
 }
 
 export async function getOrderPaymentsByOrderId(orderId: string): Promise<DataResult<OrderPayment[]> & { tableMissing?: boolean }> {
@@ -200,13 +178,27 @@ export async function getOrderPaymentsByOrderId(orderId: string): Promise<DataRe
   return emptyResult((data ?? []) as OrderPayment[]);
 }
 
-export async function getOrderFilterOptions(): Promise<DataResult<OrderFilterOptions>> {
+const loadOrderFilterOptions = unstable_cache(
+  async (): Promise<DataResult<OrderFilterOptions>> => {
   const fallback: OrderFilterOptions = { countries: [], productLines: [], months: [], shippingStatuses: [...SHIPPING_STATUSES] };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase.from("orders").select("country,product_line,order_date");
+  const rpc = await supabase.rpc("get_order_filter_options");
+  if (!rpc.error && rpc.data) {
+    const parsed = rpc.data as { countries?: string[]; productLines?: string[]; months?: string[] };
+    return emptyResult({
+      countries: parsed.countries ?? [],
+      productLines: parsed.productLines ?? [],
+      months: parsed.months ?? [],
+      shippingStatuses: [...SHIPPING_STATUSES],
+    });
+  }
+  if (rpc.error && rpc.error.code !== "PGRST202" && rpc.error.code !== "42883") {
+    return emptyResult(fallback, rpc.error.message);
+  }
 
+  const { data, error } = await supabase.from("orders").select("country,product_line,order_date");
   if (error) return emptyResult(fallback, error.message);
 
   const countries = new Set<string>();
@@ -225,6 +217,46 @@ export async function getOrderFilterOptions(): Promise<DataResult<OrderFilterOpt
     months: Array.from(months).sort().reverse(),
     shippingStatuses: [...SHIPPING_STATUSES],
   });
+  },
+  ["order-filter-options"],
+  { revalidate: 60, tags: ["orders"] },
+);
+
+export async function getOrderFilterOptions(): Promise<DataResult<OrderFilterOptions>> {
+  if (!isSupabaseConfigured()) {
+    return emptyResult({ countries: [], productLines: [], months: [], shippingStatuses: [...SHIPPING_STATUSES] });
+  }
+  return loadOrderFilterOptions();
+}
+
+export async function getRepeatOrderIds(orders: Order[]): Promise<Set<string>> {
+  const valid = orders.filter((o) => !o.is_refund_or_cancelled);
+  if (!valid.length || !isSupabaseConfigured()) return new Set();
+
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase.rpc("get_repeat_order_ids", {
+    p_order_ids: valid.map((o) => o.id),
+  });
+  if (!error && Array.isArray(data)) {
+    return new Set(data as string[]);
+  }
+
+  const grouped = new Map<string, Order[]>();
+  for (const order of valid) {
+    const key = buildCustomerMatchKey(order.contact, order.customer_name, order.country);
+    if (!key) continue;
+    const list = grouped.get(key) ?? [];
+    list.push(order);
+    grouped.set(key, list);
+  }
+  const repeatIds = new Set<string>();
+  for (const list of grouped.values()) {
+    list
+      .sort((a, b) => `${a.order_date ?? ""}|${a.created_at ?? ""}|${a.id}`.localeCompare(`${b.order_date ?? ""}|${b.created_at ?? ""}|${b.id}`))
+      .slice(1)
+      .forEach((o) => repeatIds.add(o.id));
+  }
+  return repeatIds;
 }
 
 export type CustomerFilters = {
@@ -280,6 +312,47 @@ export async function getCustomers(filters: CustomerFilters = {}, limit = 60, of
 
   if (error) return { ...emptyResult<Customer[]>([], error.message), count: 0 };
   return { ...emptyResult((data ?? []) as Customer[]), count: count ?? data?.length ?? 0 };
+}
+
+const loadCustomerOverviewStats = unstable_cache(
+  async (dueCutoff: string): Promise<
+    DataResult<{ counts: { all: number; ordered: number; prospect: number; due: number }; filterOptions: CustomerFilterOptions }>
+  > => {
+    const emptyCounts = { all: 0, ordered: 0, prospect: 0, due: 0 };
+    const emptyOptions: CustomerFilterOptions = { followPriorities: [], valueLevels: [], countries: [] };
+    const supabase = getSupabaseAdminClient();
+    const rpc = await supabase.rpc("get_customer_overview_stats", { p_due_cutoff: dueCutoff });
+    if (!rpc.error && rpc.data) {
+      const parsed = rpc.data as {
+        counts?: { all: number; ordered: number; prospect: number; due: number };
+        filterOptions?: CustomerFilterOptions;
+      };
+      return emptyResult({
+        counts: parsed.counts ?? emptyCounts,
+        filterOptions: parsed.filterOptions ?? emptyOptions,
+      });
+    }
+    if (rpc.error && rpc.error.code !== "PGRST202" && rpc.error.code !== "42883") {
+      return emptyResult({ counts: emptyCounts, filterOptions: emptyOptions }, rpc.error.message);
+    }
+    const [counts, options] = await Promise.all([getCustomerCounts(), getCustomerFilterOptions()]);
+    return emptyResult(
+      { counts: counts.data, filterOptions: options.data },
+      counts.error ?? options.error,
+    );
+  },
+  ["customer-overview-stats"],
+  { revalidate: 30, tags: ["customers"] },
+);
+
+export async function getCustomerOverviewStats() {
+  if (!isSupabaseConfigured()) {
+    return emptyResult({
+      counts: { all: 0, ordered: 0, prospect: 0, due: 0 },
+      filterOptions: { followPriorities: [], valueLevels: [], countries: [] },
+    });
+  }
+  return loadCustomerOverviewStats(addDays(hongKongToday(), 7));
 }
 
 export async function getCustomerCounts() {
@@ -393,7 +466,7 @@ export async function getCustomerPanoramicData(customer: Customer, orders: Order
         .order("sort_order").order("id").range(from, to)),
     )).then(values => values.flat()).catch(() => []),
     import("@/lib/catalog/catalogShareRepository")
-      .then(mod => mod.listCatalogShares())
+      .then(mod => mod.listCatalogSharesForCustomer(customer.id, contactKey ?? ""))
       .catch(() => []),
   ]);
 
@@ -539,7 +612,7 @@ export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFil
 export async function getRecentFollowedCustomers(limit = 10): Promise<DataResult<Customer[]>> {
   if (!isSupabaseConfigured()) return emptyResult([]);
 
-  const today = todayInHongKong();
+  const today = hongKongToday();
   const startDate = addDays(today, -4);
   const supabase = getSupabaseAdminClient();
   const { data, error } = await supabase
@@ -1039,7 +1112,7 @@ function escapeLike(value: string) {
 }
 
 function resolveDashboardPeriod(input: DashboardPeriodInput): DashboardPeriodConfig {
-  const today = todayInHongKong();
+  const today = hongKongToday();
   const requested = input.period ?? "default_12m";
 
   if (requested === "this_month") {
@@ -1150,19 +1223,6 @@ function buildTrendBucketMap(startDate: string, endDate: string, grain: Dashboar
 function trendKey(date: string | null | undefined, grain: DashboardGrain) {
   if (!date) return "未填写";
   return grain === "month" ? date.slice(0, 7) : date;
-}
-
-function todayInHongKong() {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Hong_Kong",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
-  return `${year}-${month}-${day}`;
 }
 
 function normalizeDateInput(value?: string) {

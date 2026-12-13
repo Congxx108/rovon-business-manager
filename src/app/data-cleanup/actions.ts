@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateDataTags } from "@/lib/cache-tags";
 import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { getDataCleanupPreview } from "@/lib/data";
@@ -39,6 +40,7 @@ export async function cleanupTestDataAction(_previousState: DataCleanupState | n
 
   const refreshedCustomers = await refreshCustomersFromOrders();
 
+  invalidateDataTags("orders", "customers");
   revalidatePath("/data-cleanup");
   revalidatePath("/data-check");
   revalidatePath("/orders");

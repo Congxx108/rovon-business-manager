@@ -17,6 +17,9 @@ export function checkCatalogOrigin(request) {
   }
 }
 
+const STAFF_CACHE_TTL_MS = 60_000;
+const staffCache = new Map();
+
 export async function authorizeCatalogUser(user) {
   if (!user) throw failure(401, '登录已失效，请重新登录。');
   if (!catalogEnabled()) throw failure(404, '产品手册尚未启用。');
@@ -28,6 +31,13 @@ export async function authorizeCatalogUser(user) {
   if (!email || !user.email_confirmed_at) throw failure(403, '请使用已验证邮箱的账号。');
 
   const unified = getDataSource() === 'unified';
+  const cacheKey = `${unified ? 'u' : 's'}:${user.id}:${email}`;
+  const now = Date.now();
+  const cached = staffCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
   const identity = unified ? { user_id: 'eq.' + user.id } : { email: 'eq.' + email };
   let profiles;
   try {
@@ -39,7 +49,9 @@ export async function authorizeCatalogUser(user) {
   if (profiles.length !== 1 || profiles[0].active !== true) {
     throw failure(403, '当前账号未获产品手册授权。');
   }
-  return { id: user.id, email, role: profiles[0].role || 'assistant', active: true };
+  const authorized = { id: user.id, email, role: profiles[0].role || 'assistant', active: true };
+  staffCache.set(cacheKey, { value: authorized, expiresAt: now + STAFF_CACHE_TTL_MS });
+  return authorized;
 }
 
 export async function requireAuthorizedUser(request) {
@@ -57,4 +69,25 @@ export function authErrorResponse(error) {
     { error: error.status ? error.message : '产品手册请求失败，请稍后重试。' },
     { status: error.status || 500, headers: { 'Cache-Control': 'no-store' } }
   );
+}
+
+export function withCatalogAuth(handler, { defaultStatus = 400, fallbackError = '', noStore = false } = {}) {
+  return async function catalogRoute(request, context) {
+    let user;
+    try {
+      user = await requireAuthorizedUser(request);
+    } catch (e) {
+      return authErrorResponse(e);
+    }
+    try {
+      const result = await handler(request, context, user);
+      if (result instanceof Response) return result;
+      return Response.json(result, noStore ? { headers: { 'Cache-Control': 'no-store' } } : undefined);
+    } catch (e) {
+      return Response.json(
+        { error: e.message || fallbackError || '操作失败，请重试。', ...(e.errors ? { errors: e.errors } : {}) },
+        { status: e.status || defaultStatus, ...(noStore ? { headers: { 'Cache-Control': 'no-store' } } : {}) }
+      );
+    }
+  };
 }

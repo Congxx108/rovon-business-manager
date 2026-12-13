@@ -1,4 +1,4 @@
-import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
+import { withCatalogAuth } from '@/lib/catalog/auth';
 import { readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
 import { resolveFactoryExportScope } from '@/lib/catalog/factorySelection';
 import { normalizeFactoryFilters, selectCatalogProducts } from '@/lib/catalog/factoryCatalog';
@@ -8,9 +8,8 @@ import { createShareQuoteSnapshot } from '@/lib/catalog/catalogShareResolver';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET(request) {
-  try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
-  try {
+export const GET = withCatalogAuth(
+  async () => {
     const [records, settings] = await Promise.all([listCatalogShares(), readFactorySettings()]);
     const shares = records.map(share => {
       if (share.status !== 'active' || share.source !== 'filters') return share;
@@ -21,18 +20,18 @@ export async function GET(request) {
         return { ...share, status: 'scope_unavailable' };
       }
     });
-    return Response.json({ shares }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (e) {
-    return Response.json({ error: e.message || '分享记录读取失败。' }, { status: e.status || 500, headers: { 'Cache-Control': 'no-store' } });
-  }
-}
+    return { shares };
+  },
+  { defaultStatus: 500, fallbackError: '分享记录读取失败。', noStore: true }
+);
 
-export async function POST(request) {
-  let user;
-  try { user = await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
-  try {
-    const body = await request.json();
-    const [allProducts, settings] = await Promise.all([readFactoryProducts(), readFactorySettings()]);
+export const POST = withCatalogAuth(
+  async (request, _context, user) => {
+    const [body, allProducts, settings] = await Promise.all([
+      request.json(),
+      readFactoryProducts(),
+      readFactorySettings(),
+    ]);
     const scope = resolveFactoryExportScope(allProducts, settings, {
       source: body.source === 'selected' ? 'selected' : 'filters',
       ...(body.source === 'selected' ? { productIds: body.productIds } : { filters: body.filters }),
@@ -45,14 +44,13 @@ export async function POST(request) {
     }
     const fixed = body.source === 'selected' || body.keepDynamic !== true;
     const quote = fixed && body.lockQuote === true ? createShareQuoteSnapshot(matched, settings, body.currencies) : null;
-    const share = await createCatalogShare(fixed
-      ? { ...body, source: 'selected', productIds: matched.map(product => product.id) }
-      : body, settings, user.id, quote);
-    return Response.json({ share, matchedCount: matched.length }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
-  } catch (e) {
-    return Response.json(
-      { error: e.message || '分享链接创建失败。', ...(e.errors ? { errors: e.errors } : {}) },
-      { status: e.status || 400, headers: { 'Cache-Control': 'no-store' } }
+    const share = await createCatalogShare(
+      fixed ? { ...body, source: 'selected', productIds: matched.map(product => product.id) } : body,
+      settings,
+      user.id,
+      quote
     );
-  }
-}
+    return Response.json({ share, matchedCount: matched.length }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  },
+  { fallbackError: '分享链接创建失败。', noStore: true }
+);

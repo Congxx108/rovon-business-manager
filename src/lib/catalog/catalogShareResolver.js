@@ -1,5 +1,6 @@
-import { readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
+import { readFactoryProductById, readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
 import { readFactoryOrder } from '@/lib/catalog/factoryOrderRepository';
+import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import {
   normalizeFactoryFilters,
   selectCatalogProducts,
@@ -7,7 +8,7 @@ import {
   factoryGender,
   FACTORY_GENDERS,
 } from '@/lib/catalog/factoryCatalog';
-import { inspectFactorySelection } from '@/lib/catalog/factorySelection';
+import { inspectFactorySelection, selectionProblem } from '@/lib/catalog/factorySelection';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 import { factoryOrderCode, factoryProductLabel, factoryVariantLabel } from '@/lib/catalog/factorySku';
 import { resolveCurrencyPlan, formatCurrencyPrice, DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
@@ -200,10 +201,47 @@ export async function buildPublicSharePayload(share) {
   };
 }
 
+export async function resolveShareProductById(share, productId) {
+  if (!productId || typeof productId !== 'string') return null;
+  if (share.source === 'selected' && !(share.productIds || []).includes(productId)) return null;
+  if (share.quoteSnapshot) {
+    const { prices, plan } = share.quoteSnapshot;
+    if (!prices || !plan?.primary || !plan?.secondary || !Object.hasOwn(prices, productId)) return null;
+  }
+
+  const [product, { registry }] = await Promise.all([
+    readFactoryProductById(productId),
+    readTaxonomySettings(),
+  ]);
+  if (!product || !product.listed || product.deletionPending || !product.mainImage) return null;
+
+  if (share.source === 'selected') {
+    if (selectionProblem(product, registry)) return null;
+  } else {
+    let filters;
+    try {
+      filters = normalizeFactoryFilters(share.filters ?? false, registry);
+    } catch {
+      return null;
+    }
+    if (!selectCatalogProducts([product], filters, registry).length) return null;
+  }
+
+  if (share.quoteSnapshot) {
+    const stored = share.quoteSnapshot.prices[product.id];
+    const hasQuotedVariant = (product.variants || []).some((variant, index) =>
+      Object.hasOwn(stored, quoteVariantKey(variant, index))
+    );
+    if (!hasQuotedVariant) return null;
+  }
+
+  return product;
+}
+
 export async function resolveShareImageUrl(share, productId, imageIndex = 0) {
-  const { products } = await resolveShareProducts(share);
-  const product = products.find(p => p.id === productId);
+  const product = await resolveShareProductById(share, productId);
   if (!product) return null;
+
   const images = Array.isArray(product.images) && product.images.length
     ? product.images
     : (product.mainImage ? [product.mainImage] : []);

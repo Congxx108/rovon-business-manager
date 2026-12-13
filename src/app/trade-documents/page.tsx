@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AppShell } from "@/components/app-shell";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -67,7 +66,7 @@ export default async function TradeDocumentsPage({
     return `/trade-documents?${q}`;
   };
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="外贸单据"
         description="按客户需要制作 PI、CI 和装箱单。单据独立于成交订单，未成单 PI 可以保留。"
@@ -281,6 +280,6 @@ export default async function TradeDocumentsPage({
           )}
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }

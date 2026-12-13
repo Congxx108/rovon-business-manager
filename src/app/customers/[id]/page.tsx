@@ -1,6 +1,5 @@
 ﻿import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { CustomerFollowupPanel } from "@/components/customer-followup-panel";
 import {
@@ -400,7 +399,7 @@ export default async function CustomerDetailPage({
   );
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={customer.name}
         description={
@@ -531,7 +530,7 @@ export default async function CustomerDetailPage({
         ordersPanel={ordersPanel}
         assetsPanel={assetsPanel}
       />
-    </AppShell>
+    </>
   );
 }
 

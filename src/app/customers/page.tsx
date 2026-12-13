@@ -1,4 +1,3 @@
-import { AppShell } from "@/components/app-shell";
 import { CustomersWorkspace } from "@/components/customers-workspace";
 import { NewProspectForm } from "@/components/new-prospect-form";
 import { PageHeader } from "@/components/page-header";
@@ -6,7 +5,7 @@ import { StatusNote } from "@/components/status-note";
 import { Button } from "@/components/ui";
 import { refreshCustomerStatsAction } from "@/app/customers/actions";
 import { countryOptionsWithCurrent } from "@/lib/countries";
-import { getCustomerCounts, getCustomerFilterOptions, getCustomers, getDueFollowCustomers, getRecentFollowedCustomers } from "@/lib/data";
+import { getCustomerOverviewStats, getCustomers, getDueFollowCustomers, getRecentFollowedCustomers } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -29,17 +28,16 @@ export default async function CustomersPage({
   const pageSize = 60;
   const requestedPage = Number(pageParam);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
-  const [result, options, recent, due, counts] = await Promise.all([
+  const [result, overview, recent, due] = await Promise.all([
     getCustomers(filters, pageSize, (page - 1) * pageSize),
-    getCustomerFilterOptions(),
+    getCustomerOverviewStats(),
     getRecentFollowedCustomers(),
     getDueFollowCustomers(),
-    getCustomerCounts(),
   ]);
   const prospectCountries = countryOptionsWithCurrent(null);
 
   return (
-    <AppShell wide>
+    <>
       <PageHeader
         title="客户管理"
         description="支持成交客户与意向客户（未成单）统一管理；意向客户下首单时按联系方式自动合并转正。"
@@ -53,7 +51,7 @@ export default async function CustomersPage({
           </>
         }
       />
-      <StatusNote configured={result.configured} error={result.error ?? options.error ?? recent.error ?? due.error ?? counts.error} />
+      <StatusNote configured={result.configured} error={result.error ?? overview.error ?? recent.error ?? due.error} />
       {error ? (
         <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}
@@ -68,15 +66,15 @@ export default async function CustomersPage({
       <CustomersWorkspace
         key={JSON.stringify(filters)}
         allCustomers={result.data}
-        filterOptions={options.data}
+        filterOptions={overview.data.filterOptions}
         recentFollowed={recent.data}
         dueFollow={due.data}
-        counts={counts.data}
+        counts={overview.data.counts}
         page={page}
         total={result.count}
         pageSize={pageSize}
         initialFilters={filters}
       />
-    </AppShell>
+    </>
   );
 }

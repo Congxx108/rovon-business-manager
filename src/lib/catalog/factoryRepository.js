@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile, rename, mkdir, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, patchRows, upsertRows, deleteRows, supabaseFetch, getSupabaseConfig, uploadStorageObject, deleteStorageObject } from '@/lib/catalog/supabaseRest';
+import { nextMonotonicTimestamp, readLocalJson as readJson, writeLocalJson as writeJson, writeCatalogSettingRow } from '@/lib/catalog/localStore';
 import { readSettings } from '@/lib/catalog/settingsRepository';
 import { normalizeFactoryProduct, DEFAULT_COLORS, MAX_FACTORY_COLORS, english } from '@/lib/catalog/factoryCatalog';
 import { normalizeAppearance, validateAppearance } from '@/lib/catalog/factoryAppearance';
@@ -15,16 +16,6 @@ import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage
 import { normalizeWhatsAppDigits } from '@/lib/catalog/shareSecurity';
 
 const root = () => catalogLocalRoot();
-async function readJson(name, fallback) {
-  try { return JSON.parse(await readFile(path.join(root(), name), 'utf8')); }
-  catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
-}
-async function writeJson(name, value) {
-  await mkdir(root(), { recursive: true });
-  const file = path.join(root(), name), tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
-  await rename(tmp, file);
-}
 const fromRow = r => ({ ...r.data, id: r.id, sku: r.sku || '', category: r.category, material: r.material, listed: r.listed, createdAt: r.created_at, updatedAt: r.updated_at });
 const toRow = p => ({ id: p.id, sku: p.sku || null, category: p.category, material: p.material, listed: p.listed, data: p, created_at: p.createdAt, updated_at: p.updatedAt });
 const skuLedgerFile = 'factory-sku-ledger.json';
@@ -48,6 +39,15 @@ export async function readFactoryProducts() {
     rows.push(...page);
     if (page.length < 500) return rows.map(fromRow);
   }
+}
+export async function readFactoryProductById(id) {
+  if (!id || typeof id !== 'string') return null;
+  if (!isSupabaseMode()) {
+    const products = await readJson('factory-products.json', []);
+    return products.find(p => p.id === id) || null;
+  }
+  const rows = await readTable('factory_products', `select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
+  return rows[0] ? fromRow(rows[0]) : null;
 }
 function validImage(url) {
   if (/^\/uploads\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp)$/i.test(url)) return !isSupabaseMode();
@@ -145,7 +145,7 @@ async function readRetriedIssuance(id, category) {
   throw Object.assign(new Error('发号请求已使用或产品资料已更新，请刷新后核对。'), { status: 409 });
 }
 
-function nextTimestamp(previous) { return new Date(Math.max(Date.now(), (Date.parse(previous?.updatedAt) || 0) + 1)).toISOString(); }
+function nextTimestamp(previous) { return nextMonotonicTimestamp(previous?.updatedAt); }
 function productImages(p) { return p ? [...new Set([...(p.imageHistory || []), ...(p.images || []), p.mainImage, ...(p.variants || []).map(v => v.image)].filter(Boolean))] : []; }
 function collectUrls(value, set = new Set()) {
   if (typeof value === 'string') set.add(value);
@@ -179,7 +179,15 @@ async function eraseFactoryImage(url) {
   } else {
     const c = getSupabaseConfig(), prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
     if (!url.startsWith(prefix) || !/^factory\/[0-9a-f-]{36}\.(jpg|png)$/.test(url.slice(prefix.length))) throw new Error('图片路径不属于工厂图片，未删除。');
-    await deleteStorageObject(c.productsBucket, url.slice(prefix.length));
+    const objectPath = url.slice(prefix.length);
+    await deleteStorageObject(c.productsBucket, objectPath);
+    if (objectPath.endsWith('.jpg')) {
+      const stem = objectPath.slice(0, -4);
+      await Promise.allSettled([
+        deleteStorageObject(c.productsBucket, `${stem}_t.jpg`),
+        deleteStorageObject(c.productsBucket, `${stem}_f.jpg`),
+      ]);
+    }
   }
 }
 export async function deleteFactoryProducts(items) {
@@ -229,23 +237,47 @@ export async function deleteFactoryProducts(items) {
 export async function uploadFactoryImage(file) {
   if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 3 * 1024 * 1024) throw new Error('请选择 3MB 内 JPG、PNG 或 WebP 图片。');
   const sharp = (await import('sharp')).default;
-  // Decode to validate content, strip metadata and bound memory/file size.
-  const bytes = await sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 40e6 }).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer();
-  const name = `${randomUUID()}.jpg`;
+  const input = Buffer.from(await file.arrayBuffer());
+  // Decode once, strip metadata and pre-generate canonical + showroom thumb/full sizes.
+  const base = sharp(input, { limitInputPixels: 40e6 }).rotate().flatten({ background: '#ffffff' });
+  const id = randomUUID();
+  const name = `${id}.jpg`;
   if (isSupabaseMode()) {
-    return uploadStorageObject(getSupabaseConfig().productsBucket, `factory/${name}`, new File([bytes], name, { type: 'image/jpeg' }));
+    const bucket = getSupabaseConfig().productsBucket;
+    const [canonical, thumb, full] = await Promise.all([
+      base.clone().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer(),
+      base.clone().resize(520, 520, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg: true }).toBuffer(),
+      base.clone().resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer(),
+    ]);
+    const [publicUrl] = await Promise.all([
+      uploadStorageObject(bucket, `factory/${name}`, new File([canonical], name, { type: 'image/jpeg' })),
+      uploadStorageObject(bucket, `factory/${id}_t.jpg`, new File([thumb], `${id}_t.jpg`, { type: 'image/jpeg' })).catch(() => null),
+      uploadStorageObject(bucket, `factory/${id}_f.jpg`, new File([full], `${id}_f.jpg`, { type: 'image/jpeg' })).catch(() => null),
+    ]);
+    return publicUrl;
   }
+  const bytes = await base.resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
   await mkdir(path.join(root(), 'public/uploads'), { recursive: true });
   await writeFile(path.join(root(), 'public/uploads', name), bytes);
   return `/uploads/${name}`;
 }
 export async function readFactorySettings() {
-  const { registry } = await readTaxonomySettings();
-  let saved, updatedAt = null;
+  let registry, saved, updatedAt = null;
   if (isSupabaseMode()) {
-    const row = (await readTable('catalog_settings', 'select=settings,updated_at&id=eq.factory%3Aglobal&limit=1'))[0];
-    saved = row?.settings; updatedAt = row?.updated_at ?? null;
-  } else { saved = await readJson('factory-settings.json', null); updatedAt = saved?.updatedAt ?? null; }
+    const [taxonomy, rows] = await Promise.all([
+      readTaxonomySettings(),
+      readTable('catalog_settings', 'select=settings,updated_at&id=eq.factory%3Aglobal&limit=1'),
+    ]);
+    registry = taxonomy.registry;
+    saved = rows[0]?.settings; updatedAt = rows[0]?.updated_at ?? null;
+  } else {
+    const [taxonomy, localSaved] = await Promise.all([
+      readTaxonomySettings(),
+      readJson('factory-settings.json', null),
+    ]);
+    registry = taxonomy.registry;
+    saved = localSaved; updatedAt = saved?.updatedAt ?? null;
+  }
   if (saved) return normalizeAppearance({ ...saved, registry, updatedAt });
   const old = isSupabaseMode() ? await readSettings('handbag') : await readJson('catalog-settings.json', {});
   return normalizeAppearance({ exchangeRate: old.exchangeRate ?? null, whatsapp: old.whatsapp || '', email: old.email || '', moq: '', colors: DEFAULT_COLORS, templates: {}, registry, updatedAt });
@@ -254,20 +286,15 @@ const settingsConflict = () => Object.assign(new Error('品牌、汇率或模板
 function checkSettingsVersion(expected, previous) { if (expected !== previous.updatedAt) throw settingsConflict(); }
 async function persistFactorySettings(settings, previous) {
   const { registry, updatedAt: ignoredVersion, ...persisted } = settings;
-  let updatedAt = nextTimestamp(previous);
-  if (isSupabaseMode()) {
-    const row = { id: 'factory:global', settings: persisted, updated_at: updatedAt };
-    if (previous.updatedAt !== null) {
-      const rows = await patchRows('catalog_settings', `id=eq.factory%3Aglobal&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, row);
-      if (!rows.length) throw settingsConflict();
-      updatedAt = rows[0].updated_at;
-    } else {
-      try {
-        const response = await supabaseFetch('/rest/v1/catalog_settings', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(row) });
-        updatedAt = (await response.json())[0].updated_at;
-      } catch (e) { if (/23505|duplicate key/i.test(e.message)) throw settingsConflict(); throw e; }
-    }
-  } else await writeJson('factory-settings.json', { ...persisted, updatedAt });
+  void registry; void ignoredVersion;
+  const updatedAt = await writeCatalogSettingRow({
+    rowId: 'factory:global',
+    localFileName: 'factory-settings.json',
+    settings: persisted,
+    previousUpdatedAt: previous.updatedAt,
+    onConflict: settingsConflict,
+    localValue: ts => ({ ...persisted, updatedAt: ts }),
+  });
   return normalizeAppearance({ ...persisted, registry: previous.registry, updatedAt });
 }
 export async function saveFactorySettings(input) {
@@ -360,6 +387,91 @@ export async function readFactoryImage(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
   if (!response.ok) throw new Error(`图片读取失败 (${response.status})`);
   return Buffer.from(await response.arrayBuffer());
+}
+
+const VARIANT_CACHE_MAX_ENTRIES = 150;
+const VARIANT_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const variantCache = new Map();
+let variantCacheBytes = 0;
+
+function getCachedVariant(key) {
+  const hit = variantCache.get(key);
+  if (!hit) return null;
+  variantCache.delete(key);
+  variantCache.set(key, hit);
+  return hit;
+}
+
+function setCachedVariant(key, buffer) {
+  if (buffer.byteLength > 2 * 1024 * 1024) return;
+  if (variantCache.has(key)) {
+    variantCacheBytes -= variantCache.get(key).byteLength;
+    variantCache.delete(key);
+  }
+  while (variantCache.size >= VARIANT_CACHE_MAX_ENTRIES || variantCacheBytes + buffer.byteLength > VARIANT_CACHE_MAX_BYTES) {
+    const oldestKey = variantCache.keys().next().value;
+    if (!oldestKey) break;
+    variantCacheBytes -= variantCache.get(oldestKey).byteLength;
+    variantCache.delete(oldestKey);
+  }
+  variantCache.set(key, buffer);
+  variantCacheBytes += buffer.byteLength;
+}
+
+function variantStorageInfo(url, size) {
+  if (!isSupabaseMode() || typeof url !== 'string') return null;
+  const c = getSupabaseConfig();
+  const prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
+  if (!url.startsWith(prefix)) return null;
+  const objectPath = url.slice(prefix.length);
+  if (!/^factory\/[0-9a-f-]{36}\.jpg$/i.test(objectPath)) return null;
+  const suffix = size === 'full' ? '_f.jpg' : '_t.jpg';
+  const variantPath = `${objectPath.slice(0, -4)}${suffix}`;
+  return { bucket: c.productsBucket, variantPath, variantUrl: `${prefix}${variantPath}` };
+}
+
+export async function readFactoryImageVariant(url, size = 'thumb') {
+  if (!validImage(url)) throw new Error('图片地址无效。');
+  const normalizedSize = size === 'full' ? 'full' : 'thumb';
+  const cacheKey = `${normalizedSize}:${url}`;
+  const cached = getCachedVariant(cacheKey);
+  if (cached) return cached;
+
+  const variant = variantStorageInfo(url, normalizedSize);
+  if (variant) {
+    try {
+      const prebuilt = await fetch(variant.variantUrl, { signal: AbortSignal.timeout(8000), redirect: 'error' });
+      if (prebuilt.ok) {
+        const buffer = Buffer.from(await prebuilt.arrayBuffer());
+        setCachedVariant(cacheKey, buffer);
+        return buffer;
+      }
+    } catch {
+      // Fall back to canonical image resize and backfill below.
+    }
+  }
+
+  const rawBytes = await readFactoryImage(url);
+  const sharp = (await import('sharp')).default;
+  const maxEdge = normalizedSize === 'full' ? 1200 : 520;
+  const quality = normalizedSize === 'full' ? 84 : 78;
+  const output = await sharp(rawBytes, { limitInputPixels: 40e6 })
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .resize(maxEdge, maxEdge, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality, mozjpeg: true })
+    .toBuffer();
+
+  setCachedVariant(cacheKey, output);
+  if (variant) {
+    // Lazy self-healing backfill for legacy images uploaded before variant pre-generation.
+    uploadStorageObject(
+      variant.bucket,
+      variant.variantPath,
+      new File([output], path.basename(variant.variantPath), { type: 'image/jpeg' })
+    ).catch(() => {});
+  }
+  return output;
 }
 
 export async function readShowroomPhoto(slot) {

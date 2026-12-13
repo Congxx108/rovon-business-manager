@@ -1,5 +1,5 @@
 import { getCatalogShareByToken, recordShareEvent } from '@/lib/catalog/catalogShareRepository';
-import { checkShareAccess, resolveShareProducts } from '@/lib/catalog/catalogShareResolver';
+import { checkShareAccess, resolveShareProductById } from '@/lib/catalog/catalogShareResolver';
 import { readCookieFromHeader, shareCookieName } from '@/lib/catalog/shareSecurity';
 
 export const dynamic = 'force-dynamic';
@@ -22,8 +22,7 @@ export async function POST(request, context) {
     let productId = null;
     let productSku = null;
     if (eventType === 'product_click') {
-      const { products } = await resolveShareProducts(share);
-      const matched = products.find(p => p.id === body?.productId);
+      const matched = await resolveShareProductById(share, body?.productId);
       if (!matched) {
         return Response.json({ error: 'Product not in share.' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
       }

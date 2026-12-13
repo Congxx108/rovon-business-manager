@@ -20,13 +20,14 @@ import {
 } from "lucide-react";
 import { createCatalogPdfBlob, generateCatalogPdf } from "@/lib/catalog/pdfCatalog";
 import { getPdfThemePreset, THEME_OPTIONS } from "@/lib/catalog/catalogThemes";
+import { compressImageInBrowser } from "@/lib/catalog/browserImage";
+import { CheckboxField, ColorField, Field, FontFamilyField, FontWeightField, ProductImage, SettingsCard, TemplateSkeleton, TemplateUploader } from "./LegacyCatalogFields";
 
 const productCategories = ["Handbags"];
 const defaultCatalogKey = "handbag";
 const catalogOptions = [
   { key: "handbag", label: "尾货女包" }
 ];
-const pdfFontFamilies = ["Helvetica", "Helvetica-Bold", "Times-Roman", "Times-Bold", "Courier", "Courier-Bold"];
 const MAX_UPLOAD_IMAGE_BYTES = 3 * 1024 * 1024;
 const PRODUCT_COMPRESSION_THRESHOLD_BYTES = 1.2 * 1024 * 1024;
 const PRODUCT_UPLOAD_IMAGE_MAX_WIDTH = 1600;
@@ -266,114 +267,19 @@ async function readResponsePayload(response) {
   }
 }
 
-async function optimizeImageFile(file, options) {
-  if (!file.type?.startsWith("image/")) {
-    throw new Error("仅支持图片文件。");
-  }
+const optimizeProductImage = (file) => compressImageInBrowser(file, {
+  thresholdBytes: PRODUCT_COMPRESSION_THRESHOLD_BYTES,
+  maxWidth: PRODUCT_UPLOAD_IMAGE_MAX_WIDTH,
+  maxHeight: PRODUCT_UPLOAD_IMAGE_MAX_HEIGHT,
+  quality: PRODUCT_UPLOAD_JPEG_QUALITY,
+});
 
-  if (file.size <= options.thresholdBytes) {
-    return file;
-  }
-
-  const image = await loadImageForCanvas(file);
-
-  try {
-    const sourceWidth = image.width || image.naturalWidth;
-    const sourceHeight = image.height || image.naturalHeight;
-
-    if (!sourceWidth || !sourceHeight) {
-      throw new Error("图片无法加载。");
-    }
-
-    const widthScale = options.maxWidth ? options.maxWidth / sourceWidth : 1;
-    const heightScale = options.maxHeight ? options.maxHeight / sourceHeight : 1;
-    const scale = Math.min(1, widthScale, heightScale);
-    const width = Math.max(1, Math.round(sourceWidth * scale));
-    const height = Math.max(1, Math.round(sourceHeight * scale));
-    const canvas = createCanvasSurface(width, height);
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.drawImage(image, 0, 0, width, height);
-    const blob = await canvasToJpegBlob(canvas, options.quality);
-
-    return new File(
-      [blob],
-      `${String(file.name || "product").replace(/\.[^.]+$/, "")}.jpg`,
-      { type: "image/jpeg", lastModified: Date.now() }
-    );
-  } finally {
-    if (typeof image.close === "function") image.close();
-  }
-}
-
-async function optimizeProductImage(file) {
-  return optimizeImageFile(file, {
-    thresholdBytes: PRODUCT_COMPRESSION_THRESHOLD_BYTES,
-    maxWidth: PRODUCT_UPLOAD_IMAGE_MAX_WIDTH,
-    maxHeight: PRODUCT_UPLOAD_IMAGE_MAX_HEIGHT,
-    quality: PRODUCT_UPLOAD_JPEG_QUALITY
-  });
-}
-
-async function optimizeTemplateImage(file) {
-  return optimizeImageFile(file, {
-    thresholdBytes: TEMPLATE_COMPRESSION_THRESHOLD_BYTES,
-    maxWidth: TEMPLATE_UPLOAD_IMAGE_MAX_WIDTH,
-    maxHeight: TEMPLATE_UPLOAD_IMAGE_MAX_HEIGHT,
-    quality: TEMPLATE_UPLOAD_JPEG_QUALITY
-  });
-}
-
-async function loadImageForCanvas(file) {
-  if ("createImageBitmap" in window) {
-    try {
-      return await createImageBitmap(file);
-    } catch {
-      // Fall back to HTMLImageElement below.
-    }
-  }
-
-  const sourceUrl = URL.createObjectURL(file);
-  try {
-    return await new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("图片无法加载。"));
-      image.src = sourceUrl;
-    });
-  } finally {
-    URL.revokeObjectURL(sourceUrl);
-  }
-}
-
-function createCanvasSurface(width, height) {
-  if ("OffscreenCanvas" in window) {
-    return new OffscreenCanvas(width, height);
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}
-
-async function canvasToJpegBlob(canvas, quality) {
-  if ("convertToBlob" in canvas) {
-    return canvas.convertToBlob({ type: "image/jpeg", quality });
-  }
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("图片压缩失败。"));
-      },
-      "image/jpeg",
-      quality
-    );
-  });
-}
+const optimizeTemplateImage = (file) => compressImageInBrowser(file, {
+  thresholdBytes: TEMPLATE_COMPRESSION_THRESHOLD_BYTES,
+  maxWidth: TEMPLATE_UPLOAD_IMAGE_MAX_WIDTH,
+  maxHeight: TEMPLATE_UPLOAD_IMAGE_MAX_HEIGHT,
+  quality: TEMPLATE_UPLOAD_JPEG_QUALITY,
+});
 
 function normalizeSettings(data) {
   return {
@@ -1931,222 +1837,4 @@ export default function HomePage({ onWorkspaceState }) {
       </fieldset>
     </div>
   );
-}
-
-function SettingsCard({ title, children, icon }) {
-  return (
-    <section className={`${panelClass} p-4 transition hover:shadow-md`}>
-      <div className="mb-4 flex items-center gap-2">
-        {icon}
-        <h3 className="text-base font-semibold text-slate-950">{title}</h3>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function CheckboxField({ label, checked, onChange }) {
-  return (
-    <label className="flex h-10 items-center gap-3 self-end rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 shadow-sm transition hover:border-blue-200">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-      />
-      {label}
-    </label>
-  );
-}
-
-function Field({ label, value, onChange, placeholder, type = "text" }) {
-  return (
-    <label className="block">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
-      <input
-        type={type}
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        className={fieldControlClass}
-      />
-    </label>
-  );
-}
-
-function ColorField({ label, value, onChange }) {
-  const color = value || "#000000";
-
-  return (
-    <label className="block">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
-      <div className="mt-2 grid grid-cols-[44px_minmax(0,1fr)] gap-2">
-        <input
-          type="color"
-          value={color}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-10 w-11 rounded-lg border border-slate-200 bg-white p-1 shadow-sm"
-          aria-label={label}
-        />
-        <input
-          type="text"
-          value={color}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm uppercase outline-none transition focus:border-blue-600 focus:ring-[3px] focus:ring-blue-100"
-        />
-      </div>
-    </label>
-  );
-}
-
-function FontFamilyField({ label, value, onChange }) {
-  return (
-    <label className="block">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
-      <select
-        value={value || "Helvetica"}
-        onChange={(event) => onChange(event.target.value)}
-        className={fieldControlClass}
-      >
-        {pdfFontFamilies.map((fontFamily) => (
-          <option key={fontFamily} value={fontFamily}>
-            {fontFamily}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function FontWeightField({ label, value, onChange }) {
-  return (
-    <label className="block">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
-      <select
-        value={value || 400}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className={fieldControlClass}
-      >
-        <option value={400}>400</option>
-        <option value={600}>600</option>
-        <option value={700}>700</option>
-      </select>
-    </label>
-  );
-}
-
-function ProductImage({ src, alt, className, style }) {
-  const [missing, setMissing] = useState(!src);
-
-  if (missing) {
-    return (
-      <div
-        className={`${className} flex items-center justify-center bg-slate-50 px-2 text-center text-xs font-medium text-slate-400`}
-        style={style}
-      >
-        图片缺失
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={catalogAssetUrl(src)}
-      alt={alt}
-      className={className}
-      draggable={false}
-      style={style}
-      onError={() => setMissing(true)}
-    />
-  );
-}
-
-function TemplateSkeleton({ label }) {
-  return (
-    <article className="flex min-h-[360px] flex-col rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
-      <h3 className="text-sm font-semibold text-slate-950">{label}</h3>
-      <div className="mt-3 aspect-[1/1.414] animate-pulse rounded-lg border border-slate-200 bg-slate-100" />
-      <div className="mt-3 h-10 animate-pulse rounded-lg bg-slate-100" />
-      <p className="mt-2 text-xs text-slate-400">正在加载模板...</p>
-    </article>
-  );
-}
-
-function TemplateUploader({ template, imagePath, isUsingFallback = false, dataSource, version, uploading, onUpload }) {
-  const isSupabaseLocalFallback = dataSource === "supabase" && String(imagePath || "").startsWith("/catalog-templates/");
-  const normalizedImagePath = isSupabaseLocalFallback ? "" : String(imagePath || "").trim();
-  const [missing, setMissing] = useState(!normalizedImagePath);
-  const imageSrc = normalizedImagePath ? `${normalizedImagePath}?v=${version}` : "";
-  const fileName = getTemplateFileName(normalizedImagePath);
-  const inputId = `template-${template.key}-upload`;
-
-  useEffect(() => {
-    setMissing(!normalizedImagePath);
-  }, [normalizedImagePath, version]);
-
-  const status = uploading
-    ? "上传中..."
-    : !normalizedImagePath
-      ? "未设置"
-      : missing
-        ? "缺失"
-        : isUsingFallback
-          ? "使用默认模板"
-          : "已上传";
-
-  return (
-    <article className="flex min-h-[360px] flex-col rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition hover:shadow-md">
-      <h3 className="text-sm font-semibold text-slate-950">{template.label}</h3>
-      <div className="mt-3 aspect-[1/1.414] overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-        {imageSrc && !missing ? (
-          <img
-            src={catalogAssetUrl(imageSrc)}
-            alt={template.label}
-            className="h-full w-full object-contain"
-            onError={() => setMissing(true)}
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs font-medium text-slate-400">
-            {missing && normalizedImagePath ? "图片缺失" : "暂无模板图片"}
-          </div>
-        )}
-      </div>
-      <label className="mt-3 block" htmlFor={inputId}>
-        <span className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50">
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          {uploading ? "上传中..." : "上传 / 替换模板"}
-        </span>
-        <input
-          id={inputId}
-          type="file"
-          accept="image/jpeg,image/png"
-          disabled={uploading}
-          onChange={(event) => onUpload(template.key, event.target.files?.[0])}
-          className="sr-only"
-        />
-      </label>
-      <div className="mt-auto pt-2">
-        <p className={`text-xs font-medium ${isUsingFallback && !missing ? "text-amber-700" : "text-slate-500"}`}>
-          {status}
-        </p>
-        {fileName ? (
-          <p className="mt-1 truncate text-xs text-slate-400" title={fileName}>
-            {fileName}
-          </p>
-        ) : null}
-      </div>
-    </article>
-  );
-}
-
-function getTemplateFileName(imagePath) {
-  if (!imagePath) return "";
-
-  try {
-    const parsedUrl = new URL(imagePath, "http://localhost");
-    const pathname = parsedUrl.pathname;
-    return decodeURIComponent(pathname.split("/").filter(Boolean).pop() || "");
-  } catch {
-    return String(imagePath).split("/").filter(Boolean).pop() || "";
-  }
 }

@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
 import { FormField } from "@/components/form-field";
 import { PageHeader } from "@/components/page-header";
 import { Button, FormSection, inputClassName, labelClassName } from "@/components/ui";
@@ -29,7 +28,7 @@ export default async function EditCustomerPage({
   const countryOptions = countryOptionsWithCurrent(customer.country);
 
   return (
-    <AppShell>
+    <>
       <PageHeader title="客户跟进编辑" description="可修正客户名、国家/渠道和人工跟进记录；销售额、订单数等统计字段仍来自订单汇总。" />
 
       {error ? <Message tone="error" text={error} /> : null}
@@ -112,7 +111,7 @@ export default async function EditCustomerPage({
           <Button type="submit">保存跟进信息</Button>
         </div>
       </form>
-    </AppShell>
+    </>
   );
 }
 

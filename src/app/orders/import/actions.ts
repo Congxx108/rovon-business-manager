@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateDataTags } from "@/lib/cache-tags";
 import { requireUser } from "@/lib/auth";
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { orderImportSummary, type ParsedOrderImportRow } from "@/lib/imports";
@@ -100,6 +101,7 @@ export async function importOrdersAction(_previousState: OrderImportState | null
     remark: row.remark,
   }));
   const completeImport = (): OrderImportState => {
+    invalidateDataTags("orders", "customers");
     revalidatePath("/orders");
     revalidatePath("/customers");
     revalidatePath("/dashboard");

@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { createCombinedFactoryPdf, createFactoryPdf } from '@/lib/catalog/factoryPdf';
 import { defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
+import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { getCatalogShareByToken, recordShareEvent } from '@/lib/catalog/catalogShareRepository';
 import { checkShareAccess, resolveShareProducts } from '@/lib/catalog/catalogShareResolver';
 import {
@@ -12,6 +14,36 @@ import {
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 300;
+
+const PDF_CACHE_MAX_ENTRIES = 6;
+const PDF_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const sharePdfCache = new Map();
+let sharePdfCacheBytes = 0;
+
+function getCachedSharePdf(key) {
+  const hit = sharePdfCache.get(key);
+  if (!hit) return null;
+  sharePdfCache.delete(key);
+  sharePdfCache.set(key, hit);
+  return hit;
+}
+
+function setCachedSharePdf(key, pdf) {
+  const size = pdf?.bytes?.byteLength || 0;
+  if (!size || size > 12 * 1024 * 1024) return;
+  if (sharePdfCache.has(key)) {
+    sharePdfCacheBytes -= sharePdfCache.get(key).bytes.byteLength;
+    sharePdfCache.delete(key);
+  }
+  while (sharePdfCache.size >= PDF_CACHE_MAX_ENTRIES || sharePdfCacheBytes + size > PDF_CACHE_MAX_BYTES) {
+    const oldest = sharePdfCache.keys().next().value;
+    if (!oldest) break;
+    sharePdfCacheBytes -= sharePdfCache.get(oldest).bytes.byteLength;
+    sharePdfCache.delete(oldest);
+  }
+  sharePdfCache.set(key, pdf);
+  sharePdfCacheBytes += size;
+}
 
 export async function GET(request, context) {
   try {
@@ -56,16 +88,36 @@ export async function GET(request, context) {
       testData: process.env.CATALOG_TEST_DATA === 'true',
     };
 
-    const pdf = usedCategories.length === 1
-      ? await createFactoryPdf(products, settings, usedCategories[0], {
-          ...commonOptions,
-          filters: { ...defaultFactoryFilters(settings), category: usedCategories[0] },
-        })
-      : await createCombinedFactoryPdf(products, settings, {
-          ...commonOptions,
-          filters: defaultFactoryFilters(settings),
-          templateCategory,
-        });
+    const cacheKey = isSupabaseMode()
+      ? createHash('sha256')
+          .update(JSON.stringify({
+            shareUpdatedAt: share.updatedAt,
+            settingsUpdatedAt: settings.updatedAt,
+            orderUpdatedAt: settings.catalogOrder?.updatedAt || null,
+            dateStr,
+            watermarkText,
+            currencyPlan,
+            hideSecondary: share.showSecondaryCurrency === false,
+            templateCategory,
+            products: products.map(p => [p.id, p.updatedAt, p.mainImage]),
+          }))
+          .digest('hex')
+      : '';
+
+    let pdf = cacheKey ? getCachedSharePdf(cacheKey) : null;
+    if (!pdf) {
+      pdf = usedCategories.length === 1
+        ? await createFactoryPdf(products, settings, usedCategories[0], {
+            ...commonOptions,
+            filters: { ...defaultFactoryFilters(settings), category: usedCategories[0] },
+          })
+        : await createCombinedFactoryPdf(products, settings, {
+            ...commonOptions,
+            filters: defaultFactoryFilters(settings),
+            templateCategory,
+          });
+      if (cacheKey) setCachedSharePdf(cacheKey, pdf);
+    }
 
     await recordShareEvent(share, { eventType: 'pdf_download', meta: { fileName: pdf.fileName } }).catch(() => {});
 

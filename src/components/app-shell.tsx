@@ -1,4 +1,4 @@
-import { MobileNav, ShellLink, ShellLogout, SideNav } from "@/components/nav-client";
+import { MobileNav, ShellLink, ShellLogout, ShellMain, SideNav } from "@/components/nav-client";
 import { getCurrentUser } from "@/lib/auth";
 import { getPendingShippingCount } from "@/lib/data";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
@@ -49,7 +49,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
           </div>
           <MobileNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
         </header>
-        <main id="main-content" className={`mx-auto w-full ${maxWidthClassName ?? (wide ? "max-w-none" : "max-w-[1480px]")} px-4 py-6 md:px-8 md:py-8`}>{children}</main>
+        <ShellMain wide={wide} maxWidthClassName={maxWidthClassName}>{children}</ShellMain>
       </div>
     </div>
   );

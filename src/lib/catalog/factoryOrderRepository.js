@@ -1,24 +1,18 @@
-import { randomUUID } from 'node:crypto';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import path from 'node:path';
-import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
-import { readTable, patchRows, supabaseFetch } from '@/lib/catalog/supabaseRest';
 import { readFactoryProducts } from '@/lib/catalog/factoryRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import { factoryWriteLock } from '@/lib/catalog/factoryWriteLock';
 import { chapterOrderKey, normalizeFactoryOrder } from '@/lib/catalog/factoryOrder';
+import { readCatalogSettingRow, writeCatalogSettingRow } from '@/lib/catalog/localStore';
+
 const rowId = 'factory:order';
-const filePath = () => path.join(catalogLocalRoot(), 'factory-order.json');
+const localFile = 'factory-order.json';
 const conflict = () => Object.assign(new Error('出册顺序或款式清单已变化。当前调整已保留，请载入最新顺序后重新调整。'), { status: 409 });
+
 export async function readFactoryOrder() {
-  let row;
-  if (isSupabaseMode()) row = (await readTable('catalog_settings', `select=settings,updated_at&id=eq.${encodeURIComponent(rowId)}&limit=1`))[0];
-  else {
-    try { row = JSON.parse(await readFile(filePath(), 'utf8')); }
-    catch (e) { if (e.code !== 'ENOENT') throw e; }
-  }
+  const row = await readCatalogSettingRow(rowId, localFile);
   return { chapters: normalizeFactoryOrder(row?.settings?.chapters), updatedAt: row?.updated_at ?? null };
 }
+
 export function saveFactoryOrder(input) {
   return factoryWriteLock(async () => {
     if (!input || !Array.isArray(input.changes) || !input.changes.length || input.changes.length > 2500) throw new Error('请选择需要保存的顺序调整。');
@@ -38,25 +32,13 @@ export function saveFactoryOrder(input) {
       chapters.set(key, chapter);
     }
     const saved = normalizeFactoryOrder([...chapters.values()].filter(c => registry.categories.some(x => x.key === c.category) && registry.materials.some(x => x.key === c.material)));
-    const updatedAt = new Date(Math.max(Date.now(), (Date.parse(previous.updatedAt) || 0) + 1)).toISOString();
-    const row = { id: rowId, settings: { version: 1, chapters: saved }, updated_at: updatedAt };
-    let persistedAt = updatedAt;
-    if (isSupabaseMode()) {
-      if (previous.updatedAt !== null) {
-        const rows = await patchRows('catalog_settings', `id=eq.${encodeURIComponent(rowId)}&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, row);
-        if (!rows.length) throw conflict();
-        persistedAt = rows[0].updated_at;
-      } else {
-        try {
-          const response = await supabaseFetch('/rest/v1/catalog_settings', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(row) });
-          persistedAt = (await response.json())[0].updated_at;
-        } catch (e) { if (/23505|duplicate key/i.test(e.message)) throw conflict(); throw e; }
-      }
-    } else {
-      await mkdir(path.dirname(filePath()), { recursive: true });
-      const tmp = `${filePath()}.${randomUUID()}.tmp`;
-      await writeFile(tmp, JSON.stringify(row, null, 2) + '\n'); await rename(tmp, filePath());
-    }
+    const persistedAt = await writeCatalogSettingRow({
+      rowId,
+      localFileName: localFile,
+      settings: { version: 1, chapters: saved },
+      previousUpdatedAt: previous.updatedAt,
+      onConflict: conflict,
+    });
     return { chapters: saved, updatedAt: persistedAt };
   });
 }

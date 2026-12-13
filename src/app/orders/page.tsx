@@ -1,5 +1,3 @@
-import { AppShell } from "@/components/app-shell";
-import { CsvExportButton } from "@/components/csv-export-button";
 import { MarkShippedForm } from "@/components/mark-shipped-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { PageHeader } from "@/components/page-header";
@@ -7,7 +5,7 @@ import { StatusNote } from "@/components/status-note";
 import { Badge, Button, FilterBar, inputClassName, labelClassName, tableHeadClassName, tableShellClassName } from "@/components/ui";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
-import { getOrderFilterOptions, getOrders } from "@/lib/data";
+import { getOrderFilterOptions, getOrders, getRepeatOrderIds } from "@/lib/data";
 import { isPendingShippingStatus } from "@/lib/shipping";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import type { CSSProperties } from "react";
@@ -39,38 +37,13 @@ export default async function OrdersPage({
   const hasOtherFilters = [filters.country, filters.productLine, filters.month, filters.shippingStatus, filters.pendingShipping, filters.pendingBalance, filters.ready, filters.shippedUnpaid].some((value) => value?.trim());
   const hasFilters = Boolean(search || hasOtherFilters);
   const searchOnlyHref = `/orders?${new URLSearchParams({ search: search ?? "" })}`;
-  const [result, filterOptions, exportResult] = await Promise.all([
+  const [result, filterOptions] = await Promise.all([
     getOrders(filters, pageSize, offset),
     getOrderFilterOptions(),
-    getOrders({}, 10000),
   ]);
-  const repeatOrderIds = buildRepeatOrderIds(exportResult.data);
+  const repeatOrderIds = await getRepeatOrderIds(result.data);
   const paymentTextUnits = Math.max(8, ...result.data.map((order) => [...paymentLabel(order.payment_status, Number(order.deposit_amount_rmb ?? 0))].reduce((units, character) => units + (character.charCodeAt(0) > 127 ? 2 : 1), 0)));
   const paymentWidth = `max(128px, calc(${paymentTextUnits}ch + 32px))`;
-  const exportRows = exportResult.data.map((order) => ({
-    订单日期: order.order_date,
-    订单编号: order.order_no,
-    客户名: order.customer_name,
-    联系方式: order.contact ?? "",
-    "国家/渠道": order.country ?? "",
-    产品线: order.product_line ?? "",
-    数量: order.quantity,
-    销售额RMB: order.sales_amount_rmb,
-    付款状态: order.payment_status,
-    定金金额RMB: order.deposit_amount_rmb ?? 0,
-    客户支付货币: order.payment_currency ?? "",
-    人民币收款方式: order.rmb_payment_method ?? "",
-    付款备注: order.payment_remark ?? "",
-    订单状态: order.order_status,
-    "是否取消/退款": order.is_refund_or_cancelled ? "是" : "否",
-    发货状态: order.shipping_status,
-    物流方式: order.shipping_method ?? "",
-    "物流/快运公司": order.shipping_company ?? "",
-    "物流单号/货运单号": order.tracking_no ?? "",
-    发货日期: order.shipping_date ?? "",
-    发货备注: order.shipping_remark ?? "",
-    备注: order.remark ?? "",
-  }));
   const paginationHref = (targetPage: number) => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
@@ -82,7 +55,7 @@ export default async function OrdersPage({
   };
 
   return (
-    <AppShell wide maxWidthClassName="max-w-[2240px]">
+    <>
       <PageHeader
         title="订单管理"
         description="记录已验证的核心订单字段，销售统计会自动排除取消/退款订单。"
@@ -90,7 +63,7 @@ export default async function OrdersPage({
         actionLabel="新增订单"
         secondaryActionHref="/orders/import"
         secondaryActionLabel="导入订单"
-        actions={<CsvExportButton filenamePrefix="orders" rows={exportRows} label="导出订单 CSV" />}
+        actions={<Button href="/api/orders/export" variant="secondary">导出订单 CSV</Button>}
       />
       <StatusNote configured={result.configured} error={result.error ?? filterOptions.error} />
       {savedOrderNo ? <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">订单 {savedOrderNo} 保存成功，已刷新客户统计。</div> : null}
@@ -275,7 +248,7 @@ export default async function OrdersPage({
           ) : null}
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }
 
@@ -376,43 +349,4 @@ const stickyActionCellClassName =
 
 function orderRowClassName(order: { is_refund_or_cancelled: boolean }) {
   return `order-list-row border-b border-slate-100 align-middle${order.is_refund_or_cancelled ? " order-list-cancelled" : ""}`;
-}
-
-function buildRepeatOrderIds(orders: Array<{
-  id: string;
-  contact: string | null;
-  customer_name: string | null;
-  country: string | null;
-  order_date: string;
-  created_at: string;
-  is_refund_or_cancelled: boolean;
-}>) {
-  const grouped = new Map<string, typeof orders>();
-
-  for (const order of orders) {
-    if (order.is_refund_or_cancelled) continue;
-    const key = customerOrderKey(order);
-    if (!key) continue;
-    const group = grouped.get(key) ?? [];
-    group.push(order);
-    grouped.set(key, group);
-  }
-
-  const repeatIds = new Set<string>();
-  for (const group of grouped.values()) {
-    group
-      .sort((a, b) => `${a.order_date ?? ""}|${a.created_at ?? ""}|${a.id}`.localeCompare(`${b.order_date ?? ""}|${b.created_at ?? ""}|${b.id}`))
-      .slice(1)
-      .forEach((order) => repeatIds.add(order.id));
-  }
-
-  return repeatIds;
-}
-
-function customerOrderKey(order: { contact: string | null; customer_name: string | null; country: string | null }) {
-  const contact = order.contact?.trim().toLowerCase();
-  if (contact) return `contact:${contact}`;
-  const name = order.customer_name?.trim().toLowerCase();
-  if (!name) return null;
-  return `name:${name}|country:${order.country?.trim().toLowerCase() ?? ""}`;
 }

@@ -8,6 +8,7 @@ import {
   type CatalogCurrencyRate,
   type CatalogOption,
 } from "@/lib/catalog/sales-selection";
+import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 
 export function CatalogPicker({ open, onClose, onPick }: {
   open: boolean;
@@ -146,7 +147,7 @@ function CatalogDialog({ onClose, onPick }: {
                     {option.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={`/api/catalog/factory/images?url=${encodeURIComponent(option.imageUrl)}`}
+                        src={factoryImageSrc(option.imageUrl)}
                         alt={option.catalogSku}
                         loading="lazy"
                         className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"

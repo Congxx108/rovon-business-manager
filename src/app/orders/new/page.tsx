@@ -1,6 +1,5 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { redirect } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
 import { PageHeader } from "@/components/page-header";
@@ -117,7 +116,7 @@ export default async function NewOrderPage({
   if (convertedOrderId) redirect(`/orders/${convertedOrderId}/edit`);
 
   return (
-    <AppShell>
+    <>
       <PageHeader title="新增订单" description="订单保存后会自动刷新客户统计；取消/退款订单不计入销售、数量和复购统计。" />
 
       {prefillBanner ? (
@@ -209,7 +208,7 @@ export default async function NewOrderPage({
           <Button type="submit" name="after_save" value="new">保存并继续新增</Button>
         </div>
       </form>
-    </AppShell>
+    </>
   );
 }
 

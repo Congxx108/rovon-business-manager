@@ -1,5 +1,5 @@
-import sharp from 'sharp';
-import { readFactoryImage } from '@/lib/catalog/factoryRepository';
+import { isSupabaseMode } from '@/lib/catalog/dataSource';
+import { readFactoryImageVariant } from '@/lib/catalog/factoryRepository';
 import { getCatalogShareByToken } from '@/lib/catalog/catalogShareRepository';
 import { checkShareAccess, resolveShareImageUrl } from '@/lib/catalog/catalogShareResolver';
 import { readCookieFromHeader, shareCookieName } from '@/lib/catalog/shareSecurity';
@@ -30,20 +30,19 @@ export async function GET(request, context) {
       return Response.json({ error: 'Image not found.' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
 
-    const rawBytes = await readFactoryImage(imageUrl);
-    const maxEdge = size === 'full' ? 1200 : 520;
-    const quality = size === 'full' ? 84 : 78;
-    const output = await sharp(rawBytes, { limitInputPixels: 40e6 })
-      .rotate()
-      .flatten({ background: '#ffffff' })
-      .resize(maxEdge, maxEdge, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality, mozjpeg: true })
-      .toBuffer();
+    const output = await readFactoryImageVariant(imageUrl, size);
+    const edgeCacheable = isSupabaseMode()
+      && Boolean(share.publishedPresetId)
+      && !share.passwordHash
+      && !share.maxViews
+      && !share.expiresAt;
 
     return new Response(output, {
       headers: {
         'Content-Type': 'image/jpeg',
-        'Cache-Control': 'private, max-age=300',
+        'Cache-Control': edgeCacheable
+          ? 'public, max-age=300, s-maxage=300, stale-while-revalidate=3600'
+          : 'private, max-age=300',
         'X-Robots-Tag': 'noindex, nofollow',
       },
     });

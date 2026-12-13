@@ -1,6 +1,5 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { catalogTradeFields } from "@/lib/catalog/sales-selection";
-import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
@@ -118,7 +117,7 @@ export default async function NewTradeDocumentPage({
     if (result.data) orderResult.data.unshift(result.data);
   }
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={`新建 ${DOCUMENT_TYPES[type]}`}
         description={
@@ -144,6 +143,6 @@ export default async function NewTradeDocumentPage({
         initialOrderId={orderId}
         initialCustomerId={customerId}
       />
-    </AppShell>
+    </>
   );
 }

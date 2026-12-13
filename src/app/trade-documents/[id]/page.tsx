@@ -1,5 +1,4 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
-import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
@@ -31,7 +30,7 @@ export default async function EditTradeDocumentPage({
     if (result.data) orders.data.unshift(result.data);
   }
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={`${DOCUMENT_TYPES[doc.document_type]} · ${doc.document_no}`}
         description="已出具单据修改后保存为修订草稿，再次确认出具会生成新版本并保留旧 PDF。"
@@ -48,6 +47,6 @@ export default async function EditTradeDocumentPage({
         sourceId={doc.source_document_id}
         convertedOrder={convertedOrder}
       />
-    </AppShell>
+    </>
   );
 }

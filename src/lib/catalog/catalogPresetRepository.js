@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import path from 'node:path';
-import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
+import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, upsertRows, patchRows, deleteRows } from '@/lib/catalog/supabaseRest';
+import { readLocalJson, writeLocalJson } from '@/lib/catalog/localStore';
 import { normalizeFactoryFilters, defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
 import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
@@ -11,25 +10,11 @@ import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
 import { listPresetPublications } from '@/lib/catalog/catalogShareRepository';
 
 const LOCAL_FILE = 'catalog-presets.json';
-
-async function readLocalPresets() {
-  try {
-    const list = JSON.parse(await readFile(path.join(catalogLocalRoot(), LOCAL_FILE), 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch (e) {
-    if (e.code === 'ENOENT') return [];
-    throw e;
-  }
-}
-
-async function writeLocalPresets(list) {
-  const dir = catalogLocalRoot();
-  await mkdir(dir, { recursive: true });
-  const target = path.join(dir, LOCAL_FILE);
-  const tmp = `${target}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(list, null, 2) + '\n', 'utf8');
-  await rename(tmp, target);
-}
+const readLocalPresets = async () => {
+  const list = await readLocalJson(LOCAL_FILE, []);
+  return Array.isArray(list) ? list : [];
+};
+const writeLocalPresets = list => writeLocalJson(LOCAL_FILE, list);
 
 function fromRow(row) {
   return {

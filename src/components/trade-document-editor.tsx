@@ -2,7 +2,6 @@
 
 import { CatalogPicker } from "@/components/catalog-picker";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
-import { TextParseHelper } from "@/components/text-parse-helper";
 import { estimatePackingLoad } from "@/lib/packing-estimator";
 import {
   catalogChoiceKey,
@@ -13,13 +12,20 @@ import {
   type CatalogOption,
 } from "@/lib/catalog/sales-selection";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui";
+import { compressImageInBrowser } from "@/lib/catalog/browserImage";
 import {
-  Button,
-  inputClassName as baseInputClassName,
-  textareaClassName as baseTextareaClassName,
-} from "@/components/ui";
+  BankAndTermsSection,
+  Field,
+  FormSection,
+  PackingGroupsSection,
+  PartyFieldsSection,
+  SelectField,
+  tradeInputClassName as inputClassName,
+  tradeLabelClassName as labelClassName,
+} from "@/components/trade-document-form-parts";
 import {
   DEFAULT_CARTON_TEMPLATES,
   TRADE_SELECT_OPTIONS,
@@ -36,120 +42,6 @@ import {
   type TradeVersion,
 } from "@/lib/trade-documents/model";
 type OrderOption = { id: string; order_no: string; customer_name: string };
-const inputClassName = `${baseInputClassName} mt-1! h-9! min-w-0`;
-const textareaClassName = `${baseTextareaClassName} mt-1! min-w-0 py-1.5!`;
-const labelClassName = "block min-w-0 text-xs font-medium text-slate-700";
-function FormSection({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="min-w-0 rounded-xl border border-slate-200/80 bg-white/95 p-3 shadow-sm sm:p-4">
-      <div className="mb-2 border-b border-slate-100 pb-2">
-        <h2 className="text-sm font-semibold text-slate-950">{title}</h2>
-        {description && (
-          <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
-function Field({
-  label,
-  value,
-  onChange,
-  type = "text",
-  wide = false,
-  readOnly = false,
-  className = "",
-  rows = 2,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  wide?: boolean;
-  readOnly?: boolean;
-  className?: string;
-  rows?: number;
-}) {
-  return (
-    <label className={`${labelClassName} ${className}`}>
-      {label}
-      {wide ? (
-        <textarea
-          aria-label={label}
-          className={textareaClassName}
-          rows={rows}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          readOnly={readOnly}
-        />
-      ) : (
-        <input
-          aria-label={label}
-          className={inputClassName}
-          type={type}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          readOnly={readOnly}
-          step={type === "number" ? "any" : undefined}
-          min={type === "number" ? "0" : undefined}
-        />
-      )}
-    </label>
-  );
-}
-function SelectField({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: readonly string[];
-}) {
-  const [custom, setCustom] = useState(!!value && !options.includes(value));
-  return (
-    <label className={labelClassName}>
-      {label}
-      <select
-        aria-label={label}
-        className={inputClassName}
-        value={custom ? "__custom__" : value}
-        onChange={(e) => {
-          const next = e.target.value;
-          setCustom(next === "__custom__");
-          onChange(next === "__custom__" ? "" : next);
-        }}
-      >
-        <option value="">请选择</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-        <option value="__custom__">其他（手动填写）</option>
-      </select>
-      {custom && (
-        <input
-          aria-label={`自定义${label}`}
-          className={inputClassName}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </label>
-  );
-}
 async function api(url: string, body: unknown) {
   const r = await fetch(url, {
     method: "POST",
@@ -160,28 +52,18 @@ async function api(url: string, body: unknown) {
   if (!r.ok) throw new Error(json.error || "操作失败");
   return json;
 }
-async function compressImage(file: File) {
-  if (!["image/jpeg", "image/png"].includes(file.type))
-    throw new Error("请上传 PNG 或 JPEG 图片");
-  if (file.size > 20000000) throw new Error("原图片最大 20 MB，请先压缩");
-  const bitmap = await createImageBitmap(file),
-    canvas = document.createElement("canvas"),
-    ratio = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  canvas.width = Math.round(bitmap.width * ratio);
-  canvas.height = Math.round(bitmap.height * ratio);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("图片处理失败");
-  ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.86),
-  );
-  if (!blob || blob.size > 2000000)
-    throw new Error("压缩后图片仍超过 2 MB，请换用较小图片");
-  return blob;
-}
+const compressImage = (file: File) =>
+  compressImageInBrowser(file, {
+    allowedTypes: ["image/jpeg", "image/png"],
+    invalidTypeMessage: "请上传 PNG 或 JPEG 图片",
+    maxInputBytes: 20000000,
+    maxInputMessage: "原图片最大 20 MB，请先压缩",
+    maxWidth: 1600,
+    maxHeight: 1600,
+    quality: 0.86,
+    maxOutputBytes: 2000000,
+    maxOutputMessage: "压缩后图片仍超过 2 MB，请换用较小图片",
+  });
 export function TradeDocumentEditor({
   initial,
   initialData,
@@ -603,68 +485,12 @@ export function TradeDocumentEditor({
             )}
           </div>
         </FormSection>
-        <div className="grid gap-3 xl:grid-cols-2">
-          {(["buyer", "seller"] as const).map((key) => (
-            <FormSection
-              key={key}
-              title={key === "buyer" ? "买方资料" : "卖方资料"}
-              description={
-                key === "seller"
-                  ? "本单保存独立副本，设置更新不会修改历史单据。"
-                  : undefined
-              }
-            >
-              {key === "buyer" && !locked ? (
-                <div className="mb-2.5">
-                  <TextParseHelper
-                    mode="trade"
-                    onApply={(parsed) => {
-                      const nextName = parsed.companyName || parsed.customerName || data.buyer.name;
-                      const nextContact = parsed.customerName || data.buyer.contact;
-                      const nextPhone = parsed.contact || data.buyer.phone;
-                      const nextAddress = parsed.address
-                        ? parsed.country && !parsed.address.toLowerCase().includes(parsed.country.toLowerCase())
-                          ? `${parsed.address}, ${parsed.country}`
-                          : parsed.address
-                        : data.buyer.address;
-                      patch("buyer", {
-                        name: nextName,
-                        contact: nextContact,
-                        phone: nextPhone,
-                        address: nextAddress,
-                      });
-                    }}
-                  />
-                </div>
-              ) : null}
-              <div className="grid grid-cols-2 gap-2">
-                <Field
-                  className="col-span-2"
-                  label="公司 / 名称"
-                  value={data[key].name}
-                  onChange={(v) => party(key, "name", v)}
-                />
-                <Field
-                  label="联系人"
-                  value={data[key].contact}
-                  onChange={(v) => party(key, "contact", v)}
-                />
-                <Field
-                  label="联系方式"
-                  value={data[key].phone}
-                  onChange={(v) => party(key, "phone", v)}
-                />
-                <Field
-                  label="详细地址（含国家）"
-                  value={data[key].address}
-                  onChange={(v) => party(key, "address", v)}
-                  className="col-span-2"
-                  wide
-                />
-              </div>
-            </FormSection>
-          ))}
-        </div>
+        <PartyFieldsSection
+          data={data}
+          locked={locked}
+          onPartyChange={party}
+          onBuyerReplace={(buyer) => patch("buyer", buyer)}
+        />
         <FormSection title="交易与运输">
           <div
             className={`grid gap-2 sm:grid-cols-2 ${type === "packing" ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}
@@ -983,226 +809,25 @@ export function TradeDocumentEditor({
           </details>
         )}
         {type === "packing" && (
-          <FormSection
-            title="实际装箱资料"
-            description="重量填单箱 kg，外箱长宽高填 cm。可一键套用常用箱规模板，自动实时核算 CBM 与整柜装载率。"
-          >
-            {packingEstimate && packingEstimate.totalCartons > 0 ? (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2 text-xs text-slate-700">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-semibold text-blue-950">
-                    合计 {packingEstimate.totalCartons} 箱 · {packingEstimate.totalCbm.toFixed(3)} CBM · 毛重 {packingEstimate.totalGrossKg} kg
-                  </span>
-                  {packingEstimate.containers.map((c) => (
-                    <span key={c.code} className="rounded-full bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200">
-                      {c.code}: {c.effectivePct}%
-                    </span>
-                  ))}
-                </div>
-                <Link
-                  href="/trade-documents/calculator"
-                  className="font-semibold text-blue-700 hover:underline"
-                >
-                  打开装柜估算器 →
-                </Link>
-              </div>
-            ) : null}
-            <div className="space-y-4">
-              {data.packing_groups.map((g, i) => {
-                const lineSummary = packingEstimate?.lines[i];
-                return (
-                <div
-                  key={g.id}
-                  className="rounded-lg border border-slate-200 p-3"
-                >
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold">
-                        装箱组 {i + 1}
-                      </span>
-                      {lineSummary && lineSummary.totalCbm > 0 ? (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                          小计 {lineSummary.totalCbm.toFixed(3)} CBM · 毛重 {lineSummary.totalGrossKg} kg
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        aria-label={`装箱组 ${i + 1} 套用箱规`}
-                        className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700"
-                        defaultValue=""
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            applyCartonTemplate(i, e.target.value);
-                            e.target.value = "";
-                          }
-                        }}
-                      >
-                        <option value="">套用常用箱规…</option>
-                        {cartonTemplates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.name} ({tpl.length}×{tpl.width}×{tpl.height})
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        variant="ghost"
-                        onClick={() =>
-                          change({
-                            ...data,
-                            packing_groups: data.packing_groups.filter(
-                              (_, j) => i !== j,
-                            ),
-                            items: data.items.map((x) =>
-                              x.packing_group === g.id
-                                ? { ...x, packing_group: "" }
-                                : x,
-                            ),
-                          })
-                        }
-                      >
-                        移除
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
-                    {(
-                      [
-                        ["label", "组名称 / 箱号"],
-                        ["cartons", "箱数"],
-                        ["gross_weight", "单箱毛重 kg"],
-                        ["net_weight", "单箱净重 kg"],
-                        ["length", "外箱长 cm"],
-                        ["width", "外箱宽 cm"],
-                        ["height", "外箱高 cm"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <Field
-                        key={key}
-                        className={key === "label" ? "col-span-2" : ""}
-                        label={label}
-                        type={key === "label" ? "text" : "number"}
-                        value={g[key]}
-                        onChange={(v) => updateGroup(i, key, v)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  patch("packing_groups", [
-                    ...data.packing_groups,
-                    emptyGroup(crypto.randomUUID()),
-                  ])
-                }
-              >
-                添加装箱组
-              </Button>
-              <Button href="/trade-documents/settings" variant="ghost">
-                管理常用箱规
-              </Button>
-            </div>
-          </FormSection>
+          <PackingGroupsSection
+            data={data}
+            cartonTemplates={cartonTemplates}
+            packingEstimate={packingEstimate}
+            onApplyTemplate={applyCartonTemplate}
+            onUpdateGroup={updateGroup}
+            onChangeData={change}
+            onAddGroup={() => patch("packing_groups", [...data.packing_groups, emptyGroup(crypto.randomUUID())])}
+          />
         )}
         {type !== "packing" ? (
-          <>
-            <FormSection
-              title="收款账户"
-              description="PI、CI 共用币种账户；已保存单据保留本单资料，可编辑或手动覆盖。"
-            >
-              <label className={`${labelClassName} max-w-md`}>
-                银行配置
-                <select
-                  aria-label="银行配置"
-                  className={inputClassName}
-                  value={data.bank_profile_id}
-                  onChange={(e) => selectBank(e.target.value)}
-                >
-                  <option value="">本单手动填写</option>
-                  {data.bank_profile_id &&
-                    !settings.banks.some(
-                      (b) => b.id === data.bank_profile_id,
-                    ) && (
-                      <option value={data.bank_profile_id}>
-                        本单已保存账户（{data.currency}）
-                      </option>
-                    )}
-                  {settings.banks
-                    .filter((b) => b.currency === data.currency)
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <details
-                className="mt-2"
-                open={bankOpen}
-                onToggle={(e) => setBankOpen(e.currentTarget.open)}
-              >
-                <summary className="cursor-pointer text-xs font-medium text-blue-700">
-                  编辑本单账户 / 手动覆盖
-                </summary>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                  {(
-                    [
-                      ["bank_name", "银行名称"],
-                      ["account_name", "账户名称"],
-                      ["account_no", "账号"],
-                      ["swift", "SWIFT / 本地代码"],
-                      ["address", "银行地址"],
-                      ["remark", "银行备注"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <Field
-                      key={key}
-                      label={label}
-                      value={data.bank[key]}
-                      onChange={(v) =>
-                        patch("bank", { ...data.bank, [key]: v })
-                      }
-                      className="sm:col-span-2"
-                      rows={key === "account_name" ? 1 : 2}
-                      wide={key === "address" || key === "account_name"}
-                    />
-                  ))}
-                  <Field
-                    label="手动覆盖完整银行信息（可选）"
-                    value={data.bank_override}
-                    onChange={(v) => patch("bank_override", v)}
-                    className="sm:col-span-2 xl:col-span-4"
-                    wide
-                  />
-                </div>
-              </details>
-            </FormSection>
-            <details className="rounded-xl border border-slate-200 bg-white/95 p-3 sm:p-4">
-              <summary className="cursor-pointer text-sm font-semibold text-slate-950">
-                条款{" "}
-                <span className="ml-2 text-xs font-normal text-slate-500">
-                  {data.terms.filter(Boolean).length} 条 · 点击编辑
-                </span>
-              </summary>
-              <div className="mt-2">
-                <label className={labelClassName}>
-                  每行一条，最多四条
-                  <textarea
-                    aria-label="每行一条，最多四条"
-                    rows={5}
-                    className={textareaClassName}
-                    value={data.terms.join("\n")}
-                    onChange={(e) => patch("terms", e.target.value.split("\n"))}
-                  />
-                </label>
-              </div>
-            </details>
-          </>
+          <BankAndTermsSection
+            data={data}
+            settings={settings}
+            bankOpen={bankOpen}
+            onToggleBank={setBankOpen}
+            onSelectBank={(id) => selectBank(id)}
+            onPatch={patch}
+          />
         ) : (
           <FormSection title="备注与声明">
             <div className="grid gap-2 md:grid-cols-2">

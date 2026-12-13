@@ -5,23 +5,16 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Download,
   Globe,
-  ImageDown,
   LayoutGrid,
-  Lock,
-  Minus,
-  Package,
   Play,
   Plus,
   Rows2,
   Search,
   ShieldCheck,
   ShoppingBag,
-  Trash2,
   Truck,
   Video,
   X,
@@ -29,6 +22,34 @@ import {
 import { FactoryProofModal } from "./FactoryProofModal";
 import { exportShortlistPng } from "./shortlistImage";
 import { WhatsAppColorIcon, WhatsAppIcon } from "./ShowroomIcons";
+import { ProductDetailDrawer, SelectionCartDrawer } from "./ShowroomDrawers";
+import {
+  BrandWordmark,
+  CatalogCardPhotos,
+  QtyStepper,
+  ShareBlockedView,
+  SharePasswordGate,
+  WatermarkOverlay,
+} from "./ShowroomShared";
+import {
+  BRAND_SITE_URL,
+  buildCartItem,
+  buildPriceTiers,
+  CART_CHANGE_EVENT,
+  cartStorageKey,
+  formatColorNames,
+  formatTotalAmount,
+  inferFractionDigits,
+  metaStorageKey,
+  parseFormattedPrice,
+  productMinPrimaryPrice,
+  QUICK_QTYS,
+  readStorageRaw,
+  reconcileStoredCart,
+  variantKey,
+  writeStoredCart,
+  writeStoredMeta,
+} from "./showroomUtils";
 import {
   fmtTemplate,
   getShowroomDir,
@@ -36,460 +57,7 @@ import {
   SHOWROOM_LANGS,
 } from "./showroomI18n";
 
-const WATERMARK_TILES = Array.from({ length: 12 }, (_, i) => i);
-const CART_CHANGE_EVENT = "rovon-share-cart-change";
-const BRAND_SITE_URL = "https://rovonglobal.com";
-const QUICK_QTYS = [20, 50, 100];
-
-function cartStorageKey(shortCode, token) {
-  const scope = String(shortCode || token || "default").trim().toUpperCase();
-  return `rovon_share_cart_v1:${scope}`;
-}
-
-function metaStorageKey(shortCode, token) {
-  const scope = String(shortCode || token || "default").trim().toUpperCase();
-  return `rovon_share_meta_v1:${scope}`;
-}
-
-function readStorageRaw(key) {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(key) || "";
-  } catch {
-    return "";
-  }
-}
-
-function writeStoredCart(key, nextCart) {
-  if (typeof window === "undefined") return;
-  try {
-    const entries = Object.entries(nextCart);
-    if (!entries.length) {
-      window.localStorage.removeItem(key);
-    } else {
-      const compact = {};
-      for (const [itemKey, item] of entries) {
-        if (Number(item?.qty) > 0) {
-          compact[itemKey] = {
-            qty: Math.min(999999, Math.round(item.qty)),
-            ...(Array.isArray(item.colors) && item.colors.length ? { colors: item.colors } : {}),
-          };
-        }
-      }
-      if (!Object.keys(compact).length) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, JSON.stringify(compact));
-    }
-    window.dispatchEvent(new Event(CART_CHANGE_EVENT));
-  } catch {}
-}
-
-function writeStoredMeta(key, meta) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(meta));
-    window.dispatchEvent(new Event(CART_CHANGE_EVENT));
-  } catch {}
-}
-
-function parseFormattedPrice(raw) {
-  if (raw === null || raw === undefined || raw === "") return null;
-  const cleaned = String(raw).replace(/,/g, "").trim();
-  if (!cleaned) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-function inferFractionDigits(priceStrings) {
-  for (const raw of priceStrings) {
-    if (typeof raw === "string" && raw.includes(".")) {
-      const decimals = raw.split(".")[1]?.length ?? 2;
-      return Math.min(4, Math.max(0, decimals));
-    }
-  }
-  return 0;
-}
-
-function formatTotalAmount(value, fractionDigits) {
-  return value.toLocaleString("en-US", {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
-}
-
-function productMinPrimaryPrice(product) {
-  let min = Infinity;
-  for (const v of product.variants || []) {
-    const val = parseFormattedPrice(v.primaryPrice);
-    if (val !== null && val < min) min = val;
-  }
-  return Number.isFinite(min) ? min : null;
-}
-
-function buildPriceTiers(products, currencySymbolOrCode) {
-  const prices = products
-    .map(productMinPrimaryPrice)
-    .filter((n) => n !== null)
-    .sort((a, b) => a - b);
-  if (prices.length < 4) return [];
-  const min = prices[0];
-  const max = prices[prices.length - 1];
-  if (max <= min * 1.25) return [];
-
-  const p33 = prices[Math.floor(prices.length / 3)];
-  const p66 = prices[Math.floor((prices.length * 2) / 3)];
-  const roundClean = (n) => (n >= 100 ? Math.round(n / 10) * 10 : n >= 20 ? Math.round(n / 5) * 5 : Math.ceil(n));
-  const t1 = roundClean(p33);
-  const t2 = roundClean(p66);
-  if (!(t1 > min && t2 > t1 && t2 < max)) return [];
-
-  const unit = currencySymbolOrCode || "";
-  return [
-    { key: "low", label: `≤ ${unit}${t1}`, min: null, max: t1 },
-    { key: "mid", label: `${unit}${t1}–${unit}${t2}`, min: t1, max: t2 },
-    { key: "high", label: `≥ ${unit}${t2}`, min: t2, max: null },
-  ];
-}
-
-function imgSrc(token, productId, index = 0, size = "thumb") {
-  return `/api/share/${encodeURIComponent(token)}/image?pid=${encodeURIComponent(productId)}&i=${index}&size=${size}`;
-}
-
-function BrandWordmark({ linked = true }) {
-  const inner = (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-[#F5F7FA]">
-      <span className="text-[0.8125rem] font-semibold tracking-[0.12em] uppercase sm:text-sm sm:tracking-[0.14em]">
-        CASON
-      </span>
-      <span className="font-normal text-[#B9A682]" aria-hidden="true">
-        /
-      </span>
-      <span className="text-[0.8125rem] font-normal tracking-[0.14em] text-[#F5F7FA]/80 uppercase sm:text-sm sm:tracking-[0.18em]">
-        ROVON
-      </span>
-    </span>
-  );
-
-  if (!linked) return inner;
-  return (
-    <a
-      href={BRAND_SITE_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="CASON / ROVON — Visit rovonglobal.com"
-      className="showroom-press inline-flex items-center hover:opacity-90"
-    >
-      {inner}
-    </a>
-  );
-}
-
-function CatalogCardPhotos({ product, token, selected, onOpen, bestSellerLabel, large = false }) {
-  const [index, setIndex] = useState(0);
-  const touchStart = useRef(null);
-  const suppressClick = useRef(false);
-  const count = Math.min(product.imageCount, 5);
-  const canSwipe = count > 1;
-
-  function step(delta) {
-    setIndex((current) => (current + delta + count) % count);
-  }
-
-  return (
-    <div className="relative bg-[#FAF9F7]">
-      <button
-        type="button"
-        aria-label={`Open ${product.label} details`}
-        className={`relative block w-full touch-pan-y overflow-hidden bg-[#FAF9F7] text-left ${
-          large ? "aspect-[4/3] sm:aspect-square" : "aspect-square"
-        }`}
-        onPointerDown={(event) => {
-          suppressClick.current = false;
-          if (canSwipe && event.isPrimary && event.pointerType !== "mouse") {
-            touchStart.current = { x: event.clientX, y: event.clientY };
-          }
-        }}
-        onPointerCancel={() => {
-          touchStart.current = null;
-        }}
-        onPointerUp={(event) => {
-          const start = touchStart.current;
-          touchStart.current = null;
-          if (!start) return;
-          const dx = event.clientX - start.x;
-          const dy = event.clientY - start.y;
-          if (Math.abs(dx) >= 32 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-            suppressClick.current = true;
-            step(dx < 0 ? 1 : -1);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (!canSwipe || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-          event.preventDefault();
-          step(event.key === "ArrowLeft" ? -1 : 1);
-        }}
-        onClick={(event) => {
-          const dragged = event.detail !== 0 && suppressClick.current;
-          suppressClick.current = false;
-          if (!dragged) onOpen(product, index);
-        }}
-      >
-        <img
-          src={imgSrc(token, product.id, index, large ? "full" : "thumb")}
-          alt={product.label}
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          className="h-full w-full object-contain select-none motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.03]"
-        />
-        {product.isBestSeller && (
-          <span className="showroom-mono absolute top-0 start-0 bg-[#0B0D10]/90 px-2 py-1 text-[9.5px] font-medium tracking-[0.08em] text-[#E8D6B0] uppercase">
-            {bestSellerLabel}
-          </span>
-        )}
-        {selected > 0 && (
-          <span className="showroom-mono absolute top-0 end-0 bg-[#0B0D10] px-2 py-1 text-[10px] font-medium tracking-[0.04em] text-[#E8D6B0] tabular-nums">
-            {selected}
-          </span>
-        )}
-      </button>
-      {canSwipe && (
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-white/10 bg-[#0B0D10]/76 px-1 py-0.5 backdrop-blur-xs">
-          <button
-            type="button"
-            aria-label={`Previous photo for ${product.label}`}
-            onClick={() => step(-1)}
-            className="showroom-press grid size-7 place-items-center text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
-          >
-            <ChevronLeft className="size-3.5 rtl:rotate-180" strokeWidth={1.75} />
-          </button>
-          <span
-            aria-live="polite"
-            className="showroom-mono text-[10px] font-medium tracking-[0.06em] text-[#F5F7FA] tabular-nums"
-          >
-            {index + 1} / {count}
-          </span>
-          <button
-            type="button"
-            aria-label={`Next photo for ${product.label}`}
-            onClick={() => step(1)}
-            className="showroom-press grid size-7 place-items-center text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
-          >
-            <ChevronRight className="size-3.5 rtl:rotate-180" strokeWidth={1.75} />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function variantKey(product, variant) {
-  return `${product.id}:${variant.index}`;
-}
-
-function buildCartItem(product, variant, qty, colors = []) {
-  const validColorKeys = new Set((product.colors || []).map((c) => c.key));
-  const cleanColors = Array.isArray(colors)
-    ? colors.filter((k) => validColorKeys.has(k))
-    : [];
-  return {
-    key: variantKey(product, variant),
-    productId: product.id,
-    label: product.label,
-    orderCode: variant.orderCode,
-    variantLabel: variant.label,
-    primaryPrice: variant.primaryPrice,
-    secondaryPrice: variant.secondaryPrice,
-    l: variant.l || null,
-    h: variant.h || null,
-    w: variant.w || null,
-    weightKg: variant.weightKg || null,
-    availableColors: product.colors || [],
-    colors: cleanColors,
-    qty: Math.min(999999, Math.max(1, Math.round(qty))),
-  };
-}
-
-function reconcileStoredCart(parsed, products) {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-  const lookup = new Map();
-  for (const product of products) {
-    for (const variant of product.variants || []) {
-      lookup.set(variantKey(product, variant), { product, variant });
-    }
-  }
-  const restored = {};
-  for (const [key, entry] of Object.entries(parsed)) {
-    const match = lookup.get(key);
-    if (!match) continue;
-    const rawQty = typeof entry === "number" ? entry : Number(entry?.qty);
-    if (!Number.isFinite(rawQty) || rawQty <= 0) continue;
-    const colors = Array.isArray(entry?.colors) ? entry.colors : [];
-    restored[key] = buildCartItem(match.product, match.variant, rawQty, colors);
-  }
-  return restored;
-}
-
-function formatColorNames(item, mixLabel = "Mix all colors") {
-  if (!item.colors || !item.colors.length) return mixLabel;
-  const byKey = new Map((item.availableColors || []).map((c) => [c.key, c.en]));
-  const names = item.colors.map((k) => byKey.get(k) || k).filter(Boolean);
-  return names.length ? names.join(", ") : mixLabel;
-}
-
-function WatermarkOverlay({ text }) {
-  if (!text) return null;
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
-    >
-      <div className="grid h-[145vh] w-[145vw] -translate-x-[20%] -translate-y-[18%] -rotate-[26deg] grid-cols-2 gap-x-36 gap-y-44 sm:grid-cols-3">
-        {WATERMARK_TILES.map((idx) => (
-          <div
-            key={idx}
-            className="showroom-mono flex items-center justify-center px-8 whitespace-nowrap text-[11px] font-normal tracking-[0.22em] text-[#0B0D10]/[0.042] sm:text-xs"
-          >
-            {text}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function ShareBlockedView({ title, en, zh }) {
-  return (
-    <main className="showroom-obsidian-matte relative flex min-h-dvh items-center justify-center px-4 py-12 text-[#F5F7FA]">
-      <div aria-hidden="true" className="showroom-grain pointer-events-none absolute inset-0" />
-      <div className="relative w-full max-w-md border border-white/[0.1] bg-[#12151B] p-8 text-center sm:p-10">
-        <div className="flex justify-center">
-          <BrandWordmark />
-        </div>
-        <div className="mx-auto mt-7 flex size-11 items-center justify-center border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
-          <Lock className="size-4.5" strokeWidth={1.5} />
-        </div>
-        <p className="showroom-mono mt-5 text-[11px] tracking-[0.18em] text-[#B9A682] uppercase">
-          FACTORY SHOWROOM · BAIGOU, CHINA
-        </p>
-        <h1 className="showroom-serif mt-2.5 text-[2rem] leading-[1.08] tracking-[-0.006em] text-[#F5F7FA]">
-          {title}
-        </h1>
-        <p className="mt-3.5 text-sm leading-6 text-[#A7B0BC]">{en}</p>
-        <p lang="zh-CN" className="mt-2 text-xs leading-5 text-[#7A8391]">
-          {zh}
-        </p>
-        <div className="mt-7 border-t border-white/[0.08] pt-5">
-          <a
-            href={BRAND_SITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="showroom-editorial-link inline-flex text-xs font-medium text-[#E8D6B0] hover:text-[#F2E5C9]"
-          >
-            <span>Visit rovonglobal.com</span>
-            <ArrowUpRight className="size-3.5" strokeWidth={1.75} />
-          </a>
-        </div>
-      </div>
-    </main>
-  );
-}
-
-export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submit(event) {
-    event.preventDefault();
-    if (!password.trim() || submitting) return;
-    setSubmitting(true);
-    setError("");
-    try {
-      const response = await fetch(`/api/share/${encodeURIComponent(token)}/unlock`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setError(result.error || "Incorrect password.");
-        setSubmitting(false);
-        return;
-      }
-      window.location.reload();
-    } catch {
-      setError("Network error. Please try again.");
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <main className="showroom-obsidian-matte relative flex min-h-dvh items-center justify-center px-4 py-12 text-[#F5F7FA]">
-      <div aria-hidden="true" className="showroom-grain pointer-events-none absolute inset-0" />
-      <form
-        onSubmit={submit}
-        className="relative w-full max-w-md border border-white/[0.1] bg-[#12151B] p-7 sm:p-9"
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-5">
-          <BrandWordmark />
-          <span className="showroom-mono text-[11px] tracking-[0.12em] text-[#B9A682] tabular-nums">
-            #{shortCode}
-          </span>
-        </div>
-
-        <div className="mt-6 flex items-start gap-3.5">
-          <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
-            <Lock className="size-4" strokeWidth={1.5} />
-          </div>
-          <div className="min-w-0">
-            <p className="showroom-mono text-[11px] tracking-[0.14em] text-[#B9A682] uppercase">
-              Private Showroom
-            </p>
-            <h1 className="showroom-serif mt-1 text-[1.75rem] leading-[1.1] tracking-[-0.006em] text-[#F5F7FA] break-words">
-              {title}
-            </h1>
-          </div>
-        </div>
-
-        <p className="mt-4 text-sm leading-6 text-[#A7B0BC]">
-          Private wholesale lookbook prepared for{" "}
-          <strong className="font-medium text-[#F5F7FA]">{customerLabel}</strong>
-          {String(customerLabel || "").trim().endsWith(".") ? "" : "."} Enter your access password
-          to view styles and factory pricing.
-        </p>
-
-        <label className="mt-6 block text-xs font-medium text-[#A7B0BC]">
-          Access Password / <span lang="zh-CN">访问密码</span>
-          <input
-            type="password"
-            autoFocus
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter access password"
-            className="mt-2 h-11 w-full border border-white/25 bg-[#0B0D10] px-3.5 text-sm text-[#F5F7FA] placeholder:text-[#7A8391] outline-none transition-colors duration-200 focus:border-[#E8D6B0]"
-          />
-        </label>
-
-        {error ? (
-          <p
-            className="mt-3 border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-xs font-medium text-rose-200"
-            role="alert"
-          >
-            {error}
-          </p>
-        ) : null}
-
-        <button
-          type="submit"
-          disabled={submitting || !password.trim()}
-          className="showroom-press showroom-lift mt-6 flex h-11 w-full items-center justify-center bg-[#E8D6B0] text-sm font-semibold text-[#0B0D10] hover:bg-[#F2E5C9] disabled:opacity-45"
-        >
-          {submitting ? "Verifying..." : "Enter Private Showroom"}
-        </button>
-      </form>
-    </main>
-  );
-}
+export { ShareBlockedView, SharePasswordGate };
 
 export default function ShareCatalogClient({ data }) {
   const { share, brand, currency, categories, materials, products } = data;
@@ -1714,27 +1282,12 @@ export default function ShareCatalogClient({ data }) {
                                     </div>
 
                                     {inCart > 0 ? (
-                                      <div className="inline-flex h-8 items-center border border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]">
-                                        <button
-                                          type="button"
-                                          aria-label={`Decrease quantity for ${product.label}`}
-                                          onClick={() => setCartQty(product, v, -10)}
-                                          className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
-                                        >
-                                          <Minus className="size-3" strokeWidth={2} />
-                                        </button>
-                                        <span className="showroom-mono min-w-14 px-2 text-center text-[11px] font-medium tabular-nums">
-                                          {inCart} {t.pcs}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          aria-label={`Increase quantity for ${product.label}`}
-                                          onClick={() => setCartQty(product, v, 10)}
-                                          className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
-                                        >
-                                          <Plus className="size-3" strokeWidth={2} />
-                                        </button>
-                                      </div>
+                                      <QtyStepper
+                                        label={product.label}
+                                        qty={inCart}
+                                        pcsLabel={t.pcs}
+                                        onStep={(delta) => setCartQty(product, v, delta)}
+                                      />
                                     ) : (
                                       <button
                                         type="button"
@@ -1865,27 +1418,13 @@ export default function ShareCatalogClient({ data }) {
 
                                   <div className="mt-2">
                                     {inCart > 0 ? (
-                                      <div className="inline-flex h-8 w-full items-center justify-between border border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]">
-                                        <button
-                                          type="button"
-                                          aria-label={`Decrease quantity for ${product.label}`}
-                                          onClick={() => setCartQty(product, v, -10)}
-                                          className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
-                                        >
-                                          <Minus className="size-3" strokeWidth={2} />
-                                        </button>
-                                        <span className="showroom-mono text-[11px] font-medium text-[#F5F7FA] tabular-nums">
-                                          {inCart} {t.pcs}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          aria-label={`Increase quantity for ${product.label}`}
-                                          onClick={() => setCartQty(product, v, 10)}
-                                          className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
-                                        >
-                                          <Plus className="size-3" strokeWidth={2} />
-                                        </button>
-                                      </div>
+                                      <QtyStepper
+                                        label={product.label}
+                                        qty={inCart}
+                                        pcsLabel={t.pcs}
+                                        onStep={(delta) => setCartQty(product, v, delta)}
+                                        fullWidth
+                                      />
                                     ) : (
                                       <button
                                         type="button"
@@ -2110,711 +1649,64 @@ export default function ShareCatalogClient({ data }) {
         </div>
       )}
 
-      {/* Product Detail Slide-Over Editorial Spec Sheet */}
-      {detail && (
-        <div
-          className="showroom-backdrop-enter showroom-stone fixed inset-0 z-50 flex items-end justify-end bg-[#0B0D10]/75 backdrop-blur-[2px] sm:items-stretch"
-          onClick={() => setDetail(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={detail.label}
-            className="showroom-drawer-enter flex max-h-[92dvh] w-full flex-col overflow-hidden border-t border-black/15 bg-[#F4F2ED] text-[#0B0D10] sm:h-full sm:max-h-none sm:max-w-xl sm:border-t-0 sm:border-s"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Sticky Drawer Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-black/12 bg-[#F4F2ED] px-5 py-4">
-              <div className="flex min-w-0 items-center gap-2.5 text-xs">
-                <span className="showroom-mono shrink-0 font-medium text-[#0B0D10] tabular-nums">
-                  {detail.label}
-                </span>
-                <span className="text-black/30" aria-hidden="true">
-                  /
-                </span>
-                <span className="truncate text-[#525A66]">
-                  {detail.categoryEn} · {detail.materialEn}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setDetail(null)}
-                className="showroom-press inline-flex size-9 shrink-0 items-center justify-center border border-black/40 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
-              >
-                <X className="size-4" strokeWidth={1.75} />
-              </button>
-            </div>
+      <ProductDetailDrawer
+        detail={detail}
+        share={share}
+        currency={currency}
+        t={t}
+        detailImgIndex={detailImgIndex}
+        setDetailImgIndex={setDetailImgIndex}
+        detailColors={detailColors}
+        swipeOffset={swipeOffset}
+        cart={cart}
+        cartEntriesCount={cartEntries.length}
+        starterQty={starterQty}
+        whatsapp={whatsapp}
+        onClose={() => setDetail(null)}
+        onOpenCart={() => {
+          setDetail(null);
+          setCartOpen(true);
+        }}
+        onStepImage={stepDetailImage}
+        onTouchStart={handleDetailTouchStart}
+        onTouchMove={handleDetailTouchMove}
+        onTouchEnd={handleDetailTouchEnd}
+        onClearColors={clearDetailColors}
+        onToggleColor={toggleDetailColor}
+        onSetCartQty={setCartQty}
+        buildSingleStyleWhatsAppHref={buildSingleStyleWhatsAppHref}
+        onTrackWhatsApp={trackWhatsAppClick}
+      />
 
-            {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto overscroll-contain">
-              {/* Swipeable Image Stage */}
-              <div
-                className="relative touch-pan-y overflow-hidden border-b border-black/10 bg-white select-none"
-                onTouchStart={handleDetailTouchStart}
-                onTouchMove={handleDetailTouchMove}
-                onTouchEnd={handleDetailTouchEnd}
-                onTouchCancel={handleDetailTouchEnd}
-              >
-                <div
-                  className="flex min-h-[250px] items-center justify-center p-3 transition-transform duration-150 ease-out sm:min-h-[330px]"
-                  style={
-                    swipeOffset !== 0
-                      ? { transform: `translateX(${swipeOffset}px)`, transition: "none" }
-                      : undefined
-                  }
-                >
-                  <img
-                    src={imgSrc(share.token, detail.id, detailImgIndex, "full")}
-                    alt={`${detail.label} (${detailImgIndex + 1}/${detail.imageCount})`}
-                    draggable={false}
-                    className="mx-auto max-h-[42dvh] w-full object-contain select-none"
-                  />
-                </div>
-
-                {share.watermarkEnabled && share.watermarkText && (
-                  <div
-                    aria-hidden="true"
-                    className="showroom-mono pointer-events-none absolute inset-0 flex items-center justify-center -rotate-24 text-xs tracking-[0.2em] text-[#0B0D10]/[0.06] select-none sm:text-sm"
-                  >
-                    {share.watermarkText}
-                  </div>
-                )}
-
-                {detail.imageCount > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      aria-label="Previous photo"
-                      onClick={() => stepDetailImage(-1)}
-                      className="showroom-press absolute top-1/2 start-3 flex size-9 -translate-y-1/2 items-center justify-center border border-black/25 bg-white/95 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
-                    >
-                      <ChevronLeft className="size-4 rtl:rotate-180" strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Next photo"
-                      onClick={() => stepDetailImage(1)}
-                      className="showroom-press absolute top-1/2 end-3 flex size-9 -translate-y-1/2 items-center justify-center border border-black/25 bg-white/95 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
-                    >
-                      <ChevronRight className="size-4 rtl:rotate-180" strokeWidth={1.75} />
-                    </button>
-                    <span className="showroom-mono absolute end-3 bottom-3 bg-[#0B0D10]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#F5F7FA] tabular-nums">
-                      {detailImgIndex + 1} / {detail.imageCount}
-                    </span>
-                  </>
-                )}
-              </div>
-
-              {detail.imageCount > 1 && (
-                <div className="border-b border-black/10 bg-[#EAE6DE]/60 px-5 py-3">
-                  <div className="showroom-no-scrollbar flex gap-2 overflow-x-auto pb-0.5">
-                    {Array.from({ length: detail.imageCount }, (_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setDetailImgIndex(idx)}
-                        className={`size-14 shrink-0 overflow-hidden border bg-white p-1 transition-all ${
-                          detailImgIndex === idx
-                            ? "border-[#0B0D10] ring-1 ring-[#0B0D10]"
-                            : "border-black/15 opacity-70 hover:opacity-100"
-                        }`}
-                      >
-                        <img
-                          src={imgSrc(share.token, detail.id, idx, "thumb")}
-                          alt={`${detail.label} #${idx + 1}`}
-                          draggable={false}
-                          className="h-full w-full object-contain"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Specs & Interactive Color / Qty Controls */}
-              <div className="space-y-5 p-5 sm:p-6">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="showroom-serif text-[1.85rem] leading-[1.08] tracking-[-0.006em] text-[#0B0D10] sm:text-[2.1rem]">
-                      {detail.title && detail.title !== detail.label ? detail.title : detail.label}
-                    </h2>
-                    {detail.isBestSeller && (
-                      <span className="showroom-mono bg-[#0B0D10] px-2 py-0.5 text-[10px] font-medium tracking-[0.08em] text-[#E8D6B0] uppercase">
-                        {t.bestSeller}
-                      </span>
-                    )}
-                  </div>
-                  {detail.featureText && (
-                    <p className="mt-2 text-sm leading-6 text-[#525A66]">{detail.featureText}</p>
-                  )}
-                </div>
-
-                <dl className="divide-y divide-black/10 border-y border-black/10 text-sm">
-                  <div className="grid grid-cols-[118px_minmax(0,1fr)] gap-3 py-2.5">
-                    <dt className="showroom-mono text-xs text-[#525A66]">{t.specCategory}</dt>
-                    <dd className="font-medium text-[#0B0D10]">{detail.categoryEn}</dd>
-                  </div>
-                  <div className="grid grid-cols-[118px_minmax(0,1fr)] gap-3 py-2.5">
-                    <dt className="showroom-mono text-xs text-[#525A66]">{t.specMaterial}</dt>
-                    <dd className="font-medium text-[#0B0D10]">{detail.materialEn}</dd>
-                  </div>
-                  {detail.variants.some((v) => v.weightKg) && (
-                    <div className="grid grid-cols-[118px_minmax(0,1fr)] gap-3 py-2.5">
-                      <dt className="showroom-mono text-xs text-[#525A66]">{t.specWeight}</dt>
-                      <dd className="showroom-mono text-xs font-medium text-[#0B0D10] tabular-nums">
-                        {detail.variants
-                          .filter((v) => v.weightKg)
-                          .map((v) =>
-                            detail.variants.length > 1
-                              ? `${v.label}: ${v.weightKg} kg`
-                              : `${v.weightKg} kg / pc`
-                          )
-                          .join(" · ")}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-
-                {/* Interactive Color Preference Selector */}
-                {detail.colors.length > 0 && (
-                  <div>
-                    <p className="showroom-mono text-[11px] tracking-[0.12em] text-[#525A66] uppercase">
-                      {t.specColors}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        aria-pressed={detailColors.length === 0}
-                        onClick={clearDetailColors}
-                        className={`showroom-press border px-2.5 py-1 text-xs font-medium transition-colors ${
-                          detailColors.length === 0
-                            ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                            : "border-black/25 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
-                        }`}
-                      >
-                        {t.mixAllColors}
-                      </button>
-                      {detail.colors.map((c) => {
-                        const active = detailColors.includes(c.key);
-                        return (
-                          <button
-                            key={c.key}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => toggleDetailColor(c.key)}
-                            className={`showroom-press inline-flex items-center gap-1.5 border px-2.5 py-1 text-xs font-medium transition-colors ${
-                              active
-                                ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
-                                : "border-black/25 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
-                            }`}
-                          >
-                            <span
-                              className="size-2.5 border border-black/30"
-                              style={{ backgroundColor: c.hex }}
-                            />
-                            <span>{c.en}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Wholesale Variant Selection with Quick Qty Chips */}
-                <div className="space-y-2.5">
-                  <p className="showroom-mono text-[11px] tracking-[0.12em] text-[#525A66] uppercase">
-                    {t.wholesaleOptions}
-                  </p>
-                  {detail.variants.map((v) => {
-                    const qty = Number(cart[variantKey(detail, v)]?.qty || 0);
-                    return (
-                      <div
-                        key={v.index}
-                        className="space-y-3 border border-black/12 bg-white p-3.5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <div className="showroom-mono text-sm font-medium text-[#0B0D10] tabular-nums">
-                              #{v.orderCode}
-                              {detail.variants.length > 1 ? ` · ${v.label}` : ""}
-                            </div>
-                            {v.l && v.h && v.w ? (
-                              <div className="showroom-mono mt-0.5 text-xs text-[#525A66] tabular-nums">
-                                L {v.l} × H {v.h} × W {v.w} cm
-                                {v.weightKg ? ` · ${v.weightKg} kg` : ""}
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="text-end tabular-nums">
-                            <div className="text-base font-semibold text-[#0B0D10]">
-                              {v.primaryPrice
-                                ? `${currency.primary.code} ${v.primaryPrice}`
-                                : t.askPrice}
-                            </div>
-                            {currency.secondary && v.secondaryPrice ? (
-                              <div className="showroom-mono text-xs text-[#666B73]">
-                                {currency.secondary.code} {v.secondaryPrice}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2.5">
-                          <div className="flex items-center gap-1">
-                            {QUICK_QTYS.map((q) => (
-                              <button
-                                key={q}
-                                type="button"
-                                onClick={() => setCartQty(detail, v, q, true, detailColors)}
-                                className={`showroom-press showroom-mono h-8 border px-2.5 text-xs font-medium tabular-nums ${
-                                  qty === q
-                                    ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                                    : "border-black/25 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
-                                }`}
-                              >
-                                {q}
-                              </button>
-                            ))}
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            {qty > 0 ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setCartQty(detail, v, -10, false, detailColors)}
-                                  className="showroom-press h-9 border border-black/35 bg-[#F4F2ED] px-2.5 text-xs font-medium text-[#0B0D10] hover:border-[#0B0D10] hover:bg-white"
-                                >
-                                  -10
-                                </button>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step={10}
-                                  aria-label="Quantity"
-                                  value={qty}
-                                  onChange={(e) =>
-                                    setCartQty(
-                                      detail,
-                                      v,
-                                      Number(e.target.value),
-                                      true,
-                                      detailColors
-                                    )
-                                  }
-                                  className="showroom-mono h-9 w-18 border border-black/35 bg-white px-2 text-center text-sm font-medium text-[#0B0D10] tabular-nums outline-none focus:border-[#0B0D10]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setCartQty(detail, v, 10, false, detailColors)}
-                                  className="showroom-press h-9 bg-[#0B0D10] px-2.5 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
-                                >
-                                  +10
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCartQty(detail, v, starterQty, true, detailColors)
-                                }
-                                className="showroom-press showroom-lift h-9 bg-[#0B0D10] px-4 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
-                              >
-                                {t.addBtn} ({starterQty} {t.pcs})
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Sticky Bottom Action Bar: Single-Style Direct Video/Stock WhatsApp Inquiry */}
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-black/12 bg-[#EAE6DE]/85 px-5 py-3.5">
-              {whatsapp && (
-                <a
-                  href={buildSingleStyleWhatsAppHref(detail)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackWhatsAppClick([`${detail.label}:detail_direct`])}
-                  className="showroom-press showroom-lift inline-flex h-11 flex-1 items-center justify-center gap-2 bg-[#0B0D10] px-4 text-xs font-semibold text-[#E8D6B0] hover:bg-[#191E27] sm:text-sm"
-                >
-                  <WhatsAppIcon className="size-4 shrink-0" />
-                  <span>{t.askCasonStyle}</span>
-                </a>
-              )}
-              {cartEntries.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetail(null);
-                    setCartOpen(true);
-                  }}
-                  className="showroom-press inline-flex h-11 items-center justify-center gap-1.5 border border-black/40 bg-white px-3.5 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10]"
-                >
-                  <ShoppingBag className="size-3.5" strokeWidth={1.75} />
-                  <span>
-                    {t.reviewList} ({cartEntries.length})
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Selection Cart / Rich Inquiry List Slide-Over Drawer */}
-      {cartOpen && (
-        <div
-          className="showroom-backdrop-enter showroom-stone fixed inset-0 z-50 flex items-end justify-end bg-[#0B0D10]/75 backdrop-blur-[2px] sm:items-stretch"
-          onClick={() => setCartOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t.inquiryList}
-            className="showroom-drawer-enter flex max-h-[92dvh] w-full flex-col overflow-hidden border-t border-black/15 bg-[#F4F2ED] text-[#0B0D10] sm:h-full sm:max-h-none sm:max-w-lg sm:border-t-0 sm:border-s"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header + Mixed MOQ Meter */}
-            <div className="shrink-0 border-b border-black/12 bg-[#F4F2ED] px-5 py-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="showroom-serif text-2xl leading-[1.1] text-[#0B0D10]">
-                    {t.inquiryList}
-                  </h2>
-                  <p className="showroom-mono mt-1 text-[11px] text-[#525A66] tabular-nums">
-                    {cartEntries.length}{" "}
-                    {cartEntries.length === 1 ? t.styleSingular : t.stylePlural} ·{" "}
-                    {totalPcs.toLocaleString("en-US")} {t.pcs} · #{share.shortCode}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={clearCart}
-                    className="showroom-press px-2.5 py-1.5 text-xs font-medium text-[#525A66] hover:text-rose-700"
-                  >
-                    {t.clear}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Close inquiry list"
-                    onClick={() => setCartOpen(false)}
-                    className="showroom-press inline-flex size-9 items-center justify-center border border-black/40 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
-                  >
-                    <X className="size-4" strokeWidth={1.75} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Mixed MOQ Progress Bar */}
-              <div className="mt-3">
-                <div className="showroom-mono flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-[#525A66]">
-                    {fmtTemplate(t.moqProgress, { cur: totalPcs, target: moqTarget })}
-                  </span>
-                  <span className={moqReached ? "font-semibold text-[#0B0D10]" : "text-[#666B73]"}>
-                    {moqReached
-                      ? t.moqReached
-                      : fmtTemplate(t.moqRemaining, { rem: moqRemaining })}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full bg-black/10">
-                  <div
-                    className="h-full bg-[#0B0D10] transition-[width] duration-300"
-                    style={{ width: `${moqProgressPct}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Scrollable Line Items + Supply Mode / Cargo Inputs */}
-            <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
-              {cartEntries.map((item) => {
-                const pUnit = parseFormattedPrice(item.primaryPrice);
-                const linePrimary =
-                  pUnit !== null
-                    ? formatTotalAmount(pUnit * item.qty, primaryFractionDigits)
-                    : "";
-                return (
-                  <div
-                    key={item.key}
-                    className="space-y-2 border border-black/12 bg-white p-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={imgSrc(share.token, item.productId, 0, "thumb")}
-                        alt={item.label}
-                        draggable={false}
-                        className="size-13 shrink-0 border border-black/10 bg-[#FAF9F7] object-contain"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="showroom-mono truncate text-sm font-medium text-[#0B0D10]">
-                          #{item.orderCode}
-                          {item.variantLabel && item.variantLabel !== "Standard"
-                            ? ` · ${item.variantLabel}`
-                            : ""}
-                        </div>
-                        <div className="showroom-mono text-[11px] text-[#525A66] tabular-nums">
-                          {item.primaryPrice
-                            ? `${currency.primary.code} ${item.primaryPrice}`
-                            : t.askPrice}
-                          {currency.secondary && item.secondaryPrice
-                            ? ` / ${currency.secondary.code} ${item.secondaryPrice}`
-                            : ""}
-                        </div>
-                        {linePrimary ? (
-                          <div className="showroom-mono mt-0.5 text-[11px] font-medium text-[#0B0D10] tabular-nums">
-                            {currency.primary.code} {linePrimary}
-                          </div>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={1}
-                          aria-label={`Quantity for ${item.orderCode}`}
-                          value={item.qty}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setCart((prev) => {
-                              if (!Number.isFinite(val) || val <= 0) {
-                                const copy = { ...prev };
-                                delete copy[item.key];
-                                return copy;
-                              }
-                              return {
-                                ...prev,
-                                [item.key]: {
-                                  ...prev[item.key],
-                                  qty: Math.min(999999, Math.round(val)),
-                                },
-                              };
-                            });
-                          }}
-                          className="showroom-mono h-8 w-18 border border-black/35 bg-[#F4F2ED] px-2 text-center text-sm font-medium text-[#0B0D10] tabular-nums outline-none focus:border-[#0B0D10] focus:bg-white"
-                        />
-                        <button
-                          type="button"
-                          aria-label="Remove item"
-                          onClick={() =>
-                            setCart((prev) => {
-                              const copy = { ...prev };
-                              delete copy[item.key];
-                              return copy;
-                            })
-                          }
-                          className="showroom-press p-1.5 text-[#666B73] hover:text-rose-700"
-                        >
-                          <Trash2 className="size-4" strokeWidth={1.6} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Inline Color Preference Picker */}
-                    {item.availableColors && item.availableColors.length > 1 && (
-                      <div className="flex flex-wrap items-center gap-1 border-t border-black/8 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleCartItemColor(item.key, "__mix__")}
-                          className={`showroom-press border px-2 py-0.5 text-[10px] font-medium ${
-                            !item.colors?.length
-                              ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                              : "border-black/20 bg-[#F4F2ED] text-[#525A66] hover:border-[#0B0D10]"
-                          }`}
-                        >
-                          {t.mixAllColors}
-                        </button>
-                        {item.availableColors.map((c) => {
-                          const active = item.colors?.includes(c.key);
-                          return (
-                            <button
-                              key={c.key}
-                              type="button"
-                              onClick={() => toggleCartItemColor(item.key, c.key)}
-                              className={`showroom-press inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-medium ${
-                                active
-                                  ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
-                                  : "border-black/20 bg-white text-[#525A66] hover:border-[#0B0D10]"
-                              }`}
-                            >
-                              <span
-                                className="size-2 border border-black/25"
-                                style={{ backgroundColor: c.hex }}
-                              />
-                              <span>{c.en}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Supply Mode + Destination / Cargo Agent */}
-              <div className="space-y-3 border border-black/12 bg-white p-3.5">
-                <div>
-                  <p className="showroom-mono text-[10.5px] tracking-[0.1em] text-[#525A66] uppercase">
-                    {t.orderTypeLabel}
-                  </p>
-                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      aria-pressed={inquiryMeta.orderMode === "ready_stock"}
-                      onClick={() => updateMeta({ orderMode: "ready_stock" })}
-                      className={`showroom-press h-9 border px-2.5 text-xs font-medium ${
-                        inquiryMeta.orderMode === "ready_stock"
-                          ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                          : "border-black/25 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
-                      }`}
-                    >
-                      {t.modeReadyStock}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={inquiryMeta.orderMode === "oem"}
-                      onClick={() => updateMeta({ orderMode: "oem" })}
-                      className={`showroom-press h-9 border px-2.5 text-xs font-medium ${
-                        inquiryMeta.orderMode === "oem"
-                          ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                          : "border-black/25 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
-                      }`}
-                    >
-                      {t.modeOem}
-                    </button>
-                  </div>
-                </div>
-
-                <label className="block">
-                  <span className="showroom-mono text-[10.5px] tracking-[0.1em] text-[#525A66] uppercase">
-                    {t.destinationLabel}
-                  </span>
-                  <input
-                    type="text"
-                    value={inquiryMeta.destination}
-                    onChange={(e) => updateMeta({ destination: e.target.value })}
-                    placeholder={t.destinationPlaceholder}
-                    className="mt-1.5 h-9 w-full border border-black/30 bg-[#F4F2ED] px-2.5 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10] focus:bg-white"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {/* Sticky Totals + 3-Action Export Footer */}
-            <div className="shrink-0 border-t border-black/12 bg-[#EAE6DE]/80 px-5 py-4">
-              <div className="mb-3 space-y-1.5 border border-black/12 bg-white px-3.5 py-3">
-                {cartTotals.hasPrimary && (
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-medium text-[#525A66]">{t.estTotalValue}</span>
-                    <span className="showroom-mono text-base font-medium text-[#0B0D10] tabular-nums">
-                      {currency.primary.code} {cartTotals.primaryFormatted}
-                    </span>
-                  </div>
-                )}
-                {currency.secondary && cartTotals.hasSecondary ? (
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[11px] text-[#666B73]">{t.secondaryRef}</span>
-                    <span className="showroom-mono text-xs font-medium text-[#525A66] tabular-nums">
-                      {currency.secondary.code} {cartTotals.secondaryFormatted}
-                    </span>
-                  </div>
-                ) : null}
-
-                {packingEstimate.hasAny && (
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-black/8 pt-1.5 text-[11px] text-[#525A66]">
-                    <span className="inline-flex items-center gap-1">
-                      <Package className="size-3 text-[#666B73]" strokeWidth={1.75} />
-                      <span>{t.shippingRefLabel}</span>
-                    </span>
-                    <span className="showroom-mono tabular-nums text-[#0B0D10]">
-                      {packingEstimate.weightKg > 0
-                        ? `~${packingEstimate.weightKg.toFixed(1)} kg`
-                        : ""}
-                      {packingEstimate.weightKg > 0 && packingEstimate.cbm > 0 ? " · " : ""}
-                      {packingEstimate.cbm > 0 ? `~${packingEstimate.cbm.toFixed(2)} CBM` : ""}
-                    </span>
-                  </div>
-                )}
-
-                <p className="border-t border-black/8 pt-1.5 text-[10.5px] text-[#666B73]">
-                  {t.wholesaleDisclaimer}
-                  {cartTotals.unpricedCount > 0
-                    ? ` · +${cartTotals.unpricedCount} unpriced`
-                    : ""}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                {inquiryHref && (
-                  <a
-                    href={inquiryHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => trackWhatsAppClick()}
-                    className="showroom-press showroom-lift flex h-11 w-full items-center justify-center gap-2 bg-[#0B0D10] px-4 text-sm font-semibold text-[#E8D6B0] hover:bg-[#191E27]"
-                  >
-                    <WhatsAppIcon className="size-4 shrink-0" />
-                    <span>{t.sendWhatsApp}</span>
-                  </a>
-                )}
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={pngStatus === "exporting"}
-                    onClick={handleExportPng}
-                    className="showroom-press inline-flex h-10 items-center justify-center gap-1.5 border border-black/40 bg-white px-3 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10] disabled:opacity-60"
-                  >
-                    {pngStatus === "done" ? (
-                      <Check className="size-3.5 text-emerald-700" />
-                    ) : (
-                      <ImageDown className="size-3.5" strokeWidth={1.75} />
-                    )}
-                    <span>
-                      {pngStatus === "exporting"
-                        ? t.savingImage
-                        : pngStatus === "done"
-                          ? t.savedImage
-                          : t.saveImage}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={copyInquiry}
-                    className="showroom-press inline-flex h-10 items-center justify-center gap-1.5 border border-black/40 bg-white px-3 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10]"
-                  >
-                    {copied ? (
-                      <Check className="size-3.5 text-emerald-700" />
-                    ) : (
-                      <Copy className="size-3.5" strokeWidth={1.75} />
-                    )}
-                    <span aria-live="polite">{copied ? t.copied : t.copyList}</span>
-                  </button>
-                </div>
-              </div>
-
-              {copyManually && (
-                <label className="mt-3 block text-xs font-medium text-[#525A66]" role="status">
-                  Select and copy the list below.
-                  <textarea
-                    readOnly
-                    value={inquiryText}
-                    onFocus={(event) => event.currentTarget.select()}
-                    className="showroom-mono mt-1.5 min-h-24 w-full border border-black/35 bg-white p-2 text-xs text-[#0B0D10]"
-                  />
-                </label>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <SelectionCartDrawer
+        open={cartOpen}
+        share={share}
+        currency={currency}
+        t={t}
+        cartEntries={cartEntries}
+        totalPcs={totalPcs}
+        moqTarget={moqTarget}
+        moqReached={moqReached}
+        moqRemaining={moqRemaining}
+        moqProgressPct={moqProgressPct}
+        primaryFractionDigits={primaryFractionDigits}
+        cartTotals={cartTotals}
+        packingEstimate={packingEstimate}
+        inquiryMeta={inquiryMeta}
+        inquiryHref={inquiryHref}
+        inquiryText={inquiryText}
+        pngStatus={pngStatus}
+        copied={copied}
+        copyManually={copyManually}
+        onClose={() => setCartOpen(false)}
+        onClearCart={clearCart}
+        onSetCart={setCart}
+        onToggleItemColor={toggleCartItemColor}
+        onUpdateMeta={updateMeta}
+        onTrackWhatsApp={trackWhatsAppClick}
+        onExportPng={handleExportPng}
+        onCopyInquiry={copyInquiry}
+      />
 
       {/* Front-Loaded Real Factory Proof Modal */}
       <FactoryProofModal

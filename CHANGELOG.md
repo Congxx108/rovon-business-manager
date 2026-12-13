@@ -2,6 +2,13 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-13 — 全链路性能优化、持久化布局与代码结构去重
+
+- **数据库单 RTT 聚合与增量刷新**：生产库已应用迁移 `20261213100000_performance_rpcs_and_incremental_refresh.sql`（3 个部分/表达式索引 + 4 个 `service_role` 专用 RPC）；订单列表移除 `getOrders({}, 10000)` 全表拉取并改为按需流式导出 `/api/orders/export`；单笔订单保存改为按受影响客户增量刷新统计；客户总览与待发货计数接入 `unstable_cache` 与写后 Tag 失效。
+- **画册图片预生成与缓存体系**：工厂商品图上传时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）变体并批量回填存量图片（`scripts/catalog/backfill-thumbnails.mjs`）；读取侧接入有界 LRU 缓存；后台 8 处组件直连 Supabase Storage CDN；公开常驻画册的图片与品牌素材启用 Edge 缓存；单品校验改为 O(1) 主键读取；无次限分享页浏览计数下沉至 Next.js `after()` 异步记录。
+- **鉴权、工作台首屏与 PDF 加速**：`src/proxy.ts` 改为本地 JWKS 验签并经 HMAC-SHA256 防伪造头（`src/lib/auth-header.ts`）透传给 `getCurrentUser()`；`/catalog` 服务端单轮并行预取全部 8 组初始数据消除客户端瀑布流；字体、纹理与贸易单据底板加入模块级缓存，分享 PDF 加入内容哈希 LRU 缓存。
+- **持久化布局与结构模块化**：新增 `orders` / `customers` / `trade-documents` 持久布局与感知路径宽度的 `ShellMain`；提炼 `localStore.js`、`withCatalogAuth()`、`browserImage.js` 与 `parseOrderSubmission()` 消除多处重复样板；将 `ShareCatalogClient.jsx`、`trade-document-editor.tsx` 与 `LegacyCatalog.jsx` 拆分为职责清晰的子模块。
+
 ## 2026-12-13 — 对客画册视觉耦合官网与批发询盘升级
 
 - **视觉体系耦合 `rovonglobal.com`** (`acfeafa`)：为 `/c/[token]` 独立引入哑光曜石黑 / 暖建筑石白 / 香槟金配色、`Instrument Serif` + `Archivo` + `IBM Plex Mono` 字体体系及零圆角锐利建筑排版；升级顶部 `CASON / ROVON` 品牌展厅头、嵌入式暖石白商品陈列区、侧滑规格抽屉、询价清单抽屉、曜石黑密码门与失效提示页，经营后台保持隔离不变。

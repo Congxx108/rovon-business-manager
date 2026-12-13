@@ -7,3 +7,11 @@ export function catalogAssetUrl(path) {
   }
   return path;
 }
+
+export function factoryImageSrc(url, retry = 0) {
+  if (!url || typeof url !== 'string') return '';
+  if (/^https?:\/\/.+\/storage\/v1\/object\/public\//i.test(url)) {
+    return retry ? `${url}${url.includes('?') ? '&' : '?'}retry=${retry}` : url;
+  }
+  return `/api/catalog/factory/images?url=${encodeURIComponent(url)}${retry ? `&retry=${retry}` : ''}`;
+}

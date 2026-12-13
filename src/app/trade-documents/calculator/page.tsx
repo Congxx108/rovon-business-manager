@@ -1,4 +1,3 @@
-import { AppShell } from "@/components/app-shell";
 import { PackingCalculator } from "@/components/packing-calculator";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui";
@@ -17,7 +16,7 @@ export default async function PackingCalculatorPage() {
       : DEFAULT_CARTON_TEMPLATES;
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="装柜 / 拼箱 CBM 估算"
         description="谈单前快速核算货代拼箱体积（CBM）、毛重、空运泡重与 20GP / 40GP / 40HQ 整柜装载率。"
@@ -33,6 +32,6 @@ export default async function PackingCalculatorPage() {
         }
       />
       <PackingCalculator templates={templates} />
-    </AppShell>
+    </>
   );
 }

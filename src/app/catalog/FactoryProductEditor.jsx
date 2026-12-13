@@ -4,7 +4,7 @@ import { FACTORY_GENDERS, factoryGender, FEATURES, emptyVariant, usd } from '@/l
 import { FEATURE_PATHS } from '@/lib/catalog/factoryFeatureIcons';
 import { taxonomyOf, entryOptions } from '@/lib/catalog/factoryTaxonomy';
 import { FACTORY_SPEC_TYPES, factoryNumberingEnabled, factoryOrderCode, factorySpecType, factorySpecsLocked, inferFactorySpecs, skuCatalogText, validFactorySpecs } from '@/lib/catalog/factorySku';
-const imageSrc = url => `/api/catalog/factory/images?url=${encodeURIComponent(url)}`;
+import { factoryImageSrc as imageSrc } from '@/lib/catalog/catalogAssetUrl';
 const SPEC_CHOICES = [{ key: '', zh: '单规格' }, ...Object.entries(FACTORY_SPEC_TYPES).map(([key, type]) => ({ key, zh: type.zh }))];
 const SPEC_MEASUREMENTS = [
   { key: 'l', label: 'L 长度（cm）' },

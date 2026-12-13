@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Plus, RefreshCw, Settings2, TrendingUp, X } from 'lucide-react';
 import { catalogFetch } from '@/lib/catalog/catalogSession';
+import { factoryImageSrc } from '@/lib/catalog/catalogAssetUrl';
 import { factoryProductLabel, factoryVariantLabel } from '@/lib/catalog/factorySku';
 import { factoryGender } from '@/lib/catalog/factoryCatalog';
 import { analyticsDimensions, categoryPriceBands, defaultAnalyticsFilters, filterAnalyticsProducts, listedFactoryProducts, normalizePriceBands, priceBandLabel, quoteInfo, share } from '@/lib/catalog/factoryAnalytics';
@@ -131,7 +132,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
     </section>
     {drill && <section className="f-panel f-section f-analytics-details" ref={detailsRef} aria-label="统计款式明细"><div className="f-title"><div><h2>{drill.title}</h2><p className="f-help" data-testid="analytics-detail-count">匹配 {details.length} 款，保留全部尺寸与报价。</p></div><button className="f-button" onClick={() => setDrill(null)}><X size={16} />关闭明细</button></div>
       <div className="f-detail-grid">{details.slice(currentPage * 24, currentPage * 24 + 24).map(({ p, gender, info }) => <article className="f-detail-card" key={p.id}>
-        {p.mainImage ? <img loading="lazy" src={`/api/catalog/factory/images?url=${encodeURIComponent(p.mainImage)}`} alt={`${p.sku || '产品'}主图`} /> : <div className="f-detail-image-empty">待补主图</div>}
+        {p.mainImage ? <img loading="lazy" src={factoryImageSrc(p.mainImage)} alt={`${p.sku || '产品'}主图`} /> : <div className="f-detail-image-empty">待补主图</div>}
         <div><strong>{factoryProductLabel(p, registry)}</strong><small>{label(dims.categories, p.category)} · {label(dims.materials, p.material)} · {label(dims.genders, gender)}</small><p>起价 {priceText(info.min)}</p>
           {(p.variants || []).map((v, i) => <small key={i}>{factoryVariantLabel(p, v) || `尺寸 ${i + 1}`}：{priceText(v.priceCny !== null && v.priceCny !== undefined && Number(v.priceCny) > 0 ? Number(v.priceCny) : null)}</small>)}
           {(info.crossBand || info.incomplete) && <p className="f-help">{info.crossBand ? '跨价格段 ' : ''}{info.incomplete ? '报价待完善' : ''}</p>}

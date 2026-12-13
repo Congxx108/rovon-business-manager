@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
+import { after } from "next/server";
 import { getCatalogShareByToken, recordShareEvent } from "@/lib/catalog/catalogShareRepository";
+import { isSupabaseMode } from "@/lib/catalog/dataSource";
 import { buildPublicSharePayload, checkShareAccess } from "@/lib/catalog/catalogShareResolver";
 import { SHARE_BLOCK_MESSAGES, shareCookieName } from "@/lib/catalog/shareSecurity";
 import { catalogPublicOrigin } from "@/lib/catalog/public-origin";
@@ -84,7 +86,11 @@ export default async function SharedCatalogPage({ params }: PageProps<"/c/[token
   if (!payload) {
     return <ShareBlockedView title="Catalog Unavailable" en="This catalog is no longer available. Please ask ROVON for a new link." zh="此手册的分享范围已失效，请联系销售重新发送。" />;
   }
-  await recordShareEvent(share, { eventType: "view" }).catch(() => {});
+  if (isSupabaseMode() && !share.maxViews) {
+    after(() => recordShareEvent(share, { eventType: "view" }).catch(() => {}));
+  } else {
+    await recordShareEvent(share, { eventType: "view" }).catch(() => {});
+  }
 
   return <ShareCatalogClient data={payload} />;
 }

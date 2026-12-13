@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import path from 'node:path';
-import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
+import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, upsertRows, patchRows, deleteRows, supabaseFetch } from '@/lib/catalog/supabaseRest';
+import { readLocalJson, writeLocalJson } from '@/lib/catalog/localStore';
 import { normalizeFactoryFilters, defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
 import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
@@ -17,25 +16,6 @@ import {
 
 const SHARES_FILE = 'catalog-shares.json';
 const VIEWS_FILE = 'catalog-share-views.json';
-
-async function readLocalJson(fileName, fallback) {
-  try {
-    const value = JSON.parse(await readFile(path.join(catalogLocalRoot(), fileName), 'utf8'));
-    return value ?? fallback;
-  } catch (e) {
-    if (e.code === 'ENOENT') return fallback;
-    throw e;
-  }
-}
-
-async function writeLocalJson(fileName, value) {
-  const dir = catalogLocalRoot();
-  await mkdir(dir, { recursive: true });
-  const target = path.join(dir, fileName);
-  const tmp = `${target}.${randomUUID()}.tmp`;
-  await writeFile(tmp, JSON.stringify(value, null, 2) + '\n', 'utf8');
-  await rename(tmp, target);
-}
 
 function fromShareRow(row) {
   return {
@@ -296,6 +276,43 @@ export async function listCatalogShares() {
   }
 }
 
+export async function listCatalogSharesForCustomer(customerId, contactKey = '') {
+  if (!isSupabaseMode()) {
+    const shares = await listCatalogShares();
+    return shares.filter(share =>
+      share.customerId ? share.customerId === customerId
+        : Boolean(contactKey && share.customerContact && String(share.customerContact).trim())
+    );
+  }
+  try {
+    const baseQuery = 'select=*&order=created_at.desc,id.desc&limit=100';
+    const filter = contactKey
+      ? `or=(customer_id.eq.${encodeURIComponent(customerId)},customer_id.is.null)`
+      : `customer_id=eq.${encodeURIComponent(customerId)}`;
+    let shareRows;
+    try {
+      shareRows = await readTable('catalog_share_links', `${baseQuery}&published_preset_id=is.null&${filter}`);
+    } catch (error) {
+      if (!missingPublicationColumn(error)) throw error;
+      shareRows = await readTable('catalog_share_links', `${baseQuery}&${filter}`);
+    }
+    const shares = shareRows.map(fromShareRow);
+    if (!shares.length) return [];
+    const ids = shares.map(s => s.id).join(',');
+    const eventRows = await readTable(
+      'catalog_share_views',
+      `select=share_id,event_type,product_sku&share_id=in.(${ids})&order=created_at.desc&limit=1000`
+    );
+    const statsMap = summarizeEventsByShare(eventRows);
+    return shares.map(share => sanitizeAdminShare(share, statsMap.get(share.id)));
+  } catch (e) {
+    if (/catalog_share_/i.test(String(e?.message || '')) && /does not exist|schema cache|Could not find|404|PGRST205/i.test(String(e?.message || ''))) {
+      return [];
+    }
+    throw e;
+  }
+}
+
 export async function getCatalogShareById(id) {
   if (!id || typeof id !== 'string') return null;
   if (!isSupabaseMode()) {
@@ -542,7 +559,7 @@ export async function recordShareEvent(share, { eventType, productId = null, pro
     });
     return event;
   }
-  await supabaseFetch('/rest/v1/catalog_share_views', {
+  const insertEvent = supabaseFetch('/rest/v1/catalog_share_views', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
     body: JSON.stringify({
@@ -556,10 +573,15 @@ export async function recordShareEvent(share, { eventType, productId = null, pro
     }),
   });
   if (eventType === 'view') {
-    await patchRows('catalog_share_links', `id=eq.${encodeURIComponent(share.id)}`, {
-      view_count: Number(share.viewCount || 0) + 1,
-      last_viewed_at: now,
-    });
+    await Promise.all([
+      insertEvent,
+      patchRows('catalog_share_links', `id=eq.${encodeURIComponent(share.id)}`, {
+        view_count: Number(share.viewCount || 0) + 1,
+        last_viewed_at: now,
+      }),
+    ]);
+  } else {
+    await insertEvent;
   }
   return event;
 }

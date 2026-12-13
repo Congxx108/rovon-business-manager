@@ -4,6 +4,7 @@ import { ImagePlus } from 'lucide-react';
 import { MATERIAL_TYPEFACES, TEXT_ROLES, LAYOUT_FIELDS, THEME_FIELDS, defaultMaterialTheme, DEFAULT_TYPOGRAPHY, DEFAULT_LAYOUT } from '@/lib/catalog/factoryAppearance';
 
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
+import { factoryImageSrc } from '@/lib/catalog/catalogAssetUrl';
 
 export default function AppearanceEditor({settings,onChange,busy,dirty,fontStatus,templateCategory,onTemplateCategory,upload,clearTemplate,onPreview}){
   const { categories: FACTORY_CATEGORIES, materials: MATERIALS } = taxonomyOf(settings);
@@ -37,7 +38,7 @@ export default function AppearanceEditor({settings,onChange,busy,dirty,fontStatu
       <label className="f-toc-option"><input type="checkbox" aria-label="当前品类自动目录" disabled={busy} checked={settings.categoryOptions[templateCategory].autoContents} onChange={e=>onChange('categoryOptions',{...settings.categoryOptions,[templateCategory]:{...settings.categoryOptions[templateCategory],autoContents:e.target.checked}})}/> 为{category.zh}生成独立目录与采购说明页（位于第 2 页之后）</label>
       <div className="f-template-grid">{[['cover','封面（整页）','第 1 页'],['about','产品手册介绍页（整页）','第 2 页'],['backCover','结尾页（整页）','最后一页']].map(([slot,name,position])=>{
         const url=settings.templates?.[templateCategory]?.[slot],info=settings.templateInfo?.[templateCategory]?.[slot];
-        return <div className="f-template-slot" key={templateCategory+slot}><h3>{name}</h3><small>{position}</small>{url?<a href={'/api/catalog/factory/images?url='+encodeURIComponent(url)} target="_blank" rel="noreferrer"><img className="f-template" src={'/api/catalog/factory/images?url='+encodeURIComponent(url)} alt={category.zh+name}/></a>:<div className="f-template-blank">空白页</div>}
+        return <div className="f-template-slot" key={templateCategory+slot}><h3>{name}</h3><small>{position}</small>{url?<a href={factoryImageSrc(url)} target="_blank" rel="noreferrer"><img className="f-template" src={factoryImageSrc(url)} alt={category.zh+name}/></a>:<div className="f-template-blank">空白页</div>}
           {info&&<p className="f-help">{info.width} × {info.height} · {info.format.toUpperCase()}{Math.abs(info.width/info.height-.75)>.01?' · 等比居中，边缘留白':''}{info.height<1600?' · 分辨率偏低，建议换用更清晰原图':''}</p>}
           <label className="f-button"><ImagePlus size={16}/>{url?'替换':'上传'}{name}<input aria-label={'上传'+name} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy||dirty} onChange={e=>{upload(e.target.files[0],slot);e.target.value='';}}/></label>
           {url&&<button className="f-button" disabled={busy||dirty} onClick={()=>clearTemplate(slot)}>清除{name}</button>}

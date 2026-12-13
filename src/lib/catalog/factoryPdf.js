@@ -57,11 +57,20 @@ export async function createCombinedFactoryPdf(products,settings,options={}){
   if(!taxonomyOf(settings).categories.some(c=>c.key===templateCategory))throw new Error('请选择有效的合册模板品类。');
   return createCatalogDocument(products,settings,targets,templateCategory,{...options,filters,combined:true});
 }
+const watermarkFontCache = new Map();
 async function resolveWatermarkFont(doc, fonts, text) {
   if (!text) return null;
   if (!/[^\x20-\x7E\u00A0-\u00FF\u00B7\u2013\u2014]/.test(text)) return fonts.bold;
-  const bytes = await readFile(path.join(process.cwd(), 'assets/trade-documents/NotoSansSC-Regular.ttf'));
-  return doc.embedFont(bytes);
+  const fullPath = path.join(process.cwd(), 'assets/trade-documents/NotoSansSC-Regular.ttf');
+  let pending = watermarkFontCache.get(fullPath);
+  if (!pending) {
+    pending = readFile(fullPath).catch(err => {
+      watermarkFontCache.delete(fullPath);
+      throw err;
+    });
+    watermarkFontCache.set(fullPath, pending);
+  }
+  return doc.embedFont(await pending);
 }
 
 function drawPageWatermark(page, font, text) {

@@ -1,6 +1,5 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { notFound } from "next/navigation";
-import { AppShell } from "@/components/app-shell";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
 import { OrderAttachmentsPanel } from "@/components/order-attachments-panel";
@@ -37,7 +36,7 @@ export default async function EditOrderPage({
   const cancelAction = markOrderCancelled.bind(null, id);
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="编辑订单"
         description="修改订单后会自动刷新客户统计。删除订单暂不做物理删除，请使用取消/退款标记。"
@@ -224,7 +223,7 @@ export default async function EditOrderPage({
           </div>
         </form>
       ) : null}
-    </AppShell>
+    </>
   );
 }
 

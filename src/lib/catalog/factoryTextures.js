@@ -6,13 +6,26 @@ import { readCustomTexture } from '@/lib/catalog/factoryTextureRepository';
 // Decorative stock references only. Never infer a product's material from them.
 export const TEXTURE_STRIP = Object.freeze({ width: 128, height: 25, top: 14 });
 export const TEXTURE_FILES = Object.freeze({pu:'pu',coated_oxford:'coated',oxford:'oxford',nylon:'nylon'});
+const textureAssetCache = new Map();
+function readCachedTextureAsset(fileName) {
+  const fullPath = path.join(process.cwd(), 'assets/textures', fileName);
+  let pending = textureAssetCache.get(fullPath);
+  if (!pending) {
+    pending = readFile(fullPath).catch(err => {
+      textureAssetCache.delete(fullPath);
+      throw err;
+    });
+    textureAssetCache.set(fullPath, pending);
+  }
+  return pending;
+}
 export async function readBuiltinTexture(key) {
   if (!Object.hasOwn(TEXTURE_FILES, key)) throw new Error('Unknown texture theme');
   const file = TEXTURE_FILES[key];
-  return readFile(path.join(process.cwd(), 'assets/textures', `${file}-texture-swatch.png`));
+  return readCachedTextureAsset(`${file}-texture-swatch.png`);
 }
 export async function attachTextureCredits(doc) {
-  await doc.attach(await readFile(path.join(process.cwd(),'assets/textures/CREDITS_AND_LICENSES.md')),'TEXTURE_CREDITS_AND_LICENSES.md',{
+  await doc.attach(await readCachedTextureAsset('CREDITS_AND_LICENSES.md'),'TEXTURE_CREDITS_AND_LICENSES.md',{
     mimeType:'text/markdown',description:'Decorative stock texture authors, sources, adaptation licences and material caveats. Not ROVON material samples.'
   });
   doc.setSubject([doc.getSubject(),'Decorative stock textures are mood references only, not actual ROVON material samples. Authors, source links and licences: attached TEXTURE_CREDITS_AND_LICENSES.md.'].filter(Boolean).join(' '));

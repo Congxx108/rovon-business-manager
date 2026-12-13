@@ -87,6 +87,32 @@ function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | nu
   return groups;
 }
 
+export function ShellMain({
+  children,
+  wide,
+  maxWidthClassName,
+}: {
+  children: React.ReactNode;
+  wide?: boolean;
+  maxWidthClassName?: string;
+}) {
+  const pathname = usePathname();
+  const widthClass =
+    maxWidthClassName ??
+    (wide
+      ? "max-w-none"
+      : pathname === "/orders"
+        ? "max-w-[2240px]"
+        : pathname === "/customers"
+          ? "max-w-none"
+          : "max-w-[1480px]");
+  return (
+    <main id="main-content" className={`mx-auto w-full ${widthClass} px-4 py-6 md:px-8 md:py-8`}>
+      {children}
+    </main>
+  );
+}
+
 export function ShellLink({ href, module, ...props }: Omit<ComponentPropsWithoutRef<"a">, "href"> & {
   href: string;
   module?: CatalogModule;

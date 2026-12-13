@@ -21,25 +21,16 @@ import ProductImage, { ProductImagePreviewProvider } from './ProductImage';
 import FactoryCurrenciesEditor, { FactoryCurrencySelection, CurrencyPlanSummary } from './FactoryCurrencies';
 import { DEFAULT_CURRENCY_SELECTION, resolveCurrencyPlan, formatCurrencyPrice } from '@/lib/catalog/factoryCurrencies';
 import { CatalogPresetsBar, CatalogShareModal, CatalogSharesPanel } from './CatalogPresetsShares';
+import { factoryImageSrc as imageSrc } from '@/lib/catalog/catalogAssetUrl';
+import { compressImageInBrowser } from '@/lib/catalog/browserImage';
 const LegacyCatalog = dynamic(() => import('./LegacyCatalog'), { loading: () => <p>加载尾货女包…</p> });
 const FactoryAnalytics = dynamic(() => import('./FactoryAnalytics'), { loading: () => <p>加载产品结构统计…</p> });
 const FactoryOrderEditor = dynamic(() => import('./FactoryOrderEditor'), { loading: () => <div className="f-overlay"><p className="f-panel f-section">正在打开出册顺序…</p></div> });
 async function api(url, options) { const r = await fetch(url, options); const data = await r.json(); if (!r.ok) throw Object.assign(new Error(data.error || '操作失败，请重试。'), { status: r.status }); return data; }
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const label = (list, key) => list.find(x => x.key === key)?.zh || key;
-const imageSrc = url => `/api/catalog/factory/images?url=${encodeURIComponent(url)}`;
-async function prepareImage(file) {
-  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error('请选择 20MB 内 JPG、PNG 或 WebP 原图。');
-  const bitmap = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
-    const canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width*scale); canvas.height = Math.round(bitmap.height*scale);
-    const context = canvas.getContext('2d'); context.fillStyle = '#ffffff'; context.fillRect(0,0,canvas.width,canvas.height); context.drawImage(bitmap,0,0,canvas.width,canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',0.9));
-    if (!blob || blob.size > 3*1024*1024) throw new Error('图片压缩后仍超过 3MB，请使用较小图片。');
-    return new File([blob],'product.jpg',{type:'image/jpeg'});
-  } finally { bitmap.close(); }
-}
+
+const prepareImage = file => compressImageInBrowser(file, { allowedTypes: ['image/jpeg', 'image/png', 'image/webp'], invalidTypeMessage: '请选择 20MB 内 JPG、PNG 或 WebP 原图。', maxInputBytes: 20 * 1024 * 1024, maxWidth: 1600, maxHeight: 1600, quality: 0.9, maxOutputBytes: 3 * 1024 * 1024, maxOutputMessage: '图片压缩后仍超过 3MB，请使用较小图片。', fileName: 'product.jpg' });
 
 async function uploadCompressedImage(file) {
   const form = new FormData();
@@ -47,13 +38,19 @@ async function uploadCompressedImage(file) {
   return api('/api/catalog/factory/images', { method: 'POST', body: form });
 }
 
-export default function CatalogWorkspace({ userId, directTemplateUpload, shareCustomer, publicOrigin }) {
+/** @param {{ userId: string, directTemplateUpload?: boolean, shareCustomer?: any, publicOrigin?: string, initialData?: any }} props */
+export default function CatalogWorkspace({ userId, directTemplateUpload, shareCustomer, publicOrigin, initialData = null }) {
+  const initialSettings = useMemo(() => (
+    initialData ? normalizeAppearance({ ...initialData.rawSettings, registry: initialData.taxonomy.registry }) : null
+  ), []);
+  const initialCategories = initialData?.taxonomy?.registry?.categories || [];
+  const defaultCategoryKey = initialCategories.some(c => c.key === 'travel') ? 'travel' : (initialCategories[0]?.key || 'travel');
   const { module: tab, activateModule, bind } = useCatalogNavigation();
-  const [products, setProducts] = useState([]), [settings, setSettings] = useState(null);
-  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false);
-  const [analyticsConfig, setAnalyticsConfig] = useState(null), [analyticsDirty, setAnalyticsDirty] = useState(false);
-  const [taxonomyConfig, setTaxonomyConfig] = useState(null), [taxonomyDirty, setTaxonomyDirty] = useState(false);
-  const [orderConfig, setOrderConfig] = useState(null), [orderOpen, setOrderOpen] = useState(false), [orderDirty, setOrderDirty] = useState(false);
+  const [products, setProducts] = useState(() => initialData?.products || []), [settings, setSettings] = useState(() => initialSettings);
+  const [loading, setLoading] = useState(() => !initialData), [busy, setBusy] = useState(false);
+  const [analyticsConfig, setAnalyticsConfig] = useState(() => initialData?.analytics || null), [analyticsDirty, setAnalyticsDirty] = useState(false);
+  const [taxonomyConfig, setTaxonomyConfig] = useState(() => initialData?.taxonomy || null), [taxonomyDirty, setTaxonomyDirty] = useState(false);
+  const [orderConfig, setOrderConfig] = useState(() => initialData?.order || null), [orderOpen, setOrderOpen] = useState(false), [orderDirty, setOrderDirty] = useState(false);
   const reportOrderDirty = useCallback(value => setOrderDirty(value), []);
   const reportTaxonomyDirty = useCallback(value => setTaxonomyDirty(value), []);
   const registry = useMemo(() => taxonomyOf(settings), [settings?.registry]);
@@ -62,7 +59,7 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
   const catalogLabel = key => key === 'combined' ? '多品类合并手册' : label(FACTORY_CATEGORIES, key);
   const reportAnalyticsDirty = useCallback(value => setAnalyticsDirty(value), []);
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [filters, setFilters] = useState(() => ({ ...defaultFactoryFilters(), search: '', status: 'listed' }));
+  const [filters, setFilters] = useState(() => ({ ...defaultFactoryFilters(initialSettings || undefined), search: '', status: 'listed' }));
   const [draft, setDraft] = useState(null), [baseline, setBaseline] = useState('');
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]), [deleteTargets, setDeleteTargets] = useState(null);
@@ -74,18 +71,18 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
   const exportSet = useMemo(() => new Set(exportIds), [exportIds]);
   const [selectionStorageError, setSelectionStorageError] = useState(false);
   const [deleteProgress, setDeleteProgress] = useState('');
-  const [savedSettings, setSavedSettings] = useState('');
+  const [savedSettings, setSavedSettings] = useState(() => (initialSettings ? JSON.stringify(initialSettings) : ''));
   const [settingsConflict, setSettingsConflict] = useState(false);
   const [omissions, setOmissions] = useState(false);
   const [exportMode, setExportMode] = useState('separate');
   const [exportCurrencies, setExportCurrencies] = useState(DEFAULT_CURRENCY_SELECTION);
-  const [combinedTemplateCategory, setCombinedTemplateCategory] = useState('travel');
+  const [combinedTemplateCategory, setCombinedTemplateCategory] = useState(defaultCategoryKey);
   const [pdfWatermark, setPdfWatermark] = useState('');
-  const [presets, setPresets] = useState([]), [activePresetId, setActivePresetId] = useState('');
-  const [shares, setShares] = useState([]), [shareModalOpen, setShareModalOpen] = useState(false);
+  const [presets, setPresets] = useState(() => initialData?.presets || []), [activePresetId, setActivePresetId] = useState('');
+  const [shares, setShares] = useState(() => initialData?.shares || []), [shareModalOpen, setShareModalOpen] = useState(false);
   const combining = (customSelection || !filters.category) && exportMode === 'combined';
   const perCategoryPrices = !customSelection && !filters.category && filters.priceMode === 'perCategory';
-  const [templateCategory, setTemplateCategory] = useState('travel'), [fontStatus, setFontStatus] = useState([]);
+  const [templateCategory, setTemplateCategory] = useState(defaultCategoryKey), [fontStatus, setFontStatus] = useState(() => initialData?.fonts || []);
   const [preview, setPreview] = useState(null), [progress, setProgress] = useState('');
   const [legacyActivity, setLegacyActivity] = useState({ busy: false, dirty: false });
   const legacyActivityRef = useRef(legacyActivity);
@@ -143,7 +140,21 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
     return result;
   }, [catalogSelection, settings, colors, exportCurrencies]);
   const selection = catalogSelection, { candidates } = catalogSelection;
-  useEffect(() => { setCatalogWorkspaceUser(userId); load(); return () => { for (const url of previewRef.current || []) URL.revokeObjectURL(url); }; }, [userId]);
+  const hydratedRef = useRef(Boolean(initialData));
+  useEffect(() => {
+    setCatalogWorkspaceUser(userId);
+    if (hydratedRef.current) {
+      hydratedRef.current = false;
+      if (selectionOwnerRef.current !== userId) {
+        let restored = [];
+        try { restored = restoreFactorySelection(window.sessionStorage, userId); } catch { setSelectionStorageError(true); }
+        setExportIds(restored); selectionOwnerRef.current = userId; setSelectionOwner(userId);
+      }
+    } else {
+      load();
+    }
+    return () => { for (const url of previewRef.current || []) URL.revokeObjectURL(url); };
+  }, [userId]);
   useEffect(() => {
     if (!selectionOwner) return;
     try { setSelectionStorageError(!persistFactorySelection(window.sessionStorage, selectionOwner, exportIds)); }

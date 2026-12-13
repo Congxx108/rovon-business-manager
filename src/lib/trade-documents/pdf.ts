@@ -10,6 +10,18 @@ type Template = typeof pi;
 type Note = { label: string; text: string };
 const templates = { pi, ci, packing };
 const assetDir = () => path.join(process.cwd(), "assets", "trade-documents");
+const tradeAssetCache = new Map<string, Promise<Buffer>>();
+function readCachedTradeAsset(fileName: string) {
+  let pending = tradeAssetCache.get(fileName);
+  if (!pending) {
+    pending = fs.readFile(path.join(assetDir(), fileName)).catch((err) => {
+      tradeAssetCache.delete(fileName);
+      throw err;
+    });
+    tradeAssetCache.set(fileName, pending);
+  }
+  return pending;
+}
 const blue = rgb(36 / 255, 72 / 255, 170 / 255);
 const color = (s: string) =>
   /^[a-f\d]{6}$/i.test(s)
@@ -309,13 +321,9 @@ export async function renderTradePdf(
       pdf.embedFont(StandardFonts.TimesRoman),
       pdf.embedFont(StandardFonts.TimesRomanBold),
       needsCjk
-        ? fs
-            .readFile(path.join(assetDir(), "NotoSansSC-Regular.ttf"))
-            .then((bytes) => pdf.embedFont(bytes))
+        ? readCachedTradeAsset("NotoSansSC-Regular.ttf").then((bytes) => pdf.embedFont(bytes))
         : pdf.embedFont(StandardFonts.Helvetica),
-      fs
-        .readFile(path.join(assetDir(), `${doc.document_type}-base.pdf`))
-        .then((bytes) => pdf.embedPdf(bytes, [0])),
+      readCachedTradeAsset(`${doc.document_type}-base.pdf`).then((bytes) => pdf.embedPdf(bytes, [0])),
     ]);
   const chooseFont = (
     text: string,
@@ -341,9 +349,11 @@ export async function renderTradePdf(
   ];
   if (imagePaths.length > 100) throw new Error("图片数量超出限制");
   const pictures = new Map<string, Awaited<ReturnType<typeof pdf.embedPng>>>();
+  const loadedImages = await Promise.all(
+    imagePaths.map(async (imagePath) => ({ imagePath, bytes: await imageReader(imagePath) })),
+  );
   let byteCount = 0;
-  for (const imagePath of imagePaths) {
-    const bytes = await imageReader(imagePath);
+  for (const { imagePath, bytes } of loadedImages) {
     byteCount += bytes.length;
     if (byteCount > 20000000)
       throw new Error("图片总大小超过 20 MB，请压缩图片");
