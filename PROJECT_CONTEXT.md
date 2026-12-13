@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步：2026-12-12
+> 最后同步 2026-12-13
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -8,6 +8,7 @@
 - **框架与库**：Next.js 16.2.9 (App Router / Turbopack)、React 19.2.4、TypeScript 5、Tailwind CSS 4、Recharts 3、lucide-react、pdf-lib + `@pdf-lib/fontkit`、sharp。
 - **认证与数据**：Supabase Auth（邮箱密码登录，`src/proxy.ts` 路由保护，放行 `/login`、`/c/[token]` 与 `/api/share/*`）；服务端统一通过 `getSupabaseAdminClient()`（`SUPABASE_SERVICE_ROLE_KEY`）读写 RLS 表。
 - **产品手册数据源**：`CATALOG_DATA_SOURCE=unified`（生产默认，复用经营库与已验证邮箱的 `catalog_staff` 授权）；本机隔离测试可用 `local` + `CATALOG_LOCAL_ROOT`。
+- **画册外链配置**。生产通过 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com` 生成对客地址，由后台服务端页面将校验后的 HTTPS 站点地址传入工作台。变量缺省时使用后台当前域名。两个正式域名共用项目、画册路由和数据。
 - **可选 AI 配置**：`AI_OCR_API_KEY`（或 `AI_HELPER_API_KEY` / `OPENAI_API_KEY`）、`AI_OCR_API_URL`、`AI_OCR_MODEL`。未配置时文本拆分走规则引擎、底单功能仅留档。
 
 ## 2. 路由与代码地图
@@ -38,8 +39,9 @@
 | --- | --- | --- |
 | 工作台与六项入口 | `/catalog?module=library\|catalog\|legacy\|analytics\|taxonomy\|settings` | `src/app/catalog/CatalogWorkspace.jsx`、`src/components/catalog-navigation.tsx`、`src/app/catalog/SessionRecovery.jsx` |
 | 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js` |
-| 目录预设与分享链接 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
-| 客户公开在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`src/app/api/share/[token]/{unlock,image,event,pdf}/route.js` |
+| 目录预设与客户专属分享 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
+| 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
+| 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`pdf` |
 | 结构统计与款号动销 | `/catalog?module=analytics`、`/api/catalog/factory/sales-insights` | `src/app/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts` |
 | 报价、PDF 与尾货 | `/api/catalog/factory/pdf`、`/catalog?module=legacy` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js`、`src/app/catalog/LegacyCatalog.jsx`、`pdfCatalog.js` |
 | 经营选款联动 | `/api/catalog/order-options` | `src/lib/catalog/sales-selection.ts`、`sales-selection-server.ts`、`src/components/catalog-picker.tsx` |
@@ -60,10 +62,11 @@
 - `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力与跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`）。
 - `public.save_order_with_catalog_items(...)`：事务内原子保存订单头、月度编号与货号明细。
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
+- `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 
 ### 3.3 Supabase Storage 私有/公有桶
 
-- `catalog-product-images`：工厂与尾货商品图。
+- `catalog-product-images` 存放工厂与尾货商品图，以及展厅头像和工厂现场照。展厅公开页面通过画册链接验证后取得当前配置的照片。
 - `catalog-template-assets` / `catalog-template-staging`：手册整页模板及 >4 MiB 大图限时中转桶（处理后清理，上限 20 MiB）。
 - `trade-document-files`（私有，服务端签发 300s 链接）：外贸单据商品图 (`images/`)、PDF 版本，以及订单凭证附件 (`order-attachments/<order_id>/`)。
 - `order-attachment-staging`（私有，单文件上限 8 MiB）。订单附件超过 4 MiB 时直传暂存桶。服务端复核文件类型和大小，保存附件记录后移除暂存对象。底单 OCR 读取已留档图片。
@@ -96,6 +99,7 @@
 24. `20261212153000_stage_order_attachments.sql` — 大附件私有暂存桶
 25. `20261212154000_business_dashboard_summary.sql` — 看板和款号动销数据库汇总
 26. `20261212155000_import_orders_atomically.sql` — CSV 订单与明细事务导入
+27. `20261212160000_catalog_preset_publications.sql` — 预设长期链接、发布版本、唯一约束与受限发布函数。增量升级，既有画册和预设保留。
 
 ## 4. 核心业务计算口径
 
@@ -123,6 +127,13 @@
 - **款号动销**。统一库通过 `factory_sales_insights_summary()` 汇总未取消订单的货号快照，同时显示明细关联覆盖率。隔离数据源沿用 `buildFactorySalesInsights()`。
 - **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
 
+### 4.5 在线画册、展厅与询价
+
+- `catalog_presets` 保存工作台草稿。长期画册的已发布内容存在 `catalog_share_links`，用 `published_preset_id` 和 `published_preset_updated_at` 识别预设及已发布版本。按筛选发布的链接会按发布条件读取当前上架货品及参考价，自选刊载范围由发布时的名单决定。已发布预设保留供暂停和恢复。
+- 长期画册免客户登录，无到期时间、查看次数上限或密码，使用品牌水印并关闭 PDF 下载。专属画册可关联客户，独立管理口令、有效期、查看次数和 PDF；固定款号且有有效期的专属画册可以锁定报价。
+- 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsapp` 与 `showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
+- 选品清单以浏览器本地存储保留，按站点与画册区分。WhatsApp 入口将手册标题、货号、数量和预估金额带入对话，顾客确认发送。没有可用号码时提供复制清单；点击统计用于衡量入口使用情况。
+
 ## 5. 回归测试索引
 
 `package.json` 中的专项测试脚本（均可在无真实库写入的隔离环境运行）：
@@ -131,7 +142,7 @@
 - `test:batch3` — 跟进到期分级、意向客户匹配键、WhatsApp 直链、PI 工厂定制字段
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
-- `test:factory-shares` — 目录预设、防扩散分享链接（密码/Cookie/范围/图片/事件/作废）、USD+CNY 默认展示、ASCII/CJK 水印 PDF
+- `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、WhatsApp 号码校验、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
 - `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出
 - `test:factory*` — 工厂产品校验、货号、筛选、分品类定价、自选、排序、多币种、结构统计、分类、纹理、删除与 PDF 排版

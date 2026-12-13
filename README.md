@@ -5,7 +5,7 @@
 ## 核心模块
 
 - **Dashboard 总览** (`/dashboard`)。首屏可直达已发未清、待收尾款、可安排发货和今日到期或逾期跟进列表。销售额、订单数、销量、均单额、趋势和国家排行按所选周期展示。
-- **产品与手册** (`/catalog`)：工厂产品库（发号/规格/颜色/人民币原价）、品类与材质、产品结构统计与款号动销复盘、尾货女包、目录预设、防扩散客户专属在线画册 (`/c/[token]`) 与可选水印 PDF。[操作说明](docs/PRODUCT_CATALOG.md)
+- **产品与手册** (`/catalog`)。维护工厂产品、货号、品类与材质、尾货和款号动销。常用预设可发布固定地址的长期画册，客户专属画册可设置有效期、访问密码与可选水印 PDF。两类在线画册均可滑动看图、选款并通过 WhatsApp 询价。[操作说明](docs/PRODUCT_CATALOG.md)
 - **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、多产品明细与看图选款、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
 - **外贸单据与装柜估算** (`/trade-documents`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器 (`/trade-documents/calculator`)。[单据规范](docs/TRADE_DOCUMENTS.md)
 - **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正）；提供追加式跟进时间线、到期提醒、WhatsApp 直达、历史报价/单据/分享与已购款号全景档案。
@@ -55,7 +55,7 @@ npx supabase db push
 
 已有库升级时，按顺序应用尚未执行的迁移。已登记分笔台账的订单会按现有台账重算收款状态；无分笔记录的旧订单保留原付款汇总。历史疑似重复客户保留各自档案，供人工核对。
 
-2026-12-12 全链路升级依次应用目录分享、分笔台账、客户跟进和附件基础四项迁移，再应用收发款保护至事务导入六项迁移。以目标库的迁移记录和实际表结构确认待执行项。生产早期手工建表的迁移记录可能不齐，应核对存量结构后再执行。[迁移清单](PROJECT_CONTEXT.md#34-迁移文件列表supabasemigrations)
+2026-12-12 全链路升级依次应用目录分享、分笔台账、客户跟进和附件基础四项迁移，再应用收发款保护至事务导入六项迁移。随后应用 `20261212160000_catalog_preset_publications.sql`，为常用预设增加长期发布能力，现有预设可按需发布。以目标库的迁移记录和实际表结构确认待执行项。生产早期手工建表的迁移记录可能不齐，应核对存量结构后再执行。[迁移清单](PROJECT_CONTEXT.md#34-迁移文件列表supabasemigrations)
 
 ## 构建与测试
 
@@ -70,8 +70,9 @@ npm run build
 ## 生产部署与账号
 
 - 推送 `main` 触发 Vercel 项目 `rovon-business-manager` 自动构建部署；需在 Vercel 配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CATALOG_DATA_SOURCE=unified`（及可选 AI 变量）。
-- 对客画册使用品牌子域时，先将 `catalog.rovonglobal.com` 绑定到此 Vercel 项目，按实际提示核对 DNS 和 HTTPS，再设置 Production 环境变量 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com` 并部署。新复制的链接使用品牌子域，旧域名下相同的 `/c/…` 地址仍可访问。正式验证包括画册页面、图片、密码页和 WhatsApp 入口。
+- 正式对客画册使用 `https://catalog.rovonglobal.com/c/<token>`。Vercel 项目已绑定该子域，Production 配置为 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com`。重建环境时先绑定并验证 DNS、HTTPS，再设置变量并部署。旧域名下相同的 `/c/…` 路径继续由同一应用处理。在本地留空该变量，分享链接使用打开后台时的站点地址。[上线记录](CHANGELOG.md#2026-12-12--工厂展厅和预设长期手册)
 - 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口，确认无效对客画册链接显示失效提示。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
+- 首次发客前，在「品牌与模板设置」保存带国家区号的业务 WhatsApp 号码，按需上传 Cason 头像和工厂现场照。在「常用手册预设」预览并发布一份手册，复制正式链接，在手机上核对选品清单和 WhatsApp 对话是否正确带入货号与数量。[画册操作与验收](docs/PRODUCT_CATALOG.md#配置展厅与验证询价)
 - 账号在 Supabase Dashboard → Authentication → Users 创建；开通产品手册权限需邮箱已验证并在 `catalog_staff` 表登记对应 Auth 用户 ID 且 `active = true`。
 - 每周从 `/orders` 和 `/customers` 导出 UTF-8 CSV 留底，批量导入或数据维护前先备份。
 
@@ -81,7 +82,7 @@ npm run build
 | --- | --- |
 | [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | 系统架构、路由与代码地图、数据库表/函数/迁移、业务计算口径 |
 | [AGENT.md](AGENT.md) | AI 与维护者交接规范、业务边界、开发与 UI 约束、排障速查 |
-| [docs/PRODUCT_CATALOG.md](docs/PRODUCT_CATALOG.md) | 工厂产品库、发号、预设、客户防扩散画册 `/c/[token]` 与动销复盘 |
+| [docs/PRODUCT_CATALOG.md](docs/PRODUCT_CATALOG.md) | 产品录入、预设长期手册、客户专属画册、Cason 展厅配置、WhatsApp 询价与动销复盘 |
 | [docs/TRADE_DOCUMENTS.md](docs/TRADE_DOCUMENTS.md) | PI/CI/装箱单、箱规模板、装柜 CBM 估算与 PDF 模板边界 |
 | [docs/ORDER_NUMBERING.md](docs/ORDER_NUMBERING.md) | 订单月度短编号、别名、CSV 导入与列表列宽规则 |
 | [docs/CATALOG_INTEGRATION.md](docs/CATALOG_INTEGRATION.md) | 2026-12-11 手册并库历史迁移与回退记录 |

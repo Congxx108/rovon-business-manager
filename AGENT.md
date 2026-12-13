@@ -26,6 +26,7 @@
    - 每次新增迁移后，必须明确提醒用户在 Supabase 执行最新 SQL（Vercel 不会自动跑迁移）。
 6. **防外流与密钥安全**：
    - 客户公开画册 `/c/[token]` 仅允许访问当前链接范围内的压缩图片与报价，禁止暴露未入选款式或后台路径。
+   - 预设长期手册应保留发布版本和原 Token。保存草稿不可隐式更新对客内容，重新发布不可解除暂停。展厅照片接口沿用画册访问校验。业务号码和实拍照在后台配置，示例与回归使用隔离数据。
    - 严禁提交 `.env.local`、真实业务 CSV、备份文件、含真实账号的模板原件。
 
 ## 3. UI 与交互约定
@@ -44,6 +45,8 @@
 | --- | --- |
 | Windows PowerShell 运行 `npm` 报错 | 执行策略拦截 `npm.ps1`，改用 `npm.cmd` 和 `npx.cmd`。 |
 | 页面提示未配置 / 报 `does not exist` | 核对 `.env.local` / Vercel 环境变量拼写（`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`），修改后重启服务；确认最新 SQL 迁移已在当前 Supabase 项目执行。 |
+| 复制出来的画册链接域名不对 | 核对 Vercel Production 的 `CATALOG_PUBLIC_ORIGIN` 和子域绑定。变量变更后要重新部署。 |
+| 客户页显示复制清单，没有 WhatsApp 入口 | 核对工厂「品牌与模板设置」里保存的含国家区号的业务号码。重新打开画册做验证。 |
 | 弹窗被固定操作列遮挡或被表格裁切 | Modal 必须 Portal 到 `document.body`，sticky 列保持低 z-index。 |
 | CSV 导入号码变成科学计数法或乱码 | 导入器已兼容 UTF-8 / GBK / GB18030 与常见表头别名；若 Excel 导出时已损失数字精度无法还原，须在源文件改文本格式后重导。 |
 | 本地预览切换构建报 `.next` 占用 | Windows 下运行 `next build` 前先停止本地 `next start` 进程。 |
