@@ -2,6 +2,11 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-13 — 对客画册 WhatsApp 分享预览
+
+- 画册增加英文 Open Graph 标题、简介和 `Direct Bag Factory` 分享图。沿用官网暗色风格，使用 Cason 在车间检查包袋的实拍。对客页面首份 HTML 使用 `lang="en"`，经营后台继续使用 `zh-CN`。
+- 识别到的 WhatsApp／Meta 抓取和 `HEAD` 不占用浏览额度。隔离 HTTP 回归已验证元数据、图片、语言声明和画册权限。正式域名部署后核对手机端聊天卡片。[验收步骤](docs/PRODUCT_CATALOG.md#whatsapp-链接预览)
+
 ## 2026-12-12 — 工厂展厅和预设长期手册
 
 - **正式发布**。生产库已应用 `20261212160000_catalog_preset_publications.sql`，保留既有产品与预设。版本 `45f1da0` 已上线，品牌子域完成 HTTPS 验证。新复制的链接通过 Production 的 `CATALOG_PUBLIC_ORIGIN` 使用 `catalog.rovonglobal.com`，原 Vercel 地址与品牌子域继续处理同一套画册路由。[正式部署](https://vercel.com/casoncong-s-projects/rovon-business-manager/75xJsiAAJofKa2Spc252eYgtDHCk)

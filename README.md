@@ -63,6 +63,7 @@ npx supabase db push
 npx tsc --noEmit
 npm run lint
 npm run build
+npm run test:share-preview
 ```
 
 专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`）见 `package.json`。
@@ -73,6 +74,7 @@ npm run build
 - 正式对客画册使用 `https://catalog.rovonglobal.com/c/<token>`。Vercel 项目已绑定该子域，Production 配置为 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com`。重建环境时先绑定并验证 DNS、HTTPS，再设置变量并部署。旧域名下相同的 `/c/…` 路径继续由同一应用处理。在本地留空该变量，分享链接使用打开后台时的站点地址。[上线记录](CHANGELOG.md#2026-12-12--工厂展厅和预设长期手册)
 - 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口，确认无效对客画册链接显示失效提示。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
 - 首次发客前，在「品牌与模板设置」保存带国家区号的业务 WhatsApp 号码，按需上传 Cason 头像和工厂现场照。在「常用手册预设」预览并发布一份手册，复制正式链接，在手机上核对选品清单和 WhatsApp 对话是否正确带入货号与数量。[画册操作与验收](docs/PRODUCT_CATALOG.md#配置展厅与验证询价)
+- 变更分享卡片后，从品牌域名核对画册 HTML 的 Open Graph 字段和 JPEG 可访问性，再用一条新测试链接检查 WhatsApp 实际聊天预览。[链接预览验收](docs/PRODUCT_CATALOG.md#whatsapp-链接预览)
 - 账号在 Supabase Dashboard → Authentication → Users 创建；开通产品手册权限需邮箱已验证并在 `catalog_staff` 表登记对应 Auth 用户 ID 且 `active = true`。
 - 每周从 `/orders` 和 `/customers` 导出 UTF-8 CSV 留底，批量导入或数据维护前先备份。
 

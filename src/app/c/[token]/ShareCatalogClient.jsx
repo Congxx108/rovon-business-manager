@@ -240,7 +240,7 @@ export function ShareBlockedView({ title, en, zh }) {
         </p>
         <h1 className="mt-2 text-xl font-semibold tracking-tight text-[#231D1A]">{title}</h1>
         <p className="mt-3 text-sm leading-6 text-[#5E544D]">{en}</p>
-        <p className="mt-1.5 text-xs leading-5 text-[#8A7F76]">{zh}</p>
+        <p lang="zh-CN" className="mt-1.5 text-xs leading-5 text-[#8A7F76]">{zh}</p>
       </div>
     </main>
   );
@@ -298,7 +298,7 @@ export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
           access password to view styles and factory pricing.
         </p>
         <label className="mt-5 block text-xs font-medium text-[#5E544D]">
-          Access Password / 访问密码
+          Access Password / <span lang="zh-CN">访问密码</span>
           <input
             type="password"
             autoFocus

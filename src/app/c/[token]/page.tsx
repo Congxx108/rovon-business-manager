@@ -1,24 +1,54 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getCatalogShareByToken, recordShareEvent } from "@/lib/catalog/catalogShareRepository";
 import { buildPublicSharePayload, checkShareAccess } from "@/lib/catalog/catalogShareResolver";
 import { SHARE_BLOCK_MESSAGES, shareCookieName } from "@/lib/catalog/shareSecurity";
+import { catalogPublicOrigin } from "@/lib/catalog/public-origin";
 import ShareCatalogClient, { ShareBlockedView, SharePasswordGate } from "./ShareCatalogClient";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export const metadata: Metadata = {
-  title: "ROVON Wholesale Catalog",
-  description: "Private wholesale bag catalog shared by ROVON.",
-  robots: { index: false, follow: false },
-};
+const title = "ROVON Bag Factory | Wholesale Catalog";
+const description = "Browse wholesale bags direct from our Baigou factory and share your shortlist with Cason.";
+const previewAgent = /\b(?:WhatsApp|facebookexternalhit|Facebot|meta-externalagent|meta-externalfetcher)\b/i;
 
-export default async function SharedCatalogPage({
-  params,
-}: {
-  params: Promise<{ token: string }>;
-}) {
+export async function generateMetadata({ params }: PageProps<"/c/[token]">): Promise<Metadata> {
+  const { token } = await params;
+  const origin = catalogPublicOrigin() || "https://catalog.rovonglobal.com";
+  return {
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: {
+      title,
+      description,
+      url: new URL(`/c/${encodeURIComponent(token)}`, origin),
+      siteName: "CASON / ROVON",
+      locale: "en_US",
+      type: "website",
+      images: [{
+        url: new URL("/showroom/rovon-wholesale-catalog-v1.jpg", origin),
+        type: "image/jpeg",
+        width: 1200,
+        height: 630,
+        alt: "Cason inspecting bags on the ROVON factory floor in Baigou, China",
+      }],
+    },
+  };
+}
+
+export default async function SharedCatalogPage({ params }: PageProps<"/c/[token]">) {
+  // Give preview agents brand copy only, without looking up a share or using a customer visit.
+  if (previewAgent.test((await headers()).get("user-agent") || "")) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 text-[#231D1A]">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        <p className="mt-2">{description}</p>
+      </main>
+    );
+  }
+
   const { token } = await params;
   const share = await getCatalogShareByToken(token);
   const cookieStore = await cookies();

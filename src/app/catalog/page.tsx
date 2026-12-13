@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { authorizeCatalogUser } from "@/lib/catalog/auth";
 import { catalogEnabled, getDataSource } from "@/lib/catalog/dataSource";
 import { catalogModule } from "@/lib/catalog/navigation";
+import { catalogPublicOrigin } from "@/lib/catalog/public-origin";
 import { getCustomerById } from "@/lib/data";
 import { isItemId } from "@/lib/catalog/sales-selection";
 import CatalogWorkspace from "./CatalogWorkspace";
@@ -15,18 +16,6 @@ import "./catalog.css";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "ROVON 产品手册工作台" };
-
-function catalogPublicOrigin() {
-  try {
-    const url = new URL(process.env.CATALOG_PUBLIC_ORIGIN || "");
-    if (url.protocol === "https:" && url.pathname === "/" && !url.username && !url.password && !url.search && !url.hash) {
-      return url.origin;
-    }
-  } catch {
-    return "";
-  }
-  return "";
-}
 
 export default async function CatalogPage({ searchParams }: PageProps<"/catalog">) {
   if (!catalogEnabled()) notFound();

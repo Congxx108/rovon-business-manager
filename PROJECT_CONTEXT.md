@@ -42,6 +42,7 @@
 | 目录预设与客户专属分享 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
 | 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`pdf` |
+| WhatsApp 链接预览 | `/c/[token]`、`/showroom/rovon-wholesale-catalog-v1.jpg` | `page.tsx` 生成品牌 Open Graph 字段，静态 JPEG 位于 `public/showroom/`，`src/proxy.ts` 与根布局设置首份 HTML 的语言 |
 | 结构统计与款号动销 | `/catalog?module=analytics`、`/api/catalog/factory/sales-insights` | `src/app/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts` |
 | 报价、PDF 与尾货 | `/api/catalog/factory/pdf`、`/catalog?module=legacy` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js`、`src/app/catalog/LegacyCatalog.jsx`、`pdfCatalog.js` |
 | 经营选款联动 | `/api/catalog/order-options` | `src/lib/catalog/sales-selection.ts`、`sales-selection-server.ts`、`src/components/catalog-picker.tsx` |
@@ -133,6 +134,7 @@
 - 长期画册免客户登录，无到期时间、查看次数上限或密码，使用品牌水印并关闭 PDF 下载。专属画册可关联客户，独立管理口令、有效期、查看次数和 PDF；固定款号且有有效期的专属画册可以锁定报价。
 - 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsapp` 与 `showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
 - 选品清单以浏览器本地存储保留，按站点与画册区分。WhatsApp 入口将手册标题、货号、数量和预估金额带入对话，顾客确认发送。没有可用号码时提供复制清单；点击统计用于衡量入口使用情况。
+- 画册 Open Graph 元数据使用公开品牌文案与照片，绝对地址沿生产品牌域名配置。识别到的 WhatsApp 和 Meta 预览客户端只得到品牌页面，不读画册数据、不写浏览事件。`HEAD` 在代理层返回无正文响应。普通浏览仍沿用访问校验和成功渲染后的计数。该改动无需数据库迁移。
 
 ## 5. 回归测试索引
 
@@ -143,6 +145,7 @@
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、WhatsApp 号码校验、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
+- `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
 - `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出
 - `test:factory*` — 工厂产品校验、货号、筛选、分品类定价、自选、排序、多币种、结构统计、分类、纹理、删除与 PDF 排版

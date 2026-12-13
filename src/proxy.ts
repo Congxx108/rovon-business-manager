@@ -12,20 +12,39 @@ const protectedPrefixes = [
   "/catalog",
 ];
 
+function forwardPage(request: NextRequest, language: "en" | "zh-CN") {
+  const headers = new Headers(request.headers);
+  headers.set("x-rovon-page-language", language);
+  return NextResponse.next({ request: { headers } });
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname.startsWith("/c/")) {
+    if (request.method === "HEAD") {
+      return new NextResponse(null, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Content-Language": "en",
+          "Content-Type": "text/html; charset=utf-8",
+          "X-Robots-Tag": "noindex, nofollow",
+        },
+      });
+    }
+    return forwardPage(request, "en");
+  }
   const isLogin = pathname === "/login";
   const isProtected = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
-  if (!isLogin && !isProtected) return NextResponse.next();
+  if (!isLogin && !isProtected) return forwardPage(request, "zh-CN");
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) {
-    return isProtected ? NextResponse.redirect(new URL("/login", request.url)) : NextResponse.next();
+    return isProtected ? NextResponse.redirect(new URL("/login", request.url)) : forwardPage(request, "zh-CN");
   }
 
-  let response = NextResponse.next({ request });
+  let response = forwardPage(request, "zh-CN");
   const supabase = createServerClient(supabaseUrl, anonKey, {
     cookies: {
       getAll() {
@@ -33,7 +52,7 @@ export async function proxy(request: NextRequest) {
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
+        response = forwardPage(request, "zh-CN");
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
       },
     },
@@ -59,6 +78,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
+    "/c/:token",
     "/login",
     "/dashboard/:path*",
     "/orders/:path*",
