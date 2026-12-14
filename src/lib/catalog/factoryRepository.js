@@ -13,7 +13,7 @@ import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 import { factoryNumberingCategory, factoryNumberingEnabled, factorySkuReserved, factorySpecsLocked, isFactorySku, nextFactorySku, validFactorySpecs } from '@/lib/catalog/factorySku';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
 import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage';
-import { normalizeWhatsAppDigits } from '@/lib/catalog/shareSecurity';
+import { defaultWhatsAppCode, normalizeWhatsAppChannels, normalizeWhatsAppDigits, validateWhatsAppChannels } from '@/lib/catalog/whatsappChannels';
 
 const root = () => catalogLocalRoot();
 const fromRow = r => ({ ...r.data, id: r.id, sku: r.sku || '', category: r.category, material: r.material, listed: r.listed, createdAt: r.created_at, updatedAt: r.updated_at });
@@ -324,9 +324,30 @@ export async function saveFactorySettings(input) {
     });
     const moq = String(input.moq || '').trim();
     if (moq && !/^[1-9][0-9]{0,6}$/.test(moq)) throw new Error('MOQ 请填写正整数或留空。');
-    const whatsapp = english(input.whatsapp, 48, 'WhatsApp');
-    if (whatsapp && whatsapp !== previous.whatsapp && !normalizeWhatsAppDigits(whatsapp)) {
-      throw new Error('WhatsApp 请输入含国家区号的业务号码，例如 +861XXXXXXXXXX。');
+    const prevChannels = normalizeWhatsAppChannels(previous);
+    const hasChannelsInput = Array.isArray(input.whatsappChannels);
+    const channelsChanged = hasChannelsInput && JSON.stringify(input.whatsappChannels) !== JSON.stringify(prevChannels);
+    let whatsappChannels;
+    let whatsapp;
+    if (hasChannelsInput && (channelsChanged || input.whatsapp === undefined || input.whatsapp === previous.whatsapp)) {
+      whatsappChannels = validateWhatsAppChannels(input.whatsappChannels);
+      const defaultChannel = whatsappChannels.find(c => c.isDefault) || whatsappChannels[0];
+      whatsapp = defaultChannel?.number || '';
+    } else {
+      whatsapp = english(input.whatsapp, 48, 'WhatsApp');
+      if (whatsapp && whatsapp !== previous.whatsapp && !normalizeWhatsAppDigits(whatsapp)) {
+        throw new Error('WhatsApp 请输入含国家区号的业务号码，例如 +861XXXXXXXXXX。');
+      }
+      if (!whatsapp) {
+        whatsappChannels = [];
+      } else if (prevChannels.length > 0) {
+        const defaultIdx = Math.max(0, prevChannels.findIndex(c => c.isDefault));
+        whatsappChannels = prevChannels.map((c, idx) =>
+          idx === defaultIdx ? { ...c, number: whatsapp, code: defaultWhatsAppCode(whatsapp) || c.code } : c
+        );
+      } else {
+        whatsappChannels = [{ code: defaultWhatsAppCode(whatsapp), number: whatsapp, label: '', isDefault: true, aliases: [] }];
+      }
     }
     const showroomPhotos = {};
     for (const slot of ['owner', 'factory']) {
@@ -334,7 +355,7 @@ export async function saveFactorySettings(input) {
       if (typeof url !== 'string' || (url && !validShowroomPhoto(url))) throw new Error('展厅照片无效，请重新上传。');
       if (url) showroomPhotos[slot] = url;
     }
-    const settings = { ...appearance, currencies, currencyVersion: 1, exchangeRate: rate, whatsapp, showroomPhotos, email: english(input.email, 80, '邮箱'), moq, colors, templates: previous.templates || {}, templateInfo: previous.templateInfo || {} };
+    const settings = { ...appearance, currencies, currencyVersion: 1, exchangeRate: rate, whatsapp, whatsappChannels, showroomPhotos, email: english(input.email, 80, '邮箱'), moq, colors, templates: previous.templates || {}, templateInfo: previous.templateInfo || {} };
     return persistFactorySettings(settings, previous);
   });
 }

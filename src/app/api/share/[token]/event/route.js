@@ -1,6 +1,7 @@
 import { getCatalogShareByToken, recordShareEvent } from '@/lib/catalog/catalogShareRepository';
 import { checkShareAccess, resolveShareProductById } from '@/lib/catalog/catalogShareResolver';
 import { readCookieFromHeader, shareCookieName } from '@/lib/catalog/shareSecurity';
+import { normalizeWhatsAppCode } from '@/lib/catalog/whatsappChannels';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -30,9 +31,13 @@ export async function POST(request, context) {
       productSku = String(body?.productSku || matched.sku || '').slice(0, 64);
     }
     const meta = {};
-    if (eventType === 'whatsapp_inquiry' && Array.isArray(body?.items)) {
-      meta.itemCount = Math.min(body.items.length, 200);
-      meta.skus = body.items.slice(0, 20).map(item => String(item || '').slice(0, 40));
+    if (eventType === 'whatsapp_inquiry') {
+      if (Array.isArray(body?.items)) {
+        meta.itemCount = Math.min(body.items.length, 200);
+        meta.skus = body.items.slice(0, 20).map(item => String(item || '').slice(0, 40));
+      }
+      const waCode = normalizeWhatsAppCode(body?.waCode);
+      if (waCode) meta.waCode = waCode;
     }
     await recordShareEvent(share, { eventType, productId, productSku, meta });
     return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });

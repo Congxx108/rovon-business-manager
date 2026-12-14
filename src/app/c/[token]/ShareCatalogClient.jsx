@@ -78,6 +78,7 @@ export default function ShareCatalogClient({ data }) {
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [sortBy, setSortBy] = useState("featured");
   const [viewMode, setViewMode] = useState("grid");
+  const [activeVariants, setActiveVariants] = useState({});
   const [hasFiltered, setHasFiltered] = useState(false);
 
   const [detail, setDetail] = useState(null);
@@ -257,7 +258,8 @@ export default function ShareCatalogClient({ data }) {
       return (
         p.label.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        p.title.toLowerCase().includes(q) ||
+        p.materialEn.toLowerCase().includes(q) ||
+        p.categoryEn.toLowerCase().includes(q) ||
         p.variants.some((v) => v.orderCode.toLowerCase().includes(q))
       );
     });
@@ -661,6 +663,7 @@ export default function ShareCatalogClient({ data }) {
     postEvent({
       eventType: "whatsapp_inquiry",
       items: extraItems || cartEntries.slice(0, 20).map((item) => `${item.orderCode}x${item.qty}`),
+      ...(brand.whatsappCode ? { waCode: brand.whatsappCode } : {}),
     });
   }
 
@@ -703,7 +706,7 @@ export default function ShareCatalogClient({ data }) {
 
             <div className="flex shrink-0 items-center gap-2 sm:gap-4">
               {/* Compact Language Switcher (EN / FR / ES / AR) */}
-              <label className="relative inline-flex h-9 items-center border border-white/15 bg-[#12151B] px-2 text-[#A7B0BC] transition-colors hover:border-white/35 hover:text-[#F5F7FA] sm:h-10 sm:px-2.5">
+              <label className="relative inline-flex h-9 items-center rounded-lg border border-white/15 bg-[#12151B] px-2 text-[#A7B0BC] transition-colors hover:border-white/35 hover:text-[#F5F7FA] sm:h-10 sm:px-2.5">
                 <Globe className="pointer-events-none size-3.5 shrink-0 text-[#B9A682]" strokeWidth={1.6} />
                 <select
                   aria-label="Language"
@@ -736,7 +739,7 @@ export default function ShareCatalogClient({ data }) {
                   rel="noopener noreferrer"
                   onClick={() => trackWhatsAppClick()}
                   aria-label="Chat with Cason on WhatsApp"
-                  className="showroom-press showroom-lift group inline-flex h-9 items-center gap-1.5 border border-[#E8D6B0]/50 bg-[#12151B]/90 px-2.5 text-xs font-medium text-[#F5F7FA] hover:border-[#E8D6B0] hover:bg-[#191E27] sm:h-10 sm:gap-2 sm:px-4 sm:text-[0.8125rem]"
+                  className="showroom-press showroom-lift group inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E8D6B0]/50 bg-[#12151B]/90 px-2.5 text-xs font-medium text-[#F5F7FA] hover:border-[#E8D6B0] hover:bg-[#191E27] sm:h-10 sm:gap-2 sm:px-4 sm:text-[0.8125rem]"
                 >
                   <WhatsAppColorIcon className="size-[17px] shrink-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:scale-105" />
                   <span className="whitespace-nowrap sm:hidden">{t.whatsappShort}</span>
@@ -758,12 +761,12 @@ export default function ShareCatalogClient({ data }) {
                 height="44"
                 alt="Cason"
                 onError={() => setOwnerPhotoFailed(true)}
-                className="size-10 shrink-0 border border-[#E8D6B0]/35 bg-[#12151B] object-cover sm:size-11"
+                className="size-10 shrink-0 rounded-full border border-[#E8D6B0]/35 bg-[#12151B] object-cover sm:size-11"
               />
             ) : (
               <span
                 aria-hidden="true"
-                className="showroom-serif grid size-10 shrink-0 place-items-center border border-[#E8D6B0]/40 bg-[#12151B] text-xl text-[#E8D6B0] sm:size-11"
+                className="showroom-serif grid size-10 shrink-0 place-items-center rounded-full border border-[#E8D6B0]/40 bg-[#12151B] text-xl text-[#E8D6B0] sm:size-11"
               >
                 R
               </span>
@@ -786,7 +789,7 @@ export default function ShareCatalogClient({ data }) {
             {share.allowPdfDownload && (
               <a
                 href={`/api/share/${encodeURIComponent(share.token)}/pdf`}
-                className="showroom-press showroom-lift inline-flex h-9 shrink-0 items-center gap-2 border border-[#E8D6B0]/45 bg-[#12151B] px-3.5 text-xs font-medium text-[#E8D6B0] hover:border-[#E8D6B0] hover:bg-[#191E27]"
+                className="showroom-press showroom-lift inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[#E8D6B0]/45 bg-[#12151B] px-3.5 text-xs font-medium text-[#E8D6B0] hover:border-[#E8D6B0] hover:bg-[#191E27]"
               >
                 <Download className="size-3.5" strokeWidth={1.75} />
                 <span>{t.pdfCatalog}</span>
@@ -815,7 +818,7 @@ export default function ShareCatalogClient({ data }) {
           </div>
 
           {/* Front-Loaded Real Factory Proof Strip */}
-          <div className="mt-3 flex items-center justify-between gap-2.5 border border-white/[0.09] bg-[#12151B]/90 px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="mt-3 flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.09] bg-[#12151B]/90 px-3 py-2 sm:px-4 sm:py-2.5">
             <div className="flex min-w-0 items-center gap-3">
               <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#F5F7FA] sm:text-xs">
                 <ShieldCheck className="size-3.5 shrink-0 text-[#E8D6B0]" strokeWidth={1.75} />
@@ -831,7 +834,7 @@ export default function ShareCatalogClient({ data }) {
             <button
               type="button"
               onClick={() => setFactoryModalOpen(true)}
-              className="showroom-press inline-flex h-7 shrink-0 items-center gap-1.5 border border-[#E8D6B0]/45 bg-[#0B0D10] px-2.5 text-[11px] font-medium whitespace-nowrap text-[#E8D6B0] hover:border-[#E8D6B0] hover:bg-[#191E27]"
+              className="showroom-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[#E8D6B0]/45 bg-[#0B0D10] px-3 text-[11px] font-medium whitespace-nowrap text-[#E8D6B0] hover:border-[#E8D6B0] hover:bg-[#191E27]"
             >
               <Play className="size-2.5 fill-current" />
               <span>{t.factoryProofBtn}</span>
@@ -842,9 +845,9 @@ export default function ShareCatalogClient({ data }) {
 
       {/* Band 2: Architectural Inset Warm-Stone Gallery */}
       <div className="bg-[#0B0D10] sm:px-4 sm:py-5 lg:px-6 lg:py-7">
-        <div className="showroom-stone mx-auto max-w-[1360px] bg-[#F4F2ED] text-[#0B0D10]">
+        <div className="showroom-stone mx-auto max-w-[1360px] bg-[#F4F2ED] text-[#0B0D10] sm:rounded-2xl sm:overflow-x-clip">
           {/* Sticky Editorial Search, Sort, View-Switch & Filter Bar */}
-          <header className="sticky top-0 z-20 border-b border-black/12 bg-[#F4F2ED]/95 backdrop-blur-md">
+          <header className="sticky top-0 z-20 border-b border-black/10 bg-[#F4F2ED]/95 backdrop-blur-md sm:rounded-t-2xl">
             <div className="px-3 py-2.5 sm:px-6 sm:py-3.5 lg:px-8">
               <div className="flex items-center gap-2 sm:gap-3">
                 {/* Search Input */}
@@ -862,7 +865,7 @@ export default function ShareCatalogClient({ data }) {
                     }}
                     aria-label={t.searchPlaceholder}
                     placeholder={t.searchPlaceholder}
-                    className="h-10 w-full border border-black/35 bg-white/90 pe-8 ps-9 text-base text-[#0B0D10] placeholder:text-[#666B73] outline-none transition-colors duration-200 focus:border-[#0B0D10] focus:bg-white sm:text-sm"
+                    className="h-10 w-full rounded-lg border border-black/20 bg-white/95 pe-8 ps-9 text-base text-[#0B0D10] placeholder:text-[#666B73] outline-none transition-colors duration-200 focus:border-[#0B0D10] focus:bg-white sm:text-sm"
                   />
                   {search ? (
                     <button
@@ -872,7 +875,7 @@ export default function ShareCatalogClient({ data }) {
                         setSearch("");
                         setHasFiltered(true);
                       }}
-                      className="showroom-press absolute top-1/2 end-2 -translate-y-1/2 p-1 text-[#666B73] hover:text-[#0B0D10]"
+                      className="showroom-press absolute top-1/2 end-2 -translate-y-1/2 rounded-full p-1 text-[#666B73] hover:text-[#0B0D10]"
                     >
                       <X className="size-3.5" strokeWidth={1.75} />
                     </button>
@@ -880,7 +883,7 @@ export default function ShareCatalogClient({ data }) {
                 </label>
 
                 {/* Sort Select (Desktop inline; mobile sits cleanly in count row so Search stays wide) */}
-                <label className="relative hidden h-10 shrink-0 items-center border border-black/35 bg-white/90 px-2.5 text-xs text-[#0B0D10] transition-colors hover:border-[#0B0D10] sm:inline-flex">
+                <label className="relative hidden h-10 shrink-0 items-center rounded-lg border border-black/20 bg-white/95 px-2.5 text-xs text-[#0B0D10] transition-colors hover:border-[#0B0D10] sm:inline-flex">
                   <ArrowUpDown className="pointer-events-none size-3.5 shrink-0 text-[#525A66]" strokeWidth={1.75} />
                   <select
                     aria-label="Sort styles"
@@ -898,7 +901,7 @@ export default function ShareCatalogClient({ data }) {
                 <div
                   role="group"
                   aria-label="Layout view"
-                  className="inline-flex h-10 shrink-0 border border-black/35 bg-white/90"
+                  className="inline-flex h-10 shrink-0 overflow-hidden rounded-lg border border-black/20 bg-white/95"
                 >
                   <button
                     type="button"
@@ -918,7 +921,7 @@ export default function ShareCatalogClient({ data }) {
                     aria-label={t.grid1Label}
                     aria-pressed={viewMode === "large"}
                     onClick={() => setViewMode("large")}
-                    className={`showroom-press grid w-9 place-items-center border-s border-black/20 transition-colors ${
+                    className={`showroom-press grid w-9 place-items-center border-s border-black/15 transition-colors ${
                       viewMode === "large"
                         ? "bg-[#0B0D10] text-[#E8D6B0]"
                         : "text-[#525A66] hover:text-[#0B0D10]"
@@ -951,7 +954,7 @@ export default function ShareCatalogClient({ data }) {
                 materials.length > 1 ||
                 priceTiers.length > 0 ||
                 cartEntries.length > 0) && (
-                <div className="showroom-no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div className="showroom-no-scrollbar showroom-scroll-fade mt-2.5 flex items-center gap-1.5 overflow-x-auto pe-6 pb-0.5">
                   {cartEntries.length > 0 && (
                     <>
                       <button
@@ -961,15 +964,15 @@ export default function ShareCatalogClient({ data }) {
                           setSelectedOnly((v) => !v);
                           setHasFiltered(true);
                         }}
-                        className={`showroom-press showroom-mono shrink-0 border px-2.5 py-1.5 text-[11px] font-medium tabular-nums transition-colors duration-200 ${
+                        className={`showroom-press showroom-mono shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium tabular-nums transition-colors duration-200 ${
                           selectedOnly
                             ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                            : "border-[#0B0D10]/45 bg-[#EAE6DE] text-[#0B0D10] hover:border-[#0B0D10]"
+                            : "border-[#0B0D10]/30 bg-[#EAE6DE] text-[#0B0D10] hover:border-[#0B0D10]"
                         }`}
                       >
                         {t.selectedOnly} ({selectedProductIds.size})
                       </button>
-                      <span className="mx-0.5 h-4 w-px shrink-0 bg-black/20" aria-hidden="true" />
+                      <span className="mx-0.5 h-4 w-px shrink-0 bg-black/15" aria-hidden="true" />
                     </>
                   )}
 
@@ -986,10 +989,10 @@ export default function ShareCatalogClient({ data }) {
                           setActiveCategory("all");
                           setHasFiltered(true);
                         }}
-                        className={`showroom-press shrink-0 border px-3 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                        className={`showroom-press shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                           activeCategory === "all"
-                            ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
-                            : "border-black/35 bg-transparent text-[#0B0D10]/85 hover:border-[#0B0D10]"
+                            ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
+                            : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                         }`}
                       >
                         {t.allCategories}
@@ -1003,10 +1006,10 @@ export default function ShareCatalogClient({ data }) {
                             setActiveCategory(cat.key);
                             setHasFiltered(true);
                           }}
-                          className={`showroom-press shrink-0 border px-3 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                          className={`showroom-press shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                             activeCategory === cat.key
-                              ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
-                              : "border-black/35 bg-transparent text-[#0B0D10]/85 hover:border-[#0B0D10]"
+                              ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
+                              : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                           }`}
                         >
                           {cat.en}
@@ -1016,7 +1019,7 @@ export default function ShareCatalogClient({ data }) {
                   )}
 
                   {categories.length > 1 && materials.length > 1 && (
-                    <span className="mx-0.5 h-4 w-px shrink-0 bg-black/20" aria-hidden="true" />
+                    <span className="mx-0.5 h-4 w-px shrink-0 bg-black/15" aria-hidden="true" />
                   )}
 
                   {materials.length > 1 && (
@@ -1032,10 +1035,10 @@ export default function ShareCatalogClient({ data }) {
                           setActiveMaterial("all");
                           setHasFiltered(true);
                         }}
-                        className={`showroom-press shrink-0 border px-3 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                        className={`showroom-press shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                           activeMaterial === "all"
                             ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                            : "border-black/30 bg-white/60 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
+                            : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                         }`}
                       >
                         {t.allMaterials}
@@ -1049,10 +1052,10 @@ export default function ShareCatalogClient({ data }) {
                             setActiveMaterial(mat.key);
                             setHasFiltered(true);
                           }}
-                          className={`showroom-press shrink-0 border px-3 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                          className={`showroom-press shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
                             activeMaterial === mat.key
                               ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                              : "border-black/30 bg-white/60 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
+                              : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                           }`}
                         >
                           {mat.en}
@@ -1063,7 +1066,7 @@ export default function ShareCatalogClient({ data }) {
 
                   {priceTiers.length > 0 && (
                     <>
-                      <span className="mx-0.5 h-4 w-px shrink-0 bg-black/20" aria-hidden="true" />
+                      <span className="mx-0.5 h-4 w-px shrink-0 bg-black/15" aria-hidden="true" />
                       <div
                         role="group"
                         aria-label="Filter by price"
@@ -1076,10 +1079,10 @@ export default function ShareCatalogClient({ data }) {
                             setActivePriceTier("all");
                             setHasFiltered(true);
                           }}
-                          className={`showroom-press shrink-0 border px-2.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
+                          className={`showroom-press shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-200 ${
                             activePriceTier === "all"
-                              ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
-                              : "border-black/30 bg-white/60 text-[#0B0D10]/85 hover:border-[#0B0D10]"
+                              ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
+                              : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                           }`}
                         >
                           {t.allPrices}
@@ -1093,10 +1096,10 @@ export default function ShareCatalogClient({ data }) {
                               setActivePriceTier(tier.key);
                               setHasFiltered(true);
                             }}
-                            className={`showroom-press showroom-mono shrink-0 border px-2.5 py-1.5 text-[11px] font-medium tabular-nums transition-colors duration-200 ${
+                            className={`showroom-press showroom-mono shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium tabular-nums transition-colors duration-200 ${
                               activePriceTier === tier.key
                                 ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                                : "border-black/30 bg-white/60 text-[#0B0D10]/85 hover:border-[#0B0D10]"
+                                : "border-black/20 bg-white/75 text-[#0B0D10]/85 hover:border-[#0B0D10] hover:bg-white"
                             }`}
                           >
                             {tier.label}
@@ -1125,7 +1128,7 @@ export default function ShareCatalogClient({ data }) {
                     </button>
                   ) : null}
                 </div>
-                <label className="inline-flex h-7 shrink-0 items-center border border-black/30 bg-white/90 px-2 text-[11px] text-[#0B0D10]">
+                <label className="inline-flex h-8 shrink-0 items-center rounded-lg border border-black/20 bg-white/95 px-2.5 text-[11px] text-[#0B0D10]">
                   <ArrowUpDown className="pointer-events-none size-3 shrink-0 text-[#525A66]" strokeWidth={1.75} />
                   <select
                     aria-label="Sort styles"
@@ -1151,14 +1154,14 @@ export default function ShareCatalogClient({ data }) {
           {/* Catalog Grid (2-Col Decluttered Mode OR 1-Col Editorial Large Mode) */}
           <main className="px-3 py-4 sm:px-6 sm:py-7 lg:px-8 lg:py-9">
             {!filtered.length ? (
-              <div className="border border-black/15 bg-white px-6 py-16 text-center">
+              <div className="rounded-2xl border border-black/12 bg-white px-6 py-16 text-center">
                 <p className="showroom-serif text-2xl text-[#0B0D10]">{t.noMatchTitle}</p>
                 <p className="mt-2 text-xs text-[#525A66]">{t.noMatchBody}</p>
                 {hasActiveFilters ? (
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="showroom-press mt-5 inline-flex h-10 items-center border border-[#0B0D10] bg-[#0B0D10] px-5 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
+                    className="showroom-press mt-5 inline-flex h-10 items-center rounded-lg border border-[#0B0D10] bg-[#0B0D10] px-5 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
                   >
                     {t.showAllStyles}
                   </button>
@@ -1177,7 +1180,7 @@ export default function ShareCatalogClient({ data }) {
                   return (
                     <article
                       key={product.id}
-                      className="group grid grid-cols-1 overflow-hidden border border-black/12 bg-white transition-colors duration-200 hover:border-black/35 sm:grid-cols-[240px_minmax(0,1fr)]"
+                      className="group grid grid-cols-1 overflow-hidden rounded-xl border border-black/10 bg-white shadow-[0_1px_2px_rgba(11,13,16,0.03)] transition-[border-color,box-shadow] duration-200 hover:border-black/25 hover:shadow-[0_8px_24px_rgba(11,13,16,0.06)] sm:grid-cols-[240px_minmax(0,1fr)]"
                     >
                       <CatalogCardPhotos
                         product={product}
@@ -1188,23 +1191,16 @@ export default function ShareCatalogClient({ data }) {
                         large
                       />
 
-                      <div className="flex flex-col border-t border-black/10 p-4 sm:border-s sm:border-t-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => openDetail(product)}
-                              className="showroom-mono text-left text-sm font-medium text-[#0B0D10] underline-offset-4 group-hover:underline"
-                            >
-                              {product.label}
-                            </button>
-                            {product.title && product.title !== product.label && (
-                              <h3 className="showroom-serif mt-0.5 text-xl leading-[1.12] text-[#0B0D10]">
-                                {product.title}
-                              </h3>
-                            )}
-                          </div>
-                          <span className="shrink-0 border border-black/15 bg-[#F4F2ED] px-2 py-0.5 text-[10px] font-medium text-[#525A66]">
+                      <div className="flex flex-col border-t border-black/8 p-4 sm:border-s sm:border-t-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(product)}
+                            className="showroom-mono shrink-0 whitespace-nowrap text-left text-base font-semibold tracking-[-0.01em] text-[#0B0D10] decoration-black/40 underline-offset-4 group-hover:underline sm:text-lg"
+                          >
+                            {product.label}
+                          </button>
+                          <span className="max-w-full truncate rounded-md border border-black/10 bg-[#F4F2ED] px-2 py-0.5 text-[10.5px] font-medium text-[#525A66]">
                             {product.materialEn}
                           </span>
                         </div>
@@ -1220,10 +1216,10 @@ export default function ShareCatalogClient({ data }) {
                             {product.colors.map((c) => (
                               <span
                                 key={c.key}
-                                className="inline-flex items-center gap-1 border border-black/12 bg-[#F4F2ED]/70 px-1.5 py-0.5 text-[10px] text-[#0B0D10]"
+                                className="inline-flex items-center gap-1.5 rounded-full border border-black/10 bg-[#F4F2ED]/80 px-2 py-0.5 text-[10px] text-[#0B0D10]"
                               >
                                 <span
-                                  className="size-2 border border-black/25"
+                                  className="size-2 rounded-full border border-black/20"
                                   style={{ backgroundColor: c.hex }}
                                 />
                                 {c.en}
@@ -1233,7 +1229,7 @@ export default function ShareCatalogClient({ data }) {
                         )}
 
                         <div className="mt-auto space-y-2.5 pt-3">
-                          <div className="divide-y divide-black/10 border-t border-black/10">
+                          <div className="divide-y divide-black/8 border-t border-black/8">
                             {product.variants.map((v) => {
                               const inCart = Number(cart[variantKey(product, v)]?.qty || 0);
                               return (
@@ -1270,10 +1266,10 @@ export default function ShareCatalogClient({ data }) {
                                           key={q}
                                           type="button"
                                           onClick={() => setCartQty(product, v, q, true)}
-                                          className={`showroom-press showroom-mono h-8 border px-2 text-[11px] font-medium tabular-nums ${
+                                          className={`showroom-press showroom-mono h-8 rounded-lg border px-2.5 text-[11px] font-medium tabular-nums ${
                                             inCart === q
                                               ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                                              : "border-black/25 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
+                                              : "border-black/20 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
                                           }`}
                                         >
                                           {q}
@@ -1292,9 +1288,9 @@ export default function ShareCatalogClient({ data }) {
                                       <button
                                         type="button"
                                         onClick={() => setCartQty(product, v, starterQty, true)}
-                                        className="showroom-press inline-flex h-8 items-center gap-1 border border-[#0B0D10] bg-[#0B0D10] px-3 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
+                                        className="showroom-press inline-flex h-9 items-center gap-1 rounded-lg border border-[#0B0D10] bg-[#0B0D10] px-3.5 text-xs font-medium text-[#E8D6B0] hover:bg-[#191E27]"
                                       >
-                                        <Plus className="size-3" strokeWidth={2} />
+                                        <Plus className="size-3.5" strokeWidth={2} />
                                         <span>
                                           {t.selectBtn} ({starterQty})
                                         </span>
@@ -1330,7 +1326,13 @@ export default function ShareCatalogClient({ data }) {
               /* Compact Decluttered 2-Col Mobile / 3-Col Tablet / 4-Col Desktop Lookbook Grid */
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
                 {filtered.map((product) => {
-                  const firstVariant = product.variants[0];
+                  const rawActiveIdx = activeVariants[product.id] ?? 0;
+                  const activeVariantIdx =
+                    rawActiveIdx >= 0 && rawActiveIdx < product.variants.length ? rawActiveIdx : 0;
+                  const activeVariant = product.variants[activeVariantIdx] || product.variants[0] || null;
+                  const activeInCart = activeVariant
+                    ? Number(cart[variantKey(product, activeVariant)]?.qty || 0)
+                    : 0;
                   const totalSelectedForProduct = product.variants.reduce(
                     (sum, v) => sum + Number(cart[variantKey(product, v)]?.qty || 0),
                     0
@@ -1339,7 +1341,7 @@ export default function ShareCatalogClient({ data }) {
                   return (
                     <article
                       key={product.id}
-                      className="group flex flex-col border border-black/10 bg-white transition-[border-color,transform] duration-200 hover:border-black/35 motion-safe:hover:-translate-y-[2px]"
+                      className="group flex flex-col overflow-hidden rounded-xl border border-black/10 bg-white shadow-[0_1px_2px_rgba(11,13,16,0.03)] transition-[border-color,transform,box-shadow] duration-200 hover:border-black/25 hover:shadow-[0_8px_24px_rgba(11,13,16,0.06)] motion-safe:hover:-translate-y-[2px]"
                     >
                       <CatalogCardPhotos
                         product={product}
@@ -1349,30 +1351,32 @@ export default function ShareCatalogClient({ data }) {
                         bestSellerLabel={t.bestSeller}
                       />
 
-                      {/* 5-Element Decluttered Editorial Card Body */}
-                      <div className="flex flex-1 flex-col border-t border-black/10 px-2.5 py-2.5 sm:px-3.5 sm:py-3">
-                        {/* 1. SKU + Material Short Tag */}
-                        <div className="flex items-start justify-between gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openDetail(product)}
-                            className="showroom-mono min-w-0 text-start text-[13px] font-medium tracking-[-0.01em] text-[#0B0D10] decoration-black/40 underline-offset-4 group-hover:underline sm:text-[14px]"
-                          >
-                            {product.label}
-                          </button>
-                          <span className="shrink-0 border border-black/12 bg-[#F4F2ED] px-1.5 py-0.5 text-[9.5px] font-medium text-[#525A66] sm:text-[10px]">
+                      {/* Balanced Editorial Card Body */}
+                      <div className="flex flex-1 flex-col border-t border-black/8 px-2.5 py-2.5 sm:px-3.5 sm:py-3">
+                        {/* 1. SKU on its own single line (never wrapped by long material names) */}
+                        <button
+                          type="button"
+                          onClick={() => openDetail(product)}
+                          className="showroom-mono block w-full truncate whitespace-nowrap text-start text-[14px] font-semibold tracking-[-0.01em] text-[#0B0D10] decoration-black/40 underline-offset-4 group-hover:underline sm:text-[15px]"
+                        >
+                          {product.label}
+                        </button>
+
+                        {/* 2. Material badge cleanly beneath SKU */}
+                        <div className="mt-1">
+                          <span className="inline-block max-w-full truncate rounded-md border border-black/10 bg-[#F4F2ED] px-1.5 py-0.5 text-[9.5px] font-medium text-[#525A66] sm:text-[10px]">
                             {product.materialEn}
                           </span>
                         </div>
 
-                        {/* 2. Swatches */}
+                        {/* 3. Circular color swatches */}
                         {product.colors.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {product.colors.slice(0, 6).map((c) => (
                               <span
                                 key={c.key}
                                 title={c.en}
-                                className="size-2.5 border border-black/25"
+                                className="size-2.5 rounded-full border border-black/20"
                                 style={{ backgroundColor: c.hex }}
                               />
                             ))}
@@ -1384,63 +1388,94 @@ export default function ShareCatalogClient({ data }) {
                           </div>
                         )}
 
-                        {/* 3 & 4. Size + Prominent Primary Price + Action */}
-                        <div className="mt-auto pt-2">
-                          <div className="divide-y divide-black/10 border-t border-black/10">
-                            {product.variants.map((v) => {
-                              const inCart = Number(cart[variantKey(product, v)]?.qty || 0);
+                        {/* 4. Compact 2-variant pill switcher (keeps 1-variant and 2-variant cards aligned) */}
+                        {product.variants.length > 1 && (
+                          <div
+                            role="tablist"
+                            aria-label={`Select specification for ${product.label}`}
+                            className={`mt-2.5 gap-0.5 rounded-full border border-black/10 bg-[#F4F2ED] p-0.5 ${
+                              product.variants.length === 2 ? "grid grid-cols-2" : "flex flex-wrap"
+                            }`}
+                          >
+                            {product.variants.map((v, idx) => {
+                              const isActive = idx === activeVariantIdx;
+                              const vQty = Number(cart[variantKey(product, v)]?.qty || 0);
                               return (
-                                <div key={v.index} className="pt-2 pb-1 last:pb-0">
-                                  <div className="flex items-end justify-between gap-1.5">
-                                    <div className="min-w-0 text-[10.5px] leading-4 text-[#525A66] sm:text-[11px]">
-                                      {product.variants.length > 1 ? (
-                                        <div className="font-medium text-[#0B0D10]">{v.label}</div>
-                                      ) : null}
-                                      {v.l && v.h && v.w ? (
-                                        <div className="showroom-mono truncate tabular-nums">
-                                          {v.l}×{v.h}×{v.w} cm
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                    <div className="shrink-0 text-end tabular-nums">
-                                      <div className="text-[14px] font-semibold tracking-[-0.01em] text-[#0B0D10] sm:text-[15px]">
-                                        {v.primaryPrice
-                                          ? `${currency.primary.code} ${v.primaryPrice}`
-                                          : t.askPrice}
-                                      </div>
-                                      {currency.secondary && v.secondaryPrice ? (
-                                        <div className="showroom-mono text-[10px] text-[#666B73] sm:text-[10.5px]">
-                                          {currency.secondary.code} {v.secondaryPrice}
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-2">
-                                    {inCart > 0 ? (
-                                      <QtyStepper
-                                        label={product.label}
-                                        qty={inCart}
-                                        pcsLabel={t.pcs}
-                                        onStep={(delta) => setCartQty(product, v, delta)}
-                                        fullWidth
-                                      />
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setCartQty(product, v, starterQty, true)}
-                                        className="showroom-press inline-flex h-8 w-full items-center justify-center gap-1 border border-black/35 bg-transparent px-2 text-[11px] font-medium text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#E8D6B0]"
-                                      >
-                                        <Plus className="size-3" strokeWidth={1.75} />
-                                        <span>{t.selectBtn}</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
+                                <button
+                                  key={v.index}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={isActive}
+                                  onClick={() =>
+                                    setActiveVariants((prev) => ({ ...prev, [product.id]: idx }))
+                                  }
+                                  className={`showroom-press flex h-6 min-w-0 items-center justify-center gap-1 rounded-full px-1.5 text-[10.5px] font-medium transition-colors ${
+                                    isActive
+                                      ? "bg-[#0B0D10] text-[#E8D6B0] shadow-xs"
+                                      : "text-[#525A66] hover:text-[#0B0D10]"
+                                  }`}
+                                >
+                                  <span className="truncate">{v.label}</span>
+                                  {vQty > 0 && (
+                                    <span
+                                      className={`showroom-mono shrink-0 text-[9.5px] tabular-nums ${
+                                        isActive ? "text-[#F5F7FA]/85" : "font-semibold text-[#0B0D10]"
+                                      }`}
+                                    >
+                                      ·{vQty}
+                                    </span>
+                                  )}
+                                </button>
                               );
                             })}
                           </div>
-                          {!firstVariant && (
+                        )}
+
+                        {/* 5. Dimensions + Price + Action (separated lines so dimensions never collide with price) */}
+                        <div className="mt-auto pt-2.5">
+                          {activeVariant ? (
+                            <div className="border-t border-black/8 pt-2">
+                              {activeVariant.l && activeVariant.h && activeVariant.w ? (
+                                <div className="showroom-mono truncate text-[10.5px] leading-4 text-[#666B73] tabular-nums sm:text-[11px]">
+                                  {activeVariant.l}×{activeVariant.h}×{activeVariant.w} cm
+                                </div>
+                              ) : null}
+
+                              <div className="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5 tabular-nums">
+                                <span className="text-[14.5px] font-semibold tracking-[-0.01em] text-[#0B0D10] sm:text-[15.5px]">
+                                  {activeVariant.primaryPrice
+                                    ? `${currency.primary.code} ${activeVariant.primaryPrice}`
+                                    : t.askPrice}
+                                </span>
+                                {currency.secondary && activeVariant.secondaryPrice ? (
+                                  <span className="showroom-mono text-[10px] text-[#666B73] sm:text-[10.5px]">
+                                    {currency.secondary.code} {activeVariant.secondaryPrice}
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              <div className="mt-2">
+                                {activeInCart > 0 ? (
+                                  <QtyStepper
+                                    label={product.label}
+                                    qty={activeInCart}
+                                    pcsLabel={t.pcs}
+                                    onStep={(delta) => setCartQty(product, activeVariant, delta)}
+                                    fullWidth
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCartQty(product, activeVariant, starterQty, true)}
+                                    className="showroom-press inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg border border-black/25 bg-transparent px-2 text-xs font-medium text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#E8D6B0]"
+                                  >
+                                    <Plus className="size-3.5" strokeWidth={1.75} />
+                                    <span>{t.selectBtn}</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
                             <span className="showroom-mono mt-2 block text-xs text-[#666B73]">
                               {t.priceOnRequest}
                             </span>
@@ -1475,7 +1510,7 @@ export default function ShareCatalogClient({ data }) {
               </div>
               <span
                 aria-hidden="true"
-                className="grid size-8 shrink-0 place-items-center border border-white/20 text-[#E8D6B0] transition-transform duration-200 group-open:rotate-45"
+                className="grid size-8 shrink-0 place-items-center rounded-full border border-white/20 text-[#E8D6B0] transition-transform duration-200 group-open:rotate-45"
               >
                 <Plus className="size-4" strokeWidth={1.5} />
               </span>
@@ -1503,7 +1538,7 @@ export default function ShareCatalogClient({ data }) {
               </dl>
 
               {brand.hasFactoryPhoto && !factoryPhotoFailed && (
-                <div className="overflow-hidden border border-white/10 bg-[#12151B]">
+                <div className="overflow-hidden rounded-xl border border-white/10 bg-[#12151B]">
                   <img
                     ref={factoryImgRef}
                     src={showroomAsset("factory")}
@@ -1557,8 +1592,8 @@ export default function ShareCatalogClient({ data }) {
       {/* Floating Bottom Inquiry Bar with Live Mixed-MOQ Progress */}
       {cartEntries.length > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-5 sm:px-6">
-          <div className="pointer-events-auto mx-auto max-w-4xl border border-[#E8D6B0]/30 bg-[#0B0D10]/96 text-[#F5F7FA] shadow-[0_18px_48px_rgba(0,0,0,0.48)] backdrop-blur-md">
-            {/* 2px Live Mixed-MOQ Progress Track */}
+          <div className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#E8D6B0]/30 bg-[#0B0D10]/96 text-[#F5F7FA] shadow-[0_18px_48px_rgba(0,0,0,0.48)] backdrop-blur-md">
+            {/* 2.5px Live Mixed-MOQ Progress Track */}
             <div className="h-[2.5px] w-full bg-white/10">
               <div
                 className="h-full bg-[#E8D6B0] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
@@ -1566,37 +1601,38 @@ export default function ShareCatalogClient({ data }) {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-4 sm:px-5 sm:py-3">
+            <div className="flex items-center justify-between gap-2.5 px-3 py-2.5 sm:gap-4 sm:px-5 sm:py-3">
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
-                className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-start sm:gap-3"
               >
-                <span className="relative flex size-10 shrink-0 items-center justify-center border border-[#E8D6B0]/35 bg-[#12151B] text-[#E8D6B0]">
+                <span className="relative flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#E8D6B0]/35 bg-[#12151B] text-[#E8D6B0]">
                   <ShoppingBag className="size-4" strokeWidth={1.6} />
-                  <span className="showroom-mono absolute -top-1.5 -end-1.5 flex h-5 min-w-5 items-center justify-center bg-[#E8D6B0] px-1 text-[10px] font-semibold text-[#0B0D10] tabular-nums">
+                  <span className="showroom-mono absolute -top-1.5 -end-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#E8D6B0] px-1 text-[10px] font-semibold text-[#0B0D10] tabular-nums">
                     {cartEntries.length}
                   </span>
                 </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="showroom-mono text-[11px] text-[#A7B0BC] tabular-nums sm:text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 overflow-hidden">
+                    <span className="showroom-mono shrink-0 text-[11px] text-[#A7B0BC] tabular-nums sm:text-xs">
                       {cartEntries.length}{" "}
                       {cartEntries.length === 1 ? t.styleSingular : t.stylePlural} ·{" "}
                       {totalPcs.toLocaleString("en-US")} {t.pcs}
                     </span>
                     <span
-                      className={`showroom-mono text-[10.5px] tabular-nums ${
+                      className={`showroom-mono truncate text-[10px] tabular-nums sm:text-[10.5px] ${
                         moqReached ? "text-[#E8D6B0]" : "text-[#7A8391]"
                       }`}
                     >
+                      ·{" "}
                       {moqReached
                         ? t.moqReached
                         : fmtTemplate(t.moqRemaining, { rem: moqRemaining })}
                     </span>
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
-                    <span className="showroom-mono text-sm font-medium tracking-[-0.01em] text-[#F5F7FA] tabular-nums sm:text-[15px]">
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="showroom-mono truncate text-sm font-medium tracking-[-0.01em] text-[#F5F7FA] tabular-nums sm:text-[15px]">
                       {cartTotals.hasPrimary ? (
                         <>
                           Est. {currency.primary.code} {cartTotals.primaryFormatted}
@@ -1607,7 +1643,7 @@ export default function ShareCatalogClient({ data }) {
                         </span>
                       )}
                     </span>
-                    <span className="text-[11px] font-medium text-[#E8D6B0] underline underline-offset-4">
+                    <span className="shrink-0 text-[11px] font-medium whitespace-nowrap text-[#E8D6B0] underline underline-offset-4">
                       {t.reviewList}
                     </span>
                   </div>
@@ -1622,7 +1658,7 @@ export default function ShareCatalogClient({ data }) {
                     rel="noopener noreferrer"
                     onClick={() => trackWhatsAppClick()}
                     aria-label={t.sendWhatsApp}
-                    className="showroom-press showroom-lift inline-flex min-h-10 items-center gap-2 bg-[#E8D6B0] px-3.5 text-xs font-semibold whitespace-nowrap text-[#0B0D10] hover:bg-[#F2E5C9] sm:px-5 sm:text-sm"
+                    className="showroom-press showroom-lift inline-flex h-10 items-center gap-2 rounded-xl bg-[#E8D6B0] px-3.5 text-xs font-semibold whitespace-nowrap text-[#0B0D10] hover:bg-[#F2E5C9] sm:px-5 sm:text-sm"
                   >
                     <WhatsAppIcon className="size-4 shrink-0" />
                     <span className="sm:hidden">{t.whatsappShort}</span>
@@ -1632,7 +1668,7 @@ export default function ShareCatalogClient({ data }) {
                   <button
                     type="button"
                     onClick={copyInquiry}
-                    className="showroom-press showroom-lift inline-flex min-h-10 items-center gap-1.5 bg-[#E8D6B0] px-3.5 text-xs font-semibold whitespace-nowrap text-[#0B0D10] hover:bg-[#F2E5C9] sm:px-5 sm:text-sm"
+                    className="showroom-press showroom-lift inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#E8D6B0] px-3.5 text-xs font-semibold whitespace-nowrap text-[#0B0D10] hover:bg-[#F2E5C9] sm:px-5 sm:text-sm"
                   >
                     {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
                     <span aria-live="polite" className="sm:hidden">

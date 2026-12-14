@@ -41,7 +41,7 @@ export function FactoryProofModal({
         role="dialog"
         aria-modal="true"
         aria-label={t.factoryModalTitle}
-        className="showroom-drawer-enter relative max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain border border-white/15 bg-[#12151B] text-[#F5F7FA] shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
+        className="showroom-drawer-enter relative max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-2xl border border-white/15 bg-[#12151B] text-[#F5F7FA] shadow-[0_24px_64px_rgba(0,0,0,0.65)] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/[0.08] bg-[#12151B]/95 px-5 py-4 backdrop-blur-md">
@@ -55,13 +55,13 @@ export function FactoryProofModal({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="showroom-press inline-flex size-9 items-center justify-center border border-white/25 text-[#F5F7FA] hover:border-[#E8D6B0] hover:text-[#E8D6B0]"
+            className="showroom-press inline-flex size-9 items-center justify-center rounded-lg border border-white/25 text-[#F5F7FA] hover:border-[#E8D6B0] hover:text-[#E8D6B0]"
           >
             <X className="size-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        <div className="p-5 sm:p-7">
+        <div className="px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-7">
           <h2 className="showroom-serif text-[1.95rem] leading-[1.06] tracking-[-0.008em] text-[#F5F7FA] sm:text-[2.4rem]">
             {t.factoryModalTitle}
           </h2>
@@ -69,7 +69,7 @@ export function FactoryProofModal({
 
           {/* Verified Factory & Owner Documentary Photos */}
           <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <figure className="overflow-hidden border border-white/10 bg-[#0B0D10]">
+            <figure className="overflow-hidden rounded-xl border border-white/10 bg-[#0B0D10]">
               <img
                 src="/showroom/rovon-wholesale-catalog-v1.jpg"
                 alt="Cason inspecting bags on the ROVON factory floor in Baigou, China"
@@ -81,7 +81,7 @@ export function FactoryProofModal({
             </figure>
 
             {brand.hasFactoryPhoto && !factoryImgError ? (
-              <figure className="overflow-hidden border border-white/10 bg-[#0B0D10]">
+              <figure className="overflow-hidden rounded-xl border border-white/10 bg-[#0B0D10]">
                 <img
                   src={factoryPhotoSrc}
                   alt="Inside the ROVON bag factory"
@@ -93,7 +93,7 @@ export function FactoryProofModal({
                 </figcaption>
               </figure>
             ) : (
-              <div className="flex flex-col justify-between border border-white/10 bg-[#0B0D10] p-4">
+              <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0B0D10] p-4">
                 <div>
                   <p className="showroom-mono text-[10px] tracking-[0.14em] text-[#B9A682] uppercase">
                     Factory Address
@@ -123,7 +123,7 @@ export function FactoryProofModal({
           </dl>
 
           {/* Honest Freight / Cargo Agent Assurance */}
-          <div className="mt-5 flex items-start gap-3 border border-white/10 bg-[#0B0D10] p-3.5 text-xs leading-5 text-[#A7B0BC]">
+          <div className="mt-5 flex items-start gap-3 rounded-xl border border-white/10 bg-[#0B0D10] p-3.5 text-xs leading-5 text-[#A7B0BC]">
             <Truck className="mt-0.5 size-4 shrink-0 text-[#E8D6B0]" strokeWidth={1.6} />
             <div>
               <p className="font-medium text-[#F5F7FA]">{t.cargoNote}</p>
@@ -141,7 +141,7 @@ export function FactoryProofModal({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={onWhatsAppClick}
-                className="showroom-press showroom-lift inline-flex h-11 flex-1 items-center justify-center gap-2 bg-[#E8D6B0] px-5 text-xs font-semibold text-[#0B0D10] hover:bg-[#F2E5C9] sm:text-sm"
+                className="showroom-press showroom-lift inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#E8D6B0] px-5 text-xs font-semibold text-[#0B0D10] hover:bg-[#F2E5C9] sm:text-sm"
               >
                 <WhatsAppIcon className="size-4 shrink-0" />
                 <span>{t.liveVideoCta}</span>
@@ -151,7 +151,7 @@ export function FactoryProofModal({
               href={BRAND_SITE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="showroom-press inline-flex h-11 items-center justify-center gap-1.5 border border-white/25 px-4 text-xs font-medium text-[#F5F7FA] hover:border-[#E8D6B0] hover:text-[#E8D6B0]"
+              className="showroom-press inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/25 px-4 text-xs font-medium text-[#F5F7FA] hover:border-[#E8D6B0] hover:text-[#E8D6B0]"
             >
               <span>{t.visitSite}</span>
               <ArrowUpRight className="size-3.5" strokeWidth={1.75} />

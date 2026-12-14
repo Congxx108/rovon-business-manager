@@ -92,29 +92,29 @@ export function CatalogCardPhotos({ product, token, selected, onOpen, bestSeller
           className="h-full w-full object-contain select-none motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.03]"
         />
         {product.isBestSeller && (
-          <span className="showroom-mono absolute top-0 start-0 bg-[#0B0D10]/90 px-2 py-1 text-[9.5px] font-medium tracking-[0.08em] text-[#E8D6B0] uppercase">
+          <span className="showroom-mono absolute top-2 start-2 rounded-full bg-[#0B0D10]/88 px-2.5 py-0.5 text-[9.5px] font-medium tracking-[0.06em] text-[#E8D6B0] uppercase backdrop-blur-xs">
             {bestSellerLabel}
           </span>
         )}
         {selected > 0 && (
-          <span className="showroom-mono absolute top-0 end-0 bg-[#0B0D10] px-2 py-1 text-[10px] font-medium tracking-[0.04em] text-[#E8D6B0] tabular-nums">
+          <span className="showroom-mono absolute top-2 end-2 rounded-full bg-[#0B0D10] px-2 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#E8D6B0] tabular-nums shadow-xs">
             {selected}
           </span>
         )}
       </button>
       {canSwipe && (
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-white/10 bg-[#0B0D10]/76 px-1 py-0.5 backdrop-blur-xs">
+        <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/15 bg-[#0B0D10]/78 px-1 py-0.5 backdrop-blur-xs">
           <button
             type="button"
             aria-label={`Previous photo for ${product.label}`}
             onClick={() => step(-1)}
-            className="showroom-press grid size-7 place-items-center text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
+            className="showroom-press grid size-6 place-items-center rounded-full text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
           >
             <ChevronLeft className="size-3.5 rtl:rotate-180" strokeWidth={1.75} />
           </button>
           <span
             aria-live="polite"
-            className="showroom-mono text-[10px] font-medium tracking-[0.06em] text-[#F5F7FA] tabular-nums"
+            className="showroom-mono px-1 text-[10px] font-medium tracking-[0.06em] text-[#F5F7FA] tabular-nums"
           >
             {index + 1} / {count}
           </span>
@@ -122,7 +122,7 @@ export function CatalogCardPhotos({ product, token, selected, onOpen, bestSeller
             type="button"
             aria-label={`Next photo for ${product.label}`}
             onClick={() => step(1)}
-            className="showroom-press grid size-7 place-items-center text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
+            className="showroom-press grid size-6 place-items-center rounded-full text-[#F5F7FA]/85 hover:text-[#E8D6B0]"
           >
             <ChevronRight className="size-3.5 rtl:rotate-180" strokeWidth={1.75} />
           </button>
@@ -135,7 +135,7 @@ export function CatalogCardPhotos({ product, token, selected, onOpen, bestSeller
 export function QtyStepper({ label, qty, pcsLabel, onStep, fullWidth = false }) {
   return (
     <div
-      className={`inline-flex h-8 items-center border border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA] ${
+      className={`inline-flex h-9 items-center overflow-hidden rounded-lg border border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA] ${
         fullWidth ? "w-full justify-between" : ""
       }`}
     >
@@ -143,12 +143,12 @@ export function QtyStepper({ label, qty, pcsLabel, onStep, fullWidth = false }) 
         type="button"
         aria-label={`Decrease quantity for ${label}`}
         onClick={() => onStep(-10)}
-        className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
+        className="showroom-press grid h-full w-9 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
       >
-        <Minus className="size-3" strokeWidth={2} />
+        <Minus className="size-3.5" strokeWidth={2} />
       </button>
       <span
-        className={`showroom-mono text-[11px] font-medium tabular-nums ${
+        className={`showroom-mono text-[11.5px] font-medium tabular-nums ${
           fullWidth ? "text-[#F5F7FA]" : "min-w-14 px-2 text-center"
         }`}
       >
@@ -158,9 +158,9 @@ export function QtyStepper({ label, qty, pcsLabel, onStep, fullWidth = false }) 
         type="button"
         aria-label={`Increase quantity for ${label}`}
         onClick={() => onStep(10)}
-        className="showroom-press grid h-full w-8 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
+        className="showroom-press grid h-full w-9 place-items-center text-[#E8D6B0] hover:bg-[#191E27]"
       >
-        <Plus className="size-3" strokeWidth={2} />
+        <Plus className="size-3.5" strokeWidth={2} />
       </button>
     </div>
   );
@@ -174,20 +174,20 @@ export function ColorPreferencePills({
   onToggle,
   compact = false,
 }) {
-  const pillClass = compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-xs";
-  const dotClass = compact ? "size-2 border-black/25" : "size-2.5 border-black/30";
+  const pillClass = compact ? "px-2.5 py-0.5 text-[10px]" : "px-3 py-1 text-xs";
+  const dotClass = compact ? "size-2 border-black/25" : "size-2.5 border-black/25";
   return (
-    <div className={`flex flex-wrap items-center ${compact ? "gap-1 border-t border-black/8 pt-2" : "mt-2 gap-1.5"}`}>
+    <div className={`flex flex-wrap items-center ${compact ? "gap-1.5 border-t border-black/8 pt-2" : "mt-2 gap-1.5"}`}>
       <button
         type="button"
         aria-pressed={selectedKeys.length === 0}
         onClick={onClear}
-        className={`showroom-press border font-medium transition-colors ${pillClass} ${
+        className={`showroom-press rounded-full border font-medium transition-colors ${pillClass} ${
           selectedKeys.length === 0
             ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
             : compact
-              ? "border-black/20 bg-[#F4F2ED] text-[#525A66] hover:border-[#0B0D10]"
-              : "border-black/25 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
+              ? "border-black/15 bg-[#F4F2ED] text-[#525A66] hover:border-[#0B0D10]"
+              : "border-black/20 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
         }`}
       >
         {mixLabel}
@@ -200,17 +200,17 @@ export function ColorPreferencePills({
             type="button"
             aria-pressed={active}
             onClick={() => onToggle(c.key)}
-            className={`showroom-press inline-flex items-center border font-medium transition-colors ${
+            className={`showroom-press inline-flex items-center rounded-full border font-medium transition-colors ${
               compact ? "gap-1" : "gap-1.5"
             } ${pillClass} ${
               active
                 ? "border-[#0B0D10] bg-[#0B0D10] text-[#F5F7FA]"
                 : compact
-                  ? "border-black/20 bg-white text-[#525A66] hover:border-[#0B0D10]"
-                  : "border-black/25 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
+                  ? "border-black/15 bg-white text-[#525A66] hover:border-[#0B0D10]"
+                  : "border-black/20 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
             }`}
           >
-            <span className={`border ${dotClass}`} style={{ backgroundColor: c.hex }} />
+            <span className={`rounded-full border ${dotClass}`} style={{ backgroundColor: c.hex }} />
             <span>{c.en}</span>
           </button>
         );
@@ -244,11 +244,11 @@ export function ShareBlockedView({ title, en, zh }) {
   return (
     <main className="showroom-obsidian-matte relative flex min-h-dvh items-center justify-center px-4 py-12 text-[#F5F7FA]">
       <div aria-hidden="true" className="showroom-grain pointer-events-none absolute inset-0" />
-      <div className="relative w-full max-w-md border border-white/[0.1] bg-[#12151B] p-8 text-center sm:p-10">
+      <div className="relative w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#12151B] p-8 text-center sm:p-10">
         <div className="flex justify-center">
           <BrandWordmark />
         </div>
-        <div className="mx-auto mt-7 flex size-11 items-center justify-center border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
+        <div className="mx-auto mt-7 flex size-11 items-center justify-center rounded-xl border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
           <Lock className="size-4.5" strokeWidth={1.5} />
         </div>
         <p className="showroom-mono mt-5 text-[11px] tracking-[0.18em] text-[#B9A682] uppercase">
@@ -311,7 +311,7 @@ export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
       <div aria-hidden="true" className="showroom-grain pointer-events-none absolute inset-0" />
       <form
         onSubmit={submit}
-        className="relative w-full max-w-md border border-white/[0.1] bg-[#12151B] p-7 sm:p-9"
+        className="relative w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#12151B] p-7 sm:p-9"
       >
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-5">
           <BrandWordmark />
@@ -321,7 +321,7 @@ export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
         </div>
 
         <div className="mt-6 flex items-start gap-3.5">
-          <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
+          <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl border border-[#E8D6B0]/35 bg-[#0B0D10] text-[#E8D6B0]">
             <Lock className="size-4" strokeWidth={1.5} />
           </div>
           <div className="min-w-0">
@@ -349,13 +349,13 @@ export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter access password"
-            className="mt-2 h-11 w-full border border-white/25 bg-[#0B0D10] px-3.5 text-sm text-[#F5F7FA] placeholder:text-[#7A8391] outline-none transition-colors duration-200 focus:border-[#E8D6B0]"
+            className="mt-2 h-11 w-full rounded-lg border border-white/25 bg-[#0B0D10] px-3.5 text-sm text-[#F5F7FA] placeholder:text-[#7A8391] outline-none transition-colors duration-200 focus:border-[#E8D6B0]"
           />
         </label>
 
         {error ? (
           <p
-            className="mt-3 border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-xs font-medium text-rose-200"
+            className="mt-3 rounded-lg border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-xs font-medium text-rose-200"
             role="alert"
           >
             {error}
@@ -365,7 +365,7 @@ export function SharePasswordGate({ token, title, customerLabel, shortCode }) {
         <button
           type="submit"
           disabled={submitting || !password.trim()}
-          className="showroom-press showroom-lift mt-6 flex h-11 w-full items-center justify-center bg-[#E8D6B0] text-sm font-semibold text-[#0B0D10] hover:bg-[#F2E5C9] disabled:opacity-45"
+          className="showroom-press showroom-lift mt-6 flex h-11 w-full items-center justify-center rounded-lg bg-[#E8D6B0] text-sm font-semibold text-[#0B0D10] hover:bg-[#F2E5C9] disabled:opacity-45"
         >
           {submitting ? "Verifying..." : "Enter Private Showroom"}
         </button>

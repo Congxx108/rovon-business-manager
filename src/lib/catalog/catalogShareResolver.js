@@ -10,15 +10,15 @@ import {
 } from '@/lib/catalog/factoryCatalog';
 import { inspectFactorySelection, selectionProblem } from '@/lib/catalog/factorySelection';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
-import { factoryOrderCode, factoryProductLabel, factoryVariantLabel } from '@/lib/catalog/factorySku';
+import { factoryNumberingCategory, factoryOrderCode, skuCatalogText } from '@/lib/catalog/factorySku';
 import { resolveCurrencyPlan, formatCurrencyPrice, DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
 import {
   formatShareWatermark,
   hongKongDateString,
-  normalizeWhatsAppDigits,
   shareBlockReason,
   shareCookieMatches,
 } from '@/lib/catalog/shareSecurity';
+import { resolveWhatsAppChannel } from '@/lib/catalog/whatsappChannels';
 
 export function checkShareAccess(share, cookieValue = '', now = new Date()) {
   const blocked = shareBlockReason(share, now);
@@ -97,8 +97,9 @@ export async function resolveShareProducts(share) {
   return { products: ordered, settings, registry, currencyPlan };
 }
 
-export async function buildPublicSharePayload(share) {
+export async function buildPublicSharePayload(share, options = {}) {
   const { products, settings, registry, currencyPlan } = await resolveShareProducts(share);
+  const resolvedWa = resolveWhatsAppChannel(settings, options?.wa);
   const dateStr = hongKongDateString();
   const showSecondary = share.showSecondaryCurrency !== false;
   const colorByKey = new Map((settings.colors || []).map(c => [c.key, c]));
@@ -112,7 +113,10 @@ export async function buildPublicSharePayload(share) {
   const publicProducts = products.map(p => {
     usedCategoryKeys.add(p.category);
     usedMaterialKeys.add(p.material);
-    const label = factoryProductLabel(p, registry);
+    const label =
+      skuCatalogText(p, factoryNumberingCategory(registry, p.category)) ||
+      String(p.sku || '').trim() ||
+      `STYLE-${String(p.id || '').slice(0, 6).toUpperCase()}`;
     const images = Array.isArray(p.images) && p.images.length ? p.images : (p.mainImage ? [p.mainImage] : []);
     const mainIndex = Math.max(0, images.indexOf(p.mainImage));
     const orderedImages = mainIndex > 0
@@ -123,11 +127,12 @@ export async function buildPublicSharePayload(share) {
       const priceCny = Number(v.priceCny);
       const validPrice = Number.isFinite(priceCny) && priceCny > 0;
       const weightVal = Number(v.weightKg);
+      const cleanVariantName = String(v.name || '').trim();
       return {
         index: idx,
         suffix: v.suffix || 0,
         orderCode: factoryOrderCode(p, v) || label,
-        label: factoryVariantLabel(p, v) || (p.variants.length === 1 ? 'Standard' : `Option ${idx + 1}`),
+        label: cleanVariantName || (p.variants.length === 1 ? 'Standard' : `Option ${idx + 1}`),
         l: v.l || null,
         h: v.h || null,
         w: v.w || null,
@@ -149,7 +154,6 @@ export async function buildPublicSharePayload(share) {
       id: p.id,
       sku: p.sku || '',
       label,
-      title: p.title || '',
       category: p.category,
       categoryEn: categoryByKey.get(p.category)?.en || p.category,
       categoryZh: categoryByKey.get(p.category)?.zh || p.category,
@@ -182,7 +186,8 @@ export async function buildPublicSharePayload(share) {
     },
     brand: {
       moq: settings.moq || '',
-      whatsappDigits: normalizeWhatsAppDigits(settings.whatsapp),
+      whatsappDigits: resolvedWa.digits,
+      whatsappCode: resolvedWa.code,
       email: settings.email || '',
       hasOwnerPhoto: Boolean(settings.showroomPhotos?.owner),
       hasFactoryPhoto: Boolean(settings.showroomPhotos?.factory),

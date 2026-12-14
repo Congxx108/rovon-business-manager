@@ -200,11 +200,14 @@ const setCookie = unlockOk.headers.get('set-cookie') || '';
 assert.match(setCookie, /HttpOnly/i);
 const cookieHeader = setCookie.split(';')[0];
 
-// Public payload contains ONLY matched listed product, with USD + CNY prices
+// Public payload contains ONLY matched listed product, with USD + CNY prices and NO internal title
 const rawShare = await shareRepo.getCatalogShareByToken(createdShare.token);
 const payload = await resolver.buildPublicSharePayload(rawShare);
 assert.equal(payload.products.length, 1);
 assert.equal(payload.products[0].id, 'prod-pu-1');
+assert.equal(payload.products[0].label, 'TR-1001');
+assert.equal('title' in payload.products[0], false, 'internal product title must never leak in public payload');
+assert.equal(JSON.stringify(payload).includes('PU Travel Tote'), false, 'internal product title must not appear anywhere in public payload');
 assert.equal(payload.products[0].featureText, 'Easy carry');
 assert.equal(payload.currency.primary.code, 'USD');
 assert.equal(payload.currency.secondary.code, 'CNY');
@@ -427,6 +430,42 @@ await assert.rejects(factoryRepo.saveFactorySettings({ ...savedSettings, whatsap
 await factoryRepo.saveFactorySettings({ ...savedSettings, whatsapp: '', showroomPhotos: { owner: photo, factory: photo } });
 assert.equal((await currentPayload()).brand.whatsappDigits, '');
 assert.equal((await currentPayload()).brand.hasOwnerPhoto, true);
+
+// Multi-WhatsApp whitelisted routing: last-4-digit codes, alias compatibility on number rotation, default fallback & anti-hijack
+const multiBase = await factoryRepo.readFactorySettings();
+await assert.rejects(
+  factoryRepo.saveFactorySettings({
+    ...multiBase,
+    whatsappChannels: [
+      { number: '+86 13800138812', code: '8812', label: '主号', isDefault: true, aliases: [] },
+      { number: '+86 13900138812', code: '', label: '尾号冲突', isDefault: false, aliases: [] },
+    ],
+  }),
+  /重复的链接尾标/
+);
+const multiSaved = await factoryRepo.saveFactorySettings({
+  ...multiBase,
+  whatsappChannels: [
+    { number: '+86 13800138812', code: '', label: '主号', isDefault: true, aliases: [] },
+    { number: '+86 13900133456', code: '', label: '非洲号', isDefault: false, aliases: ['1122'] },
+  ],
+});
+assert.equal(multiSaved.whatsapp, '+86 13800138812');
+assert.deepEqual(multiSaved.whatsappChannels.map(c => c.code), ['8812', '3456']);
+const pubShare = await shareRepo.getCatalogShareByToken(token);
+const waBare = await resolver.buildPublicSharePayload(pubShare);
+assert.equal(waBare.brand.whatsappDigits, '8613800138812');
+assert.equal(waBare.brand.whatsappCode, '8812');
+const waSecond = await resolver.buildPublicSharePayload(pubShare, { wa: '3456' });
+assert.equal(waSecond.brand.whatsappDigits, '8613900133456');
+assert.equal(waSecond.brand.whatsappCode, '3456');
+assert.equal(JSON.stringify(waSecond).includes('8613800138812'), false, 'non-active WA numbers must not leak in payload');
+const waAlias = await resolver.buildPublicSharePayload(pubShare, { wa: '1122' });
+assert.equal(waAlias.brand.whatsappDigits, '8613900133456');
+assert.equal(waAlias.brand.whatsappCode, '3456');
+const waHijack = await resolver.buildPublicSharePayload(pubShare, { wa: '8619999999999' });
+assert.equal(waHijack.brand.whatsappDigits, '8613800138812', 'unknown ?wa= must fall back to default channel');
+
 assert.equal(sec.normalizeWhatsAppDigits('+86 (138) 0013-8000'), '8613800138000');
 assert.equal(sec.normalizeWhatsAppDigits('00 86 13800138000'), '');
 const getBrand = slot => brandRoute.GET(new Request(`http://localhost/api/share/${token}/brand/${slot}`), { params: Promise.resolve({ token, slot }) });

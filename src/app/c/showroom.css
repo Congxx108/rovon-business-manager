@@ -1,7 +1,7 @@
 /* Scoped design system for /c/[token] (catalog.rovonglobal.com)
- * Coupled directly to rovonglobal.com v12 aesthetic tokens:
+ * Coupled directly to rovonglobal.com aesthetic tokens:
  * Matte Obsidian (#0B0D10), Warm Architectural Stone (#F4F2ED / #EAE6DE),
- * Champagne Gold (#E8D6B0 / #B9A682), Sharp 0px geometry,
+ * Champagne Gold (#E8D6B0 / #B9A682), Soft layered radius scale (8/12/16px + pill chips),
  * Instrument Serif (upright normal 400) + Archivo + IBM Plex Mono.
  */
 
@@ -163,6 +163,37 @@
 
 .showroom-no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Subtle trailing fade mask on horizontal chip rails to signal scrollability */
+.showroom-scroll-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 26px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - 26px),
+    transparent 100%
+  );
+}
+
+[dir="rtl"] .showroom-scroll-fade {
+  -webkit-mask-image: linear-gradient(
+    to left,
+    #000 0,
+    #000 calc(100% - 26px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to left,
+    #000 0,
+    #000 calc(100% - 26px),
+    transparent 100%
+  );
 }
 
 /* Slide-over drawer entrance */

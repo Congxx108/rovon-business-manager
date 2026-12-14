@@ -124,10 +124,7 @@ export function formatShareWatermark(share, dateStr = hongKongDateString()) {
   return [label, code ? `#${code}` : '', dateStr].filter(Boolean).join(' · ').slice(0, 80);
 }
 
-export function normalizeWhatsAppDigits(raw) {
-  const formatted = String(raw || '').trim().replace(/[\s()-]/g, '');
-  return /^\+?[1-9]\d{6,14}$/.test(formatted) ? formatted.replace(/^\+/, '') : '';
-}
+export { normalizeWhatsAppDigits } from '@/lib/catalog/whatsappChannels';
 
 export function readCookieFromHeader(cookieHeader, name) {
   if (!cookieHeader || !name) return '';

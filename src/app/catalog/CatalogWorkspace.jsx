@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Plus, Search, Pencil, Download, Eye, X, Package, Loader2, Trash2, Link2 } from 'lucide-react';
 import { useCatalogNavigation } from '@/components/catalog-navigation';
@@ -21,6 +21,8 @@ import ProductImage, { ProductImagePreviewProvider } from './ProductImage';
 import FactoryCurrenciesEditor, { FactoryCurrencySelection, CurrencyPlanSummary } from './FactoryCurrencies';
 import { DEFAULT_CURRENCY_SELECTION, resolveCurrencyPlan, formatCurrencyPrice } from '@/lib/catalog/factoryCurrencies';
 import { CatalogPresetsBar, CatalogShareModal, CatalogSharesPanel } from './CatalogPresetsShares';
+import { WhatsAppChannelsEditor } from './WhatsAppChannelsEditor';
+import { normalizeWhatsAppChannels } from '@/lib/catalog/whatsappChannels';
 import { factoryImageSrc as imageSrc } from '@/lib/catalog/catalogAssetUrl';
 import { compressImageInBrowser } from '@/lib/catalog/browserImage';
 const LegacyCatalog = dynamic(() => import('./LegacyCatalog'), { loading: () => <p>加载尾货女包…</p> });
@@ -28,6 +30,22 @@ const FactoryAnalytics = dynamic(() => import('./FactoryAnalytics'), { loading: 
 const FactoryOrderEditor = dynamic(() => import('./FactoryOrderEditor'), { loading: () => <div className="f-overlay"><p className="f-panel f-section">正在打开出册顺序…</p></div> });
 async function api(url, options) { const r = await fetch(url, options); const data = await r.json(); if (!r.ok) throw Object.assign(new Error(data.error || '操作失败，请重试。'), { status: r.status }); return data; }
 const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const COPY_WA_STORAGE_KEY = 'rovon_catalog_copy_wa_code';
+const COPY_WA_EVENT = 'rovon-catalog-copy-wa-change';
+const subscribeCopyWa = onStoreChange => {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = e => { if (!e.key || e.key === COPY_WA_STORAGE_KEY) onStoreChange(); };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(COPY_WA_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(COPY_WA_EVENT, onStoreChange);
+  };
+};
+const readCopyWaSnapshot = () => {
+  if (typeof window === 'undefined') return '';
+  try { return window.localStorage.getItem(COPY_WA_STORAGE_KEY) || ''; } catch { return ''; }
+};
 const label = (list, key) => list.find(x => x.key === key)?.zh || key;
 
 const prepareImage = file => compressImageInBrowser(file, { allowedTypes: ['image/jpeg', 'image/png', 'image/webp'], invalidTypeMessage: '请选择 20MB 内 JPG、PNG 或 WebP 原图。', maxInputBytes: 20 * 1024 * 1024, maxWidth: 1600, maxHeight: 1600, quality: 0.9, maxOutputBytes: 3 * 1024 * 1024, maxOutputMessage: '图片压缩后仍超过 3MB，请使用较小图片。', fileName: 'product.jpg' });
@@ -80,6 +98,23 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
   const [pdfWatermark, setPdfWatermark] = useState('');
   const [presets, setPresets] = useState(() => initialData?.presets || []), [activePresetId, setActivePresetId] = useState('');
   const [shares, setShares] = useState(() => initialData?.shares || []), [shareModalOpen, setShareModalOpen] = useState(false);
+  const copyWaCode = useSyncExternalStore(subscribeCopyWa, readCopyWaSnapshot, () => '');
+  const changeCopyWaCode = useCallback(code => {
+    try {
+      if (code) window.localStorage.setItem(COPY_WA_STORAGE_KEY, code);
+      else window.localStorage.removeItem(COPY_WA_STORAGE_KEY);
+      window.dispatchEvent(new Event(COPY_WA_EVENT));
+    } catch {}
+  }, []);
+  const savedWhatsAppChannels = useMemo(() => {
+    if (!savedSettings) return normalizeWhatsAppChannels(settings || {});
+    try { return normalizeWhatsAppChannels(JSON.parse(savedSettings)); } catch { return normalizeWhatsAppChannels(settings || {}); }
+  }, [savedSettings, settings]);
+  const savedWhatsAppCodes = useMemo(() => new Set(savedWhatsAppChannels.map(c => c.code)), [savedWhatsAppChannels]);
+  const activeCopyWaCode = useMemo(
+    () => (savedWhatsAppChannels.some(c => c.code === copyWaCode) ? copyWaCode : ''),
+    [savedWhatsAppChannels, copyWaCode]
+  );
   const combining = (customSelection || !filters.category) && exportMode === 'combined';
   const perCategoryPrices = !customSelection && !filters.category && filters.priceMode === 'perCategory';
   const [templateCategory, setTemplateCategory] = useState(defaultCategoryKey), [fontStatus, setFontStatus] = useState(() => initialData?.fonts || []);
@@ -638,6 +673,9 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
         <CatalogPresetsBar
           presets={presets}
           publicOrigin={publicOrigin}
+          whatsappChannels={savedWhatsAppChannels}
+          copyWaCode={activeCopyWaCode}
+          onCopyWaCode={changeCopyWaCode}
           activePresetId={activePresetId}
           currentPayload={currentCatalogPresetPayload}
           busy={busy}
@@ -674,7 +712,17 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
           <p className="f-help">{customSelection ? '自选名单按品类与材质分章，章内沿用现有出册顺序。清单只保存本次选择，产品资料以生成时的最新记录为准。' : perCategoryPrices ? '当前组合仅包含勾选品类，各自使用本行价格区间；材质和款式适用为共同条件。按上方出册方式生成独立 PDF 或一份合册，无匹配品类跳过。' : '全部品类可以与统一价格、材质、款式适用条件自由组合，也可切换按品类分别设价。单品类点击全部品类导出时，保留当前统一价格、材质和款式适用条件。'}</p>
           <p className="f-help">封面 → 第2页介绍 → 可选目录 → 四款正文 → 结尾。合册目录按实际章节自动分页。缺少的整页模板保留真正空白页。仅收录已上架款式。图片异常会阻止出册，可修复后重试。</p>
         </div>{pdfPreviews('实际生成的产品 PDF')}
-        <CatalogSharesPanel shares={shares} publicOrigin={publicOrigin} busy={busy} onRefresh={refreshShares} onNotice={setNotice} onError={setError} />
+        <CatalogSharesPanel
+          shares={shares}
+          publicOrigin={publicOrigin}
+          whatsappChannels={savedWhatsAppChannels}
+          copyWaCode={activeCopyWaCode}
+          onCopyWaCode={changeCopyWaCode}
+          busy={busy}
+          onRefresh={refreshShares}
+          onNotice={setNotice}
+          onError={setError}
+        />
         <CatalogShareModal
           key={shareCustomer?.id || 'no-customer'}
           customer={shareCustomer}
@@ -684,6 +732,9 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
           matchedCount={candidates.length}
           activePresetId={activePresetId}
           publicOrigin={publicOrigin}
+          whatsappChannels={savedWhatsAppChannels}
+          copyWaCode={activeCopyWaCode}
+          onCopyWaCode={changeCopyWaCode}
           onCreated={refreshShares}
           onNotice={setNotice}
           onError={setError}
@@ -695,7 +746,23 @@ export default function CatalogWorkspace({ userId, directTemplateUpload, shareCu
         <fieldset disabled={busy} className="f-settings-body">
         <AppearanceEditor settings={settings} onChange={setSetting} busy={busy} dirty={settingsDirty} fontStatus={fontStatus} templateCategory={templateCategory} onTemplateCategory={v => { setTemplateCategory(v); clearPdf(); }} upload={uploadTemplate} clearTemplate={resetTemplate} onPreview={saveAndPreview} />
         <FactoryCurrenciesEditor currencies={settings.currencies} busy={busy} onChange={v => setSetting('currencies', v)} />
-        <div className="f-panel f-section"><h2>报价与联系方式</h2><div className="f-grid f-contact-grid"><Field label="统一 MOQ（pcs，未确定可留空）" type="number" value={settings.moq} onChange={v => setSetting('moq', v)} /><Field label="WhatsApp（含国家区号）" value={settings.whatsapp} onChange={v => setSetting('whatsapp', v)} /><Field label="邮箱" value={settings.email} onChange={v => setSetting('email', v)} /></div><p className="f-help">客户画册会用这里的 WhatsApp 号码接收询价。产品报价不含运费。</p></div>
+        <div className="f-panel f-section">
+          <h2>报价与联系方式</h2>
+          <div className="f-grid f-contact-grid">
+            <Field label="统一 MOQ（pcs，未确定可留空）" type="number" value={settings.moq} onChange={v => setSetting('moq', v)} />
+            <Field label="邮箱" value={settings.email} onChange={v => setSetting('email', v)} />
+          </div>
+          <p className="f-help">产品报价不含运费。PDF 手册里的 WhatsApp 自动采用下方「默认主号」。</p>
+          <WhatsAppChannelsEditor
+            channels={settings.whatsappChannels || []}
+            savedCodes={savedWhatsAppCodes}
+            busy={busy}
+            onChange={nextChannels => {
+              const def = nextChannels.find(c => c.isDefault && c.number?.trim()) || nextChannels.find(c => c.number?.trim());
+              setSettings(s => ({ ...s, whatsappChannels: nextChannels, whatsapp: def?.number?.trim() || '' }));
+            }}
+          />
+        </div>
         <div className="f-panel f-section">
           <h2>客户画册 · 工厂与 Cason</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">

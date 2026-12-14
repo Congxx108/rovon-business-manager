@@ -20,6 +20,21 @@ function truncateText(ctx, text, maxWidth) {
   return `${cut}…`;
 }
 
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, w, h, radius);
+  } else {
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+}
+
 export async function exportShortlistPng({
   share,
   currency,
@@ -111,19 +126,24 @@ export async function exportShortlistPng({
     const thumb = thumbnails[i];
     const cardH = rowHeight - 16;
 
-    // White card background with crisp hairline border
+    // White card background with soft rounded corners and hairline border
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(padX, y, width - padX * 2, cardH);
-    ctx.strokeStyle = "rgba(11,13,16,0.12)";
+    roundedRectPath(ctx, padX, y, width - padX * 2, cardH, 16);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(11,13,16,0.10)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(padX + 0.5, y + 0.5, width - padX * 2 - 1, cardH - 1);
+    roundedRectPath(ctx, padX + 0.5, y + 0.5, width - padX * 2 - 1, cardH - 1, 16);
+    ctx.stroke();
 
-    // Thumbnail box
+    // Thumbnail box with rounded corners
     const thumbSize = 92;
     const thumbX = padX + 14;
     const thumbY = y + (cardH - thumbSize) / 2;
+    ctx.save();
+    roundedRectPath(ctx, thumbX, thumbY, thumbSize, thumbSize, 10);
     ctx.fillStyle = "#F4F2ED";
-    ctx.fillRect(thumbX, thumbY, thumbSize, thumbSize);
+    ctx.fill();
+    ctx.clip();
     if (thumb) {
       const ratio = Math.min(thumbSize / thumb.width, thumbSize / thumb.height);
       const drawW = thumb.width * ratio;
@@ -136,6 +156,7 @@ export async function exportShortlistPng({
         drawH
       );
     }
+    ctx.restore();
 
     // Left text block
     const textX = thumbX + thumbSize + 22;

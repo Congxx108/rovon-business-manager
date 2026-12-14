@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bookmark, Check, Copy, ExternalLink, Link2, Lock, Plus, RefreshCw, ShieldOff, Trash2, X } from 'lucide-react';
 import { catalogFetch as fetch } from '@/lib/catalog/catalogSession';
+import { appendWhatsAppParam } from '@/lib/catalog/whatsappChannels';
 
 async function api(url, options) {
   const response = await fetch(url, options);
@@ -35,14 +36,17 @@ function formatDateTime(value) {
   }).format(date);
 }
 
-function buildShareUrl(token, publicOrigin) {
-  if (publicOrigin) return `${publicOrigin}/c/${encodeURIComponent(token)}`;
-  if (typeof window === 'undefined') return `/c/${token}`;
-  return `${window.location.origin}/c/${token}`;
+function buildShareUrl(token, publicOrigin, waCode = '') {
+  const base = publicOrigin
+    ? `${publicOrigin}/c/${encodeURIComponent(token)}`
+    : typeof window === 'undefined'
+      ? `/c/${token}`
+      : `${window.location.origin}/c/${token}`;
+  return appendWhatsAppParam(base, waCode);
 }
 
-function buildCustomerMessage(share, plainPassword = '', publicOrigin) {
-  const url = buildShareUrl(share.token, publicOrigin);
+function buildCustomerMessage(share, plainPassword = '', publicOrigin, waCode = '') {
+  const url = buildShareUrl(share.token, publicOrigin, waCode);
   const lines = [
     `Hi ${share.customerLabel},`,
     `Here is your customized ROVON wholesale bag catalog (${share.title}):`,
@@ -103,9 +107,53 @@ function PublicationPreview({ preview, savedTitle, saving, isUpdate, onClose, on
   );
 }
 
+function WhatsAppCopyBar({ channels, value, onChange, label = '复制链接归属 WA' }) {
+  if (!Array.isArray(channels) || channels.length <= 1) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs">
+      <span className="font-medium text-slate-600">{label}：</span>
+      <button
+        type="button"
+        aria-pressed={!value}
+        onClick={() => onChange('')}
+        className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+          !value
+            ? 'border-[#0F274A] bg-[#0F274A] text-white'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+        }`}
+      >
+        默认主号（不带尾标）
+      </button>
+      {channels.map(ch => {
+        const active = value === ch.code;
+        return (
+          <button
+            key={ch.code}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(ch.code)}
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+              active
+                ? 'border-[#0F274A] bg-[#0F274A] text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+            }`}
+            title={`${ch.number}${ch.isDefault ? '（默认主号）' : ''}`}
+          >
+            <span className="font-mono">{ch.code}</span>
+            {ch.label ? ` · ${ch.label}` : ch.isDefault ? ' · 主号' : ''}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CatalogPresetsBar({
   presets,
   publicOrigin,
+  whatsappChannels = [],
+  copyWaCode = '',
+  onCopyWaCode,
   activePresetId,
   currentPayload,
   busy,
@@ -158,8 +206,8 @@ export function CatalogPresetsBar({
   async function copyPublication(publication) {
     onError('');
     try {
-      await navigator.clipboard.writeText(buildShareUrl(publication.token, publicOrigin));
-      onNotice('已复制长期手册链接。');
+      await navigator.clipboard.writeText(buildShareUrl(publication.token, publicOrigin, copyWaCode));
+      onNotice(copyWaCode ? `已复制长期手册链接（归属 WA 尾标 ${copyWaCode}）。` : '已复制长期手册链接。');
     } catch {
       onError('无法复制链接，请打开客户页后从地址栏复制。');
     }
@@ -253,6 +301,10 @@ export function CatalogPresetsBar({
         </div>
       </div>
 
+      {presets.some(p => p.publication && !p.publication.revokedAt) && (
+        <WhatsAppCopyBar channels={whatsappChannels} value={copyWaCode} onChange={onCopyWaCode} />
+      )}
+
       {presets.length > 0 ? (
         <div className="f-preset-chips">
           {presets.map(preset => {
@@ -282,8 +334,8 @@ export function CatalogPresetsBar({
               </button>
               <div className="f-actions f-preset-publication-actions">
                 {publication && !publication.revokedAt && <>
-                  <button type="button" className="f-button primary" onClick={() => copyPublication(publication)}><Copy size={14} />复制链接</button>
-                  <a className="f-button" href={buildShareUrl(publication.token, publicOrigin)} target="_blank" rel="noreferrer"><ExternalLink size={14} />客户页</a>
+                  <button type="button" className="f-button primary" onClick={() => copyPublication(publication)}><Copy size={14} />复制链接{copyWaCode ? ` (${copyWaCode})` : ''}</button>
+                  <a className="f-button" href={buildShareUrl(publication.token, publicOrigin, copyWaCode)} target="_blank" rel="noreferrer"><ExternalLink size={14} />客户页</a>
                 </>}
                 <button type="button" className={`f-button ${publication ? '' : 'primary'}`} disabled={busy || saving} onClick={() => openPublicationPreview(preset)}>
                   {publication ? '预览并更新' : '发布长期手册'}
@@ -356,6 +408,9 @@ export function CatalogPresetsBar({
 export function CatalogShareModal({
   customer,
   publicOrigin,
+  whatsappChannels = [],
+  copyWaCode = '',
+  onCopyWaCode,
   open,
   onClose,
   currentPayload,
@@ -453,9 +508,10 @@ export function CatalogShareModal({
               客户标识：<strong>{created.share.customerLabel}</strong> · 溯源码 <strong>#{created.share.shortCode}</strong>
               {created.plainPassword ? ` · 访问密码：${created.plainPassword}` : ' · 免密访问'}
             </div>
+            <WhatsAppCopyBar channels={whatsappChannels} value={copyWaCode} onChange={onCopyWaCode} label="归属 WA 号码" />
             <label className="f-field">
               专属链接（直接发给客户）
-              <input type="text" readOnly value={buildShareUrl(created.share.token, publicOrigin)} onFocus={e => e.target.select()} />
+              <input type="text" readOnly value={buildShareUrl(created.share.token, publicOrigin, copyWaCode)} onFocus={e => e.target.select()} />
             </label>
             <label className="f-field">
               英文发客话术（可直接粘贴发 WhatsApp）
@@ -463,14 +519,14 @@ export function CatalogShareModal({
                 readOnly
                 rows={6}
                 className="f-textarea"
-                value={buildCustomerMessage(created.share, created.plainPassword, publicOrigin)}
+                value={buildCustomerMessage(created.share, created.plainPassword, publicOrigin, copyWaCode)}
               />
             </label>
             <div className="f-actions">
               <button
                 type="button"
                 className="f-button primary"
-                onClick={() => copyText(buildShareUrl(created.share.token, publicOrigin), 'url')}
+                onClick={() => copyText(buildShareUrl(created.share.token, publicOrigin, copyWaCode), 'url')}
               >
                 {copiedType === 'url' ? <Check size={15} /> : <Copy size={15} />}
                 {copiedType === 'url' ? '已复制链接' : '复制链接'}
@@ -478,14 +534,14 @@ export function CatalogShareModal({
               <button
                 type="button"
                 className="f-button"
-                onClick={() => copyText(buildCustomerMessage(created.share, created.plainPassword, publicOrigin), 'msg')}
+                onClick={() => copyText(buildCustomerMessage(created.share, created.plainPassword, publicOrigin, copyWaCode), 'msg')}
               >
                 {copiedType === 'msg' ? <Check size={15} /> : <Copy size={15} />}
                 {copiedType === 'msg' ? '已复制发客话术' : '复制发客话术'}
               </button>
               <a
                 className="f-button"
-                href={`/c/${created.share.token}`}
+                href={appendWhatsAppParam(`/c/${created.share.token}`, copyWaCode)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -653,7 +709,17 @@ export function CatalogShareModal({
   );
 }
 
-export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNotice, onError }) {
+export function CatalogSharesPanel({
+  shares,
+  publicOrigin,
+  whatsappChannels = [],
+  copyWaCode = '',
+  onCopyWaCode,
+  busy,
+  onRefresh,
+  onNotice,
+  onError,
+}) {
   const [workingId, setWorkingId] = useState('');
   const [copiedId, setCopiedId] = useState('');
 
@@ -714,6 +780,8 @@ export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNo
       {!shares.length ? (
         <div className="f-empty-inline">尚未生成客户分享链接。可在上方选好条件或自选款式后，点击「生成客户分享链接」。</div>
       ) : (
+        <>
+        <WhatsAppCopyBar channels={whatsappChannels} value={copyWaCode} onChange={onCopyWaCode} />
         <div className="f-table-wrap mt-4">
           <table className="f-table">
             <thead>
@@ -779,7 +847,7 @@ export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNo
                           type="button"
                           className="f-button f-button-sm"
                           disabled={disabled}
-                          onClick={() => copy(buildShareUrl(share.token, publicOrigin), `url-${share.id}`, '分享链接')}
+                          onClick={() => copy(buildShareUrl(share.token, publicOrigin, copyWaCode), `url-${share.id}`, copyWaCode ? `分享链接（WA ${copyWaCode}）` : '分享链接')}
                         >
                           {copiedId === `url-${share.id}` ? <Check size={13} /> : <Copy size={13} />}链接
                         </button>
@@ -787,11 +855,11 @@ export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNo
                           type="button"
                           className="f-button f-button-sm"
                           disabled={disabled}
-                          onClick={() => copy(buildCustomerMessage(share, '', publicOrigin), `msg-${share.id}`, '英文发客话术')}
+                          onClick={() => copy(buildCustomerMessage(share, '', publicOrigin, copyWaCode), `msg-${share.id}`, copyWaCode ? `英文发客话术（WA ${copyWaCode}）` : '英文发客话术')}
                         >
                           {copiedId === `msg-${share.id}` ? <Check size={13} /> : <Copy size={13} />}话术
                         </button>
-                        <a className="f-button f-button-sm" href={`/c/${share.token}`} target="_blank" rel="noreferrer">
+                        <a className="f-button f-button-sm" href={appendWhatsAppParam(`/c/${share.token}`, copyWaCode)} target="_blank" rel="noreferrer">
                           <ExternalLink size={13} />预览
                         </a>
                         <button
@@ -838,6 +906,7 @@ export function CatalogSharesPanel({ shares, publicOrigin, busy, onRefresh, onNo
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { normalizeCurrencies } from '@/lib/catalog/factoryCurrencies';
+import { normalizeWhatsAppChannels } from '@/lib/catalog/whatsappChannels';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 
 export const PDF_FONTS = [{ key: 'lato', name: 'Lato', file: 'Lato' }];
@@ -60,7 +61,7 @@ export function normalizeAppearance(settings = {}) {
       if (Number(layout[key]) === oldDefault) layout[key] = DEFAULT_LAYOUT[key];
     }
   }
-  return { ...settings, currencies: normalizeCurrencies(settings), currencyVersion: 1, schemaVersion: APPEARANCE_VERSION, templates: settings.templates || {}, templateInfo: settings.templateInfo || {},
+  return { ...settings, currencies: normalizeCurrencies(settings), whatsappChannels: normalizeWhatsAppChannels(settings), currencyVersion: 1, schemaVersion: APPEARANCE_VERSION, templates: settings.templates || {}, templateInfo: settings.templateInfo || {},
     typography: { font: 'lato', roles }, layout,
     materialThemes: Object.fromEntries(materials.map(m => {
       return [m.key, { ...defaultMaterialTheme(m.key), ...(hasSavedAppearance ? settings.materialThemes?.[m.key] : {}), page: '#FFFFFF' }];

@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: PageProps<"/c/[token]">): Pro
   };
 }
 
-export default async function SharedCatalogPage({ params }: PageProps<"/c/[token]">) {
+export default async function SharedCatalogPage({ params, searchParams }: PageProps<"/c/[token]">) {
   // Give preview agents brand copy only, without looking up a share or using a customer visit.
   if (previewAgent.test((await headers()).get("user-agent") || "")) {
     return (
@@ -51,7 +51,8 @@ export default async function SharedCatalogPage({ params }: PageProps<"/c/[token
     );
   }
 
-  const { token } = await params;
+  const [{ token }, sp] = await Promise.all([params, searchParams]);
+  const rawWa = typeof sp?.wa === "string" ? sp.wa : Array.isArray(sp?.wa) ? sp.wa[0] || "" : "";
   const share = await getCatalogShareByToken(token);
   const cookieStore = await cookies();
   const passCookie = cookieStore.get(shareCookieName(token))?.value || "";
@@ -79,17 +80,20 @@ export default async function SharedCatalogPage({ params }: PageProps<"/c/[token
     return <ShareBlockedView title="Catalog Unavailable" en={message.en} zh={message.zh} />;
   }
 
-  const payload = await buildPublicSharePayload(share).catch((error: unknown) => {
+  const payload = await buildPublicSharePayload(share, { wa: rawWa }).catch((error: unknown) => {
     if ((error as { code?: string })?.code !== "SHARE_SCOPE_UNAVAILABLE") throw error;
     return null;
   });
   if (!payload) {
     return <ShareBlockedView title="Catalog Unavailable" en="This catalog is no longer available. Please ask ROVON for a new link." zh="此手册的分享范围已失效，请联系销售重新发送。" />;
   }
+  const viewEvent = payload.brand.whatsappCode
+    ? { eventType: "view", meta: { waCode: payload.brand.whatsappCode } }
+    : { eventType: "view" };
   if (isSupabaseMode() && !share.maxViews) {
-    after(() => recordShareEvent(share, { eventType: "view" }).catch(() => {}));
+    after(() => recordShareEvent(share, viewEvent).catch(() => {}));
   } else {
-    await recordShareEvent(share, { eventType: "view" }).catch(() => {});
+    await recordShareEvent(share, viewEvent).catch(() => {});
   }
 
   return <ShareCatalogClient data={payload} />;
