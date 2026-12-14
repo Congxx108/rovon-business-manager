@@ -49,10 +49,6 @@ registry.materials[0].texture='';config=await store.saveTaxonomySettings({regist
 assert.deepEqual(await repo.readCustomTexture(top.texture,true),await repo.readCustomTexture(uploaded.texture,true),'source retained for re-cropping');
 for (const key of clearance.RETIRED_CATALOG_KEYS) assert.throws(()=>clearance.normalizeClearanceCatalog(key),e=>e.status===410);
 assert.equal(clearance.normalizeClearanceCatalog(''),'handbag'); assert.throws(()=>clearance.normalizeClearanceCatalog('misspelled'),e=>e.status===410);
-for (const url of ['/api/catalog/products','/api/catalog/settings','/api/catalog/templates']) {
-  const route = await import('../../src/app'+url+'/route.js');assert.equal((await route.GET(request(url+'?catalogKey=schoolbag'))).status,410);
-}
-const settingsApi=await import('../../src/app/api/catalog/settings/route.js');assert.equal((await settingsApi.PUT(request('/api/catalog/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({catalogKey:'men_bag',exchangeRate:6.6})}))).status,410);
 // Real local purge: exact retired keys including soft-deleted rows, shared resources protected.
 const purgeRoot=await mkdtemp(path.join(os.tmpdir(),'rovon-retirement-check-'));
 const products=[{id:'old',catalogKey:'schoolbag',image:'/uploads/old.jpg'},{id:'retired-soft',catalogKey:'men_bag',image:'/uploads/shared.jpg',deleted_at:'2020-01-01'},{id:'kept',catalogKey:'handbag',image:'/uploads/shared.jpg',priceRmb:25}];

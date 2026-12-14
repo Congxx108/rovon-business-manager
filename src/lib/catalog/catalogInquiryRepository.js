@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isSupabaseMode } from '@/lib/catalog/dataSource';
-import { readTable, upsertRows, patchRows, deleteRows } from '@/lib/catalog/supabaseRest';
+import { readTable, upsertRows, patchRows, deleteRows, supabaseFetch } from '@/lib/catalog/supabaseRest';
 import { readLocalJson, writeLocalJson } from '@/lib/catalog/localStore';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
 import { formatCurrencyPrice } from '@/lib/catalog/factoryCurrencies';
@@ -352,7 +352,15 @@ export async function listCatalogInquiries(options = {}) {
     list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   } else {
     try {
-      const parts = ['select=*', 'order=created_at.desc,id.desc', `limit=${limit}`];
+      const exactCode = normalizeInquiryShortCode(search);
+      if (exactCode) {
+        const parts = ['select=*', `short_code=eq.${encodeURIComponent(exactCode)}`, 'limit=1'];
+        if (statusFilter) parts.push(`status=eq.${encodeURIComponent(statusFilter)}`);
+        const rows = await readTable('catalog_inquiries', parts.join('&'));
+        return rows.map(fromRow);
+      }
+      const fetchLimit = search ? Math.max(limit, 300) : limit;
+      const parts = ['select=*', 'order=created_at.desc,id.desc', `limit=${fetchLimit}`];
       if (statusFilter) parts.push(`status=eq.${encodeURIComponent(statusFilter)}`);
       const rows = await readTable('catalog_inquiries', parts.join('&'));
       list = rows.map(fromRow);
@@ -517,6 +525,32 @@ export async function readShowroomSkuDemand() {
       }
     }
     return { totalInquiries, totalProductClicks, items: Array.from(byProductId.values()) };
+  }
+
+  try {
+    const rpcRes = await supabaseFetch('/rest/v1/rpc/get_showroom_sku_demand', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: '{}',
+    });
+    const data = await rpcRes.json();
+    if (data && typeof data === 'object' && Array.isArray(data.items)) {
+      return {
+        totalInquiries: Number(data.totalInquiries || 0),
+        totalProductClicks: Number(data.totalProductClicks || 0),
+        items: data.items.map(it => ({
+          productId: String(it.productId || ''),
+          inquiryCount: Number(it.inquiryCount || 0),
+          inquiryPcs: Number(it.inquiryPcs || 0),
+          productClicks: Number(it.productClicks || 0),
+          lastInquiryAt: String(it.lastInquiryAt || ''),
+        })).filter(it => it.productId),
+      };
+    }
+  } catch (err) {
+    const msg = String(err?.message || '');
+    const missingRpc = /get_showroom_sku_demand|PGRST202|42883|404/i.test(msg);
+    if (!missingRpc && !isMissingInquiryTable(err)) throw err;
   }
 
   const [inquiriesResult, viewsResult] = await Promise.all([

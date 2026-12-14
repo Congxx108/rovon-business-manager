@@ -84,6 +84,47 @@ try {
     await db.query("select customer_id from public.catalog_inquiries where id = $1", [inq.id])
   ).rows[0];
   assert.equal(inqAfter.customer_id, target.id);
+
+  // Verify get_showroom_sku_demand() SQL RPC aggregation + archived exclusion + service_role-only grant
+  const prodUuidA = randomUUID();
+  const prodUuidB = randomUUID();
+  await db.query(
+    "insert into public.catalog_inquiries (short_code, share_id, items, status) values " +
+    "('INQ-DEM1', $1, $2::jsonb, 'new'), ('INQ-ARCH', $1, $3::jsonb, 'archived')",
+    [
+      share.id,
+      JSON.stringify([
+        { productId: prodUuidA, qty: 30 },
+        { productId: prodUuidA, qty: 20 },
+      ]),
+      JSON.stringify([{ productId: prodUuidB, qty: 99 }]),
+    ],
+  );
+  await db.query(
+    "insert into public.catalog_share_views (share_id, event_type, product_id) values ($1, 'product_click', $2), ($1, 'product_click', $3)",
+    [share.id, prodUuidA, prodUuidB],
+  );
+  const demandRow = (await db.query("select public.get_showroom_sku_demand() as d")).rows[0];
+  assert.equal(demandRow.d.totalInquiries, 2, "must count non-archived inquiries only");
+  assert.equal(demandRow.d.totalProductClicks, 2);
+  const itemA = demandRow.d.items.find((x) => x.productId === prodUuidA);
+  const itemB = demandRow.d.items.find((x) => x.productId === prodUuidB);
+  assert.equal(itemA?.inquiryCount, 1, "duplicate lines in one inquiry count as 1 inquiry");
+  assert.equal(itemA?.inquiryPcs, 50);
+  assert.equal(itemA?.productClicks, 1);
+  assert.equal(itemB?.inquiryCount, 0, "archived inquiry must not contribute to demand");
+  assert.equal(itemB?.productClicks, 1);
+
+  const rpcPrivs = (
+    await db.query(
+      "select has_function_privilege('anon', 'public.get_showroom_sku_demand()', 'EXECUTE') as anon_exec," +
+      " has_function_privilege('authenticated', 'public.get_showroom_sku_demand()', 'EXECUTE') as auth_exec," +
+      " has_function_privilege('service_role', 'public.get_showroom_sku_demand()', 'EXECUTE') as svc_exec",
+    )
+  ).rows[0];
+  assert.equal(rpcPrivs.anon_exec, false);
+  assert.equal(rpcPrivs.auth_exec, false);
+  assert.equal(rpcPrivs.svc_exec, true);
 } finally {
   await db.close();
 }
@@ -99,7 +140,7 @@ try {
     "@/lib/catalog/factoryRepository"
   );
   const { createCatalogShare } = await import("@/lib/catalog/catalogShareRepository");
-  const { resolveShareProducts } = await import("@/lib/catalog/catalogShareResolver");
+  const { resolveShareProducts, resolveShareProductsByIds } = await import("@/lib/catalog/catalogShareResolver");
   const {
     createCatalogInquiry,
     listCatalogInquiries,
@@ -153,6 +194,11 @@ try {
   const resolved = await resolveShareProducts(share);
   assert.equal(resolved.products.length, 1);
   assert.equal(resolved.products[0].id, factoryProd.id);
+
+  // Targeted resolver must also filter strictly by share scope without scanning all products
+  const targeted = await resolveShareProductsByIds(share, [factoryProd.id, outOfScopeClearance.id]);
+  assert.equal(targeted.products.length, 1);
+  assert.equal(targeted.products[0].id, factoryProd.id);
 
   // Submit inquiry with valid product + injected out-of-scope product + tampered price
   const created = await createCatalogInquiry(

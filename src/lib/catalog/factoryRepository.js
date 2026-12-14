@@ -4,7 +4,6 @@ import path from 'node:path';
 import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, patchRows, upsertRows, deleteRows, supabaseFetch, getSupabaseConfig, uploadStorageObject, deleteStorageObject } from '@/lib/catalog/supabaseRest';
 import { nextMonotonicTimestamp, readLocalJson as readJson, writeLocalJson as writeJson, writeCatalogSettingRow } from '@/lib/catalog/localStore';
-import { readSettings } from '@/lib/catalog/settingsRepository';
 import { normalizeFactoryProduct, DEFAULT_COLORS, MAX_FACTORY_COLORS, english } from '@/lib/catalog/factoryCatalog';
 import { normalizeAppearance, validateAppearance } from '@/lib/catalog/factoryAppearance';
 import { validateCurrencies } from '@/lib/catalog/factoryCurrencies';
@@ -50,6 +49,19 @@ export async function readFactoryProductById(id) {
   }
   const rows = await readTable('factory_products', `select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
   return rows[0] ? fromRow(rows[0]) : null;
+}
+export async function readFactoryProductsByIds(ids) {
+  const unique = Array.from(new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))).slice(0, 100);
+  if (!unique.length) return [];
+  if (!isSupabaseMode()) {
+    const idSet = new Set(unique);
+    const products = await readJson('factory-products.json', []);
+    return products.filter(p => idSet.has(p.id));
+  }
+  const safeIds = unique.filter(id => /^[0-9a-f-]{36}$/i.test(id));
+  if (!safeIds.length) return [];
+  const rows = await readTable('factory_products', `select=*&id=in.(${safeIds.join(',')})`);
+  return rows.map(fromRow);
 }
 function validImage(url) {
   if (/^\/uploads\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp)$/i.test(url)) return !isSupabaseMode();
@@ -357,7 +369,9 @@ export async function readFactorySettings() {
     saved = localSaved; updatedAt = saved?.updatedAt ?? null;
   }
   if (saved) return normalizeAppearance({ ...saved, registry, updatedAt });
-  const old = isSupabaseMode() ? await readSettings('handbag') : await readJson('catalog-settings.json', {});
+  const old = isSupabaseMode()
+    ? (await readTable('catalog_settings', 'select=settings&id=eq.catalog%3Ahandbag&limit=1').catch(() => []))[0]?.settings || {}
+    : await readJson('catalog-settings.json', {});
   return normalizeAppearance({ exchangeRate: old.exchangeRate ?? null, whatsapp: old.whatsapp || '', email: old.email || '', moq: '', colors: DEFAULT_COLORS, templates: {}, registry, updatedAt });
 }
 const settingsConflict = () => Object.assign(new Error('品牌、汇率或模板已在其他窗口更新。当前修改仍保留，请载入最新设置后重新修改。'), { status: 409 });

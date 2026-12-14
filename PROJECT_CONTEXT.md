@@ -64,7 +64,7 @@
 - `public.save_order_with_catalog_items(...)`：事务内原子保存订单头、月度编号与货号明细。
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
-- `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
+- `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
 - `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线与画册分享归并至目标主档案，合并备注与默认单据字段，删除重复档案并增量重算目标客户统计。
 
 ### 3.3 Supabase Storage 私有/公有桶
@@ -106,6 +106,7 @@
 28. `20261213100000_performance_rpcs_and_incremental_refresh.sql` — 订单/客户性能索引与 4 个单 RTT 聚合/增量刷新 RPC（`get_order_filter_options`、`get_repeat_order_ids`、`get_customer_overview_stats`、`refresh_customer_stats_for_keys`），纯增量且仅授权 `service_role`。
 29. `20261214120000_clearance_business_line_and_customer_merge.sql` — 为 `factory_products` 新增 `business_line`（`'factory' | 'clearance'`）与索引、放宽触发器仅约束常规工厂款、幂等复制 `public.products` 活跃尾货至统一引擎，并新增 `service_role` 专用事务函数 `merge_customers(uuid, uuid)`。
 30. `20261214150000_catalog_inquiries.sql` — 新增 `public.catalog_inquiries` 表（启用 RLS 且仅授予 `service_role`）持久化 `/c/[token]` 展厅 `#INQ-XXXX` 选品单快照与 PI/订单转化状态，并扩展 `merge_customers()` 同步改绑客户关联询盘。
+31. `20261214160000_showroom_sku_demand_rpc.sql` — 新增 `catalog_share_views_product_click_idx` 部分索引与 `service_role` 专用聚合 RPC `get_showroom_sku_demand()`，将展厅询盘/点击需求统计下推数据库单 RTT 完成。
 
 ## 4. 核心业务计算口径
 
@@ -132,7 +133,7 @@
 
 - **图像与字体打包**：商品上传在浏览器由 `src/lib/catalog/browserImage.js` 压缩至最长边 ≤1600 px JPEG，服务端入库时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）规格图（读取侧带 LRU 缓存与旧图懒回填，存量批量回填脚本见 `scripts/catalog/backfill-thumbnails.mjs`）；经营后台通过 `catalogAssetUrl.js` 直连 Supabase 公共 CDN，对客公开常驻画册的图片与品牌素材启用 Edge 缓存。整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用，字体/纹理/底板均带模块级 Buffer 缓存）。
 - **尾货业务线 (`businessLine = 'clearance'`)**：与常规工厂款共用 `factory_products` 表、图像预生成 `_t/_f` CDN、预设/分享展厅 `/c/[token]` 与 `CatalogPicker` 选款；业务层按 `businessLine` 隔离：尾货走极速批量传图 + 轻量 `ROVON-NNN` 流水号（不占用工厂永久 `factory_sku_ledger` 与品类材质校验），常规工厂产品库、工厂出册默认筛选与结构统计均默认仅统计 `factory`，发布尾货画册时可在「在线画册与分享」一键切换至「尾货专区」。
-- **款号动销**。统一库通过 `factory_sales_insights_summary()` 汇总未取消订单的货号快照，同时显示明细关联覆盖率。隔离数据源沿用 `buildFactorySalesInsights()`。
+- **款号动销**：统一库通过 `factory_sales_insights_summary()` 与 `get_showroom_sku_demand()` 双单 RTT SQL RPC 汇总未取消订单的货号快照、展厅询盘与点击需求（均保留降级分支）；隔离数据源沿用本地聚合。已彻底移除原旧版尾货独立后端（`pdfCatalog.js`、`productsRepository.js`、`settingsRepository.js`、`templateRepository.js`、`localProducts.js`、`localSettings.js`、`catalogThemes.js` 及 `/api/catalog/{products,settings,templates,session}`）。
 - **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
 
 ### 4.5 在线画册、展厅与询价

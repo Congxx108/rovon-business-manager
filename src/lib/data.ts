@@ -640,14 +640,16 @@ export async function getCustomerById(id: string): Promise<DataResult<Customer |
   return emptyResult(data as Customer);
 }
 
-export async function getOrdersForCustomer(customer: Customer): Promise<DataResult<Order[]>> {
+export async function getOrdersForCustomer(customer: Customer, limit?: number): Promise<DataResult<Order[]>> {
   if (!isSupabaseConfigured()) return emptyResult([]);
 
+  const maxRows = typeof limit === "number" && Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : null;
   const supabase = getSupabaseAdminClient();
   const queryLinked = () => supabase.rpc("find_customer_orders", { p_customer_id: customer.id }, { count: "exact" })
     .select("*").order("order_date", { ascending: false }).order("id");
-  const linked = await queryLinked().range(0, 249);
+  const linked = await queryLinked().range(0, maxRows ? maxRows - 1 : 249);
   if (!linked.error) {
+    if (maxRows) return emptyResult(((linked.data ?? []) as Order[]).slice(0, maxRows));
     try {
       const orders = await readAllPages<Order>((from, to) => from === 0 ? Promise.resolve(linked) :
         queryLinked().range(from, to));
@@ -670,6 +672,7 @@ export async function getOrdersForCustomer(customer: Customer): Promise<DataResu
     if (customer.country?.trim()) query = query.eq("country", customer.country);
   }
 
+  if (maxRows) query = query.limit(maxRows);
   const { data, error } = await query;
   if (error) return emptyResult([], error.message);
   return emptyResult((data ?? []) as Order[]);

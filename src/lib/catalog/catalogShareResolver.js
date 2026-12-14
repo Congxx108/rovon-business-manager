@@ -1,4 +1,4 @@
-import { readFactoryProductById, readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
+import { readFactoryProductById, readFactoryProducts, readFactoryProductsByIds, readFactorySettings } from '@/lib/catalog/factoryRepository';
 import { readFactoryOrder } from '@/lib/catalog/factoryOrderRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import {
@@ -97,6 +97,81 @@ export async function resolveShareProducts(share) {
   }
 
   return { products: ordered, settings, registry, currencyPlan };
+}
+
+/**
+ * Targeted O(k) share product resolver for buyer inquiry submission.
+ * Fetches only the submitted product IDs instead of scanning all factory_products,
+ * while enforcing the exact same share scope, filters, listed state, and locked quote snapshot.
+ */
+export async function resolveShareProductsByIds(share, requestedIds = []) {
+  let candidateIds = Array.from(
+    new Set(
+      (Array.isArray(requestedIds) ? requestedIds : [])
+        .filter(id => typeof id === 'string' && id.trim())
+        .map(id => id.trim())
+    )
+  ).slice(0, 100);
+
+  if (share.source === 'selected') {
+    const allowed = new Set(share.productIds || []);
+    candidateIds = candidateIds.filter(id => allowed.has(id));
+  }
+  if (share.quoteSnapshot) {
+    const { prices, plan } = share.quoteSnapshot;
+    if (!prices || !plan?.primary || !plan?.secondary) {
+      throw Object.assign(new Error('分享报价不可用，请重新生成链接。'), { status: 422, code: 'SHARE_SCOPE_UNAVAILABLE' });
+    }
+    candidateIds = candidateIds.filter(id => Object.hasOwn(prices, id));
+  }
+
+  const [fetched, rawSettings] = await Promise.all([
+    candidateIds.length ? readFactoryProductsByIds(candidateIds) : Promise.resolve([]),
+    readFactorySettings(),
+  ]);
+  const settings = { ...rawSettings };
+  const registry = taxonomyOf(settings);
+
+  let matched = [];
+  if (share.source === 'selected') {
+    const inspected = inspectFactorySelection(fetched, candidateIds, registry);
+    matched = inspected.items;
+  } else {
+    let filters;
+    try {
+      filters = normalizeFactoryFilters(share.filters ?? false, registry);
+    } catch {
+      throw Object.assign(new Error('分享范围已失效，请重新创建链接。'), { status: 422, code: 'SHARE_SCOPE_UNAVAILABLE' });
+    }
+    matched = selectCatalogProducts(fetched, filters, registry);
+  }
+
+  if (share.quoteSnapshot) {
+    const { prices, plan } = share.quoteSnapshot;
+    settings.currencies = [plan.primary, plan.secondary];
+    matched = matched.flatMap(product => {
+      if (!Object.hasOwn(prices, product.id)) return [];
+      const stored = prices[product.id];
+      const variants = product.variants.flatMap((variant, index) => {
+        const key = quoteVariantKey(variant, index);
+        return Object.hasOwn(stored, key) ? [{ ...variant, priceCny: stored[key] }] : [];
+      });
+      return variants.length ? [{ ...product, variants }] : [];
+    });
+  }
+
+  const valid = matched.filter(p => p.listed && !p.deletionPending && p.mainImage);
+  const selection = share.currencies && share.currencies.primary && share.currencies.secondary
+    ? share.currencies
+    : DEFAULT_CURRENCY_SELECTION;
+  let currencyPlan;
+  try {
+    currencyPlan = share.quoteSnapshot?.plan || resolveCurrencyPlan(settings, selection, valid);
+  } catch {
+    currencyPlan = resolveCurrencyPlan(settings, DEFAULT_CURRENCY_SELECTION, valid);
+  }
+
+  return { products: valid, settings, registry, currencyPlan };
 }
 
 export async function buildPublicSharePayload(share, options = {}) {

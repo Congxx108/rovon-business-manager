@@ -36,7 +36,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const supabase = getSupabaseAdminClient();
 
     const [ordersRes, followupsRes, docsRes] = await Promise.all([
-      getOrdersForCustomer(customer),
+      getOrdersForCustomer(customer, 5),
       getCustomerFollowups(customer.id),
       supabase
         .from("trade_documents")

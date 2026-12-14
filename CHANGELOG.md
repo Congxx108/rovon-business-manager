@@ -2,6 +2,16 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-14 — P3 生产迁移上线、SQL 需求聚合下推与旧版尾货后端彻底清理
+
+- **生产库迁移落地**：生产库已应用迁移 #30（`20261214150000_catalog_inquiries.sql`）与迁移 #31（`20261214160000_showroom_sku_demand_rpc.sql`），展厅 `#INQ-XXXX` 选品单正式落库并启用数据库级需求聚合。
+- **P3 性能与安全收口**：
+  - 新增 `get_showroom_sku_demand()` 单 RTT SQL RPC 与 `catalog_share_views_product_click_idx` 部分索引，取代 Node 侧拉取 5,000 行浏览明细 + 500 条 JSONB 询盘的内存聚合（保留优雅降级）。
+  - 新增 `readFactoryProductsByIds()` 与 `resolveShareProductsByIds()`，`POST /api/share/[token]/inquiry` 仅按提交的款号 ID 定点校验并新增按 IP+Token 的 5 分钟滑动窗口防刷限流（429）。
+  - `listCatalogInquiries({ search })` 识别 `#INQ-XXXX` 精确编号直接命中 `short_code` 唯一索引（消除仅搜最近 80 条的盲区）；`getOrdersForCustomer(customer, limit)` 支持按需截断，客户速览抽屉不再拉取全量历史订单。
+  - `/api/catalog/factory/inquiries/*` 统一收敛至 `withCatalogAuth()`。
+- **彻底清理旧版尾货后端死代码（-1,830+ 行）**：移除 `pdfCatalog.js`、`productsRepository.js`、`localProducts.js`、`localSettings.js`、`settingsRepository.js`、`templateRepository.js`、`catalogThemes.js` 以及废弃路由 `/api/catalog/{products,settings,templates,session}`，完成旧尾货前后端全量退场。
+
 ## 2026-12-14 — P3 高杠杆业务闭环（展厅询盘快照 #INQ、高询盘低转化预警与列表速览抽屉）
 
 - **展厅选品单快照 `#INQ-XXXX` → 一键转 PI / 订单**：
