@@ -13,14 +13,71 @@ import {
 } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
-export async function refreshCustomerStatsAction() {
+export async function refreshCustomerStatsAction(formData?: FormData) {
   await requireUser();
   await refreshCustomersFromOrders();
 
   invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
-  redirect("/customers?refreshed=1");
+  revalidatePath("/settings");
+  const returnTo = formData instanceof FormData && typeof formData.get("return_to") === "string"
+    ? String(formData.get("return_to"))
+    : "/settings";
+  const safeReturn = returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/settings";
+  redirect(`${safeReturn}${safeReturn.includes("?") ? "&" : "?"}refreshed=1`);
+}
+
+export type MergeCustomersResult = {
+  ok: boolean;
+  error?: string;
+  mergedOrders?: number;
+  mergedDocs?: number;
+  mergedFollowups?: number;
+  mergedShares?: number;
+};
+
+const UUID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export async function mergeCustomersAction(sourceId: string, targetId: string): Promise<MergeCustomersResult> {
+  await requireUser();
+  if (!UUID_PATTERN.test(sourceId) || !UUID_PATTERN.test(targetId) || sourceId === targetId) {
+    return { ok: false, error: "客户标识无效，无法合并。" };
+  }
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase.rpc("merge_customers", {
+    p_source_id: sourceId,
+    p_target_id: targetId,
+  });
+  if (error) {
+    const missingRpc = error.code === "PGRST202" || error.code === "42883";
+    return {
+      ok: false,
+      error: missingRpc
+        ? "数据库尚未执行客户合并迁移（20261214120000），请先在 Supabase 执行最新迁移 SQL。"
+        : `合并失败：${error.message}`,
+    };
+  }
+  invalidateDataTags("customers", "orders");
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${targetId}`);
+  revalidatePath("/orders");
+  revalidatePath("/dashboard");
+  revalidatePath("/data-check");
+  revalidatePath("/settings");
+  const payload = (data ?? {}) as {
+    mergedOrders?: number;
+    mergedDocs?: number;
+    mergedFollowups?: number;
+    mergedShares?: number;
+  };
+  return {
+    ok: true,
+    mergedOrders: Number(payload.mergedOrders ?? 0),
+    mergedDocs: Number(payload.mergedDocs ?? 0),
+    mergedFollowups: Number(payload.mergedFollowups ?? 0),
+    mergedShares: Number(payload.mergedShares ?? 0),
+  };
 }
 
 function textValue(formData: FormData, key: string) {

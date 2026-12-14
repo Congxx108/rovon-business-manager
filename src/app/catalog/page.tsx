@@ -18,7 +18,6 @@ import { readFactoryOrder } from "@/lib/catalog/factoryOrderRepository";
 import { listCatalogPresets } from "@/lib/catalog/catalogPresetRepository";
 import { listCatalogShares, listPresetPublications } from "@/lib/catalog/catalogShareRepository";
 import CatalogWorkspace from "./CatalogWorkspace";
-import SessionRecovery from "./SessionRecovery";
 import "./catalog.css";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +85,6 @@ export default async function CatalogPage({ searchParams }: PageProps<"/catalog"
             shareCustomer={customer ? { id: customer.id, name: customer.name, contact: customer.contact } : null}
             initialData={initialData}
           />
-          <SessionRecovery userId={user.id} email={user.email ?? ""} />
         </div>
       </AppShell>
     </CatalogNavigationProvider>

@@ -6,7 +6,8 @@ import { OrderAttachmentsPanel } from "@/components/order-attachments-panel";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { PageHeader } from "@/components/page-header";
 import { Badge, Button, FormSection, inputClassName, labelClassName, tableHeadClassName, tableRowClassName, tableShellClassName, textareaClassName } from "@/components/ui";
-import { deleteOrderPayment, markOrderCancelled, updateOrder } from "@/app/orders/actions";
+import { OrderFormShell } from "@/components/order-form-shell";
+import { deleteOrderPayment, markOrderCancelled, updateOrderAction } from "@/app/orders/actions";
 import { getOrderById, getOrderItemsByOrderId, getOrderPaymentsByOrderId } from "@/lib/data";
 import { formatDate, formatRmb } from "@/lib/format";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
@@ -32,7 +33,7 @@ export default async function EditOrderPage({
   ]);
   const balance = computeOrderBalance(order);
 
-  const saveAction = updateOrder.bind(null, id);
+  const saveAction = updateOrderAction.bind(null, id);
   const cancelAction = markOrderCancelled.bind(null, id);
 
   return (
@@ -42,11 +43,10 @@ export default async function EditOrderPage({
         description="修改订单后会自动刷新客户统计。删除订单暂不做物理删除，请使用取消/退款标记。"
         actions={<>
           {order.source_pi_id && <Button href={`/trade-documents/${order.source_pi_id}`} variant="secondary">查看来源 PI</Button>}
-          <Button href={`/trade-documents?order=${order.id}`} variant="secondary">查看 / 制作单据（可选）</Button>
+          <Button href={`/trade-documents?order=${order.id}`} variant="secondary">查看 / 制作单据</Button>
         </>}
       />
 
-      {error ? <Message tone="error" text={error} /> : null}
       {orderItemsResult.error ? <Message tone="error" text={`订单明细读取失败：${orderItemsResult.error}`} /> : null}
       {saved ? (
         <Message
@@ -56,7 +56,7 @@ export default async function EditOrderPage({
         />
       ) : null}
 
-      <form action={saveAction} className="business-form space-y-4">
+      <OrderFormShell action={saveAction} initialError={error ?? null}>
         <FormSection title="基础信息">
           <div className="business-field-grid order-basic-grid">
             <FormField label="订单日期" name="order_date" type="date" required defaultValue={order.order_date} />
@@ -121,7 +121,7 @@ export default async function EditOrderPage({
           <Button href="/orders" variant="secondary">返回订单列表</Button>
           <Button type="submit">保存订单</Button>
         </div>
-      </form>
+      </OrderFormShell>
 
       {!order.is_refund_or_cancelled ? (
         <section className="mt-5 rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70">

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import sharp from "sharp";
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { isWaybillOcrConfigured, recognizeWaybillImage } from "@/lib/ai-helpers";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { TRADE_BUCKET, UUID } from "@/lib/trade-documents/server";
@@ -8,12 +8,12 @@ import { TRADE_BUCKET, UUID } from "@/lib/trade-documents/server";
 export const runtime = "nodejs";
 
 export async function GET() {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   return NextResponse.json({ configured: isWaybillOcrConfigured() });
 }
 
 export async function POST(request: Request) {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   if (!isWaybillOcrConfigured()) {
     return NextResponse.json(
       { error: "当前未配置视觉识别密钥（AI_OCR_API_KEY），请手动填写单号；底单图片仍可直接上传留档。" },

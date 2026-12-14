@@ -6,13 +6,14 @@ import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type Compon
 import {
   BarChart3,
   BookOpen,
+  Calculator,
   ChevronDown,
-  ClipboardCheck,
   ClipboardList,
   FileText,
   LayoutDashboard,
   Package,
   Settings,
+  Tag,
   Users,
 } from "lucide-react";
 import { logoutAction } from "@/app/auth/actions";
@@ -36,7 +37,7 @@ type NavGroup = {
 
 const dashboardItem: NavItem = {
   href: "/dashboard",
-  label: "Dashboard",
+  label: "工作台",
   icon: LayoutDashboard,
 };
 
@@ -47,9 +48,10 @@ function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | nu
       label: "销售与履约",
       defaultOpen: true,
       items: [
+        { href: "/customers", label: "客户管理", icon: Users },
         { href: "/orders", label: "订单管理", icon: ClipboardList, badgeCount: pendingShippingCount },
         { href: "/trade-documents", label: "外贸单据", icon: FileText },
-        { href: "/customers", label: "客户管理", icon: Users },
+        { href: "/trade-documents/calculator", label: "装柜估算", icon: Calculator },
       ],
     },
   ];
@@ -57,31 +59,22 @@ function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | nu
   if (showCatalog) {
     groups.push({
       id: "catalog",
-      label: "产品与手册",
+      label: "商品与获客",
       defaultOpen: true,
       items: [
         { href: catalogHref("library"), label: "工厂产品库", icon: Package, module: "library" },
-        { href: catalogHref("catalog"), label: "产品手册", icon: BookOpen, module: "catalog" },
-        { href: catalogHref("legacy"), label: "尾货女包", icon: Package, module: "legacy" },
-        { href: catalogHref("analytics"), label: "工厂产品结构统计", icon: BarChart3, module: "analytics" },
+        { href: catalogHref("clearance"), label: "尾货专区", icon: Tag, module: "clearance" },
+        { href: catalogHref("catalog"), label: "在线画册与分享", icon: BookOpen, module: "catalog" },
+        { href: catalogHref("analytics"), label: "产品结构与动销", icon: BarChart3, module: "analytics" },
       ],
     });
   }
 
-  const systemItems: NavItem[] = [];
-  if (showCatalog) {
-    systemItems.push(
-      { href: catalogHref("taxonomy"), label: "品类与材质管理", icon: Settings, module: "taxonomy" },
-      { href: catalogHref("settings"), label: "品牌与模板设置", icon: Settings, module: "settings" },
-    );
-  }
-  systemItems.push({ href: "/data-check", label: "数据检查", icon: ClipboardCheck });
-
   groups.push({
     id: "system",
-    label: "系统与配置",
+    label: "系统与设置",
     defaultOpen: true,
-    items: systemItems,
+    items: [{ href: "/settings", label: "系统设置", icon: Settings }],
   });
 
   return groups;
@@ -154,13 +147,28 @@ export function ShellLogout({ className, buttonClassName, children }: {
   );
 }
 
-const businessRoutePrefixes = ["/dashboard", "/orders", "/trade-documents", "/customers", "/data-check"];
+const businessRoutePrefixes = ["/dashboard", "/orders", "/trade-documents", "/customers", "/settings"];
 
 function useActiveHref() {
   const pathname = usePathname();
   const navigation = useCatalogNavigation();
-  if (pathname === "/catalog" && navigation) return catalogHref(navigation.module);
-  if (pathname === "/data-cleanup" || pathname.startsWith("/data-cleanup/")) return "/data-check";
+  if (pathname === "/catalog" && navigation) {
+    if (navigation.module === "taxonomy" || navigation.module === "settings") return "/settings";
+    return catalogHref(navigation.module);
+  }
+  if (pathname === "/trade-documents/calculator" || pathname.startsWith("/trade-documents/calculator/")) {
+    return "/trade-documents/calculator";
+  }
+  if (
+    pathname === "/trade-documents/settings" ||
+    pathname.startsWith("/trade-documents/settings/") ||
+    pathname === "/data-check" ||
+    pathname.startsWith("/data-check/") ||
+    pathname === "/data-cleanup" ||
+    pathname.startsWith("/data-cleanup/")
+  ) {
+    return "/settings";
+  }
   return businessRoutePrefixes.find(href => pathname === href || pathname.startsWith(href + "/"));
 }
 
@@ -254,10 +262,9 @@ export function MobileNav({
 }) {
   const activeHref = useActiveHref();
   const groups = buildNavGroups(showCatalog, pendingShippingCount);
-  const businessItems = [dashboardItem, ...(groups.find(g => g.id === "sales")?.items ?? []), { href: "/data-check", label: "数据检查", icon: ClipboardCheck }];
+  const businessItems = [dashboardItem, ...(groups.find(g => g.id === "sales")?.items ?? []), { href: "/settings", label: "系统设置", icon: Settings }];
   const catalogItems = [
     ...(groups.find(g => g.id === "catalog")?.items ?? []),
-    ...(groups.find(g => g.id === "system")?.items.filter(item => item.module) ?? []),
   ];
 
   return (

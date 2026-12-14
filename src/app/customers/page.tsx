@@ -3,7 +3,6 @@ import { NewProspectForm } from "@/components/new-prospect-form";
 import { PageHeader } from "@/components/page-header";
 import { StatusNote } from "@/components/status-note";
 import { Button } from "@/components/ui";
-import { refreshCustomerStatsAction } from "@/app/customers/actions";
 import { countryOptionsWithCurrent } from "@/lib/countries";
 import { getCustomerOverviewStats, getCustomers, getDueFollowCustomers, getRecentFollowedCustomers } from "@/lib/data";
 
@@ -45,9 +44,7 @@ export default async function CustomersPage({
           <>
             <NewProspectForm countries={prospectCountries} />
             <Button href="/api/customers/export" variant="secondary">导出客户 CSV</Button>
-            <form action={refreshCustomerStatsAction}>
-              <Button type="submit">刷新客户统计</Button>
-            </form>
+            <Button href="/data-check#duplicate-customers" variant="ghost">重复客户排查</Button>
           </>
         }
       />

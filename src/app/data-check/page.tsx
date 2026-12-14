@@ -1,10 +1,9 @@
-import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { DuplicateCustomersCard } from "@/components/duplicate-customers-card";
 import { PageHeader } from "@/components/page-header";
 import { StatusNote } from "@/components/status-note";
-import { Badge, Button, tableHeadClassName, tableRowClassName, tableShellClassName } from "@/components/ui";
-import { formatDate, formatNumber, formatRmb } from "@/lib/format";
-import type { DuplicateCustomerGroup } from "@/lib/customer-dedup";
+import { Button, tableHeadClassName, tableRowClassName, tableShellClassName } from "@/components/ui";
+import { formatNumber, formatRmb } from "@/lib/format";
 import { getDataCheckData, type ImportReviewMetric } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +26,7 @@ export default async function DataCheckPage() {
       </section>
 
       <section className="mt-6">
-        <DuplicateCustomersSection groups={result.data.duplicateCustomers} />
+        <DuplicateCustomersCard groups={result.data.duplicateCustomers} />
       </section>
 
       <section className="mt-6 rounded-2xl border border-amber-200 bg-gradient-to-br from-white to-amber-50 p-5 shadow-sm shadow-amber-100/70">
@@ -130,66 +129,6 @@ function TopCustomersTable({
           ))}
         </tbody>
       </table>
-    </section>
-  );
-}
-
-function DuplicateCustomersSection({ groups }: { groups: DuplicateCustomerGroup[] }) {
-  return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-slate-950">疑似重复客户排查</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            自动忽略 WhatsApp 号码中的加号、空格、横杠及国际区号写法差异，排查可能重复建档的同一客户；如需归并，可点进客户档案核对后统一对应订单联系方式。
-          </p>
-        </div>
-        <Badge tone={groups.length > 0 ? "warning" : "success"}>
-          {groups.length > 0 ? `发现 ${groups.length} 组疑似重复` : "未发现疑似重复"}
-        </Badge>
-      </div>
-      {groups.length > 0 ? (
-        <div className="mt-4 space-y-3">
-          {groups.slice(0, 20).map((group) => (
-            <div
-              key={group.key}
-              className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5"
-            >
-              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone="warning">{group.matchValue}</Badge>
-                <span className="font-medium text-amber-950">{group.reason}</span>
-              </div>
-              <div className="grid gap-2 md:grid-cols-2">
-                {group.members.map((member) => (
-                  <div
-                    key={member.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold text-slate-900">
-                        {member.name}
-                        <span className="ml-2 text-xs font-normal text-slate-500">
-                          {member.country || "未填国家"}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-xs text-slate-500">
-                        {member.contact || "未填联系方式"} · {formatNumber(member.total_orders)} 单 · {formatRmb(Number(member.total_sales_rmb ?? 0))}
-                        {member.last_order_date ? ` · 最近 ${formatDate(member.last_order_date)}` : ""}
-                      </div>
-                    </div>
-                    <Link
-                      href={`/customers/${member.id}`}
-                      className="shrink-0 text-xs font-semibold text-blue-700 hover:underline"
-                    >
-                      查看档案
-                    </Link>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
     </section>
   );
 }

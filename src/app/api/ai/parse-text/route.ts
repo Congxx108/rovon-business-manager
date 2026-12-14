@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { parseCustomerTextWithOptionalAi } from "@/lib/ai-helpers";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const body = (await request.json().catch(() => null)) as { text?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text) {

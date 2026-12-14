@@ -1,28 +1,28 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-13
+> 最后同步 2026-12-14
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
 
 - **框架与库**：Next.js 16.2.9 (App Router / Turbopack)、React 19.2.4、TypeScript 5、Tailwind CSS 4、Recharts 3、lucide-react、pdf-lib + `@pdf-lib/fontkit`、sharp。
-- **认证与数据**：Supabase Auth（邮箱密码登录，`src/proxy.ts` 路由保护，放行 `/login`、`/c/[token]` 与 `/api/share/*`）；服务端统一通过 `getSupabaseAdminClient()`（`SUPABASE_SERVICE_ROLE_KEY`）读写 RLS 表。
-- **产品手册数据源**：`CATALOG_DATA_SOURCE=unified`（生产默认，复用经营库与已验证邮箱的 `catalog_staff` 授权）；本机隔离测试可用 `local` + `CATALOG_LOCAL_ROOT`。
+- **认证与数据**：Supabase Auth（邮箱密码登录，`src/proxy.ts` 路由保护，放行 `/login`、`/c/[token]` 与 `/api/share/*`）；页面级使用 `requireUser()`，JSON/导出接口统一使用 `requireApiUser()` 返回 `401`；服务端统一通过 `getSupabaseAdminClient()`（`SUPABASE_SERVICE_ROLE_KEY`）读写 RLS 表。
+- **产品手册数据源**：`CATALOG_DATA_SOURCE=unified`（生产默认，复用经营库与全站统一 Supabase 登录态，不再执行 `catalog_staff` 二次白名单校验）；本机隔离测试可用 `local` + `CATALOG_LOCAL_ROOT`。
 - **画册外链配置**。生产通过 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com` 生成对客地址，由后台服务端页面将校验后的 HTTPS 站点地址传入工作台。变量缺省时使用后台当前域名。两个正式域名共用项目、画册路由和数据。
 - **可选 AI 配置**：`AI_OCR_API_KEY`（或 `AI_HELPER_API_KEY` / `OPENAI_API_KEY`）、`AI_OCR_API_URL`、`AI_OCR_MODEL`。未配置时文本拆分走规则引擎、底单功能仅留档。
 
 ## 2. 路由与代码地图
 
-### 2.1 经营管理（`/dashboard`、`/orders`、`/customers`、`/data-check`）
+### 2.1 经营管理与设置中心（`/dashboard`、`/orders`、`/customers`、`/settings`、`/data-check`）
 
 | 模块 | 路由 | 关键文件 |
 | --- | --- | --- |
-| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/components/app-shell.tsx`、`src/components/nav-client.tsx`、`src/app/{orders,customers,trade-documents}/layout.tsx` |
-| Dashboard | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
-| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export` | `src/app/orders/actions.ts`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
+| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/components/app-shell.tsx`、`src/components/nav-client.tsx`、`src/app/{orders,customers,trade-documents,settings}/layout.tsx` |
+| 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
+| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export` | `src/app/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
-| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit` | `src/app/customers/actions.ts`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
-| 数据检查与清理 | `/data-check`、`/data-cleanup` | `src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
+| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit` | `src/app/customers/actions.ts`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
+| 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
 
 ### 2.2 外贸单据与装柜估算（`/trade-documents`）
 
@@ -37,14 +37,14 @@
 
 | 功能 | 路由 / 入口 | 关键文件 |
 | --- | --- | --- |
-| 工作台与六项入口 | `/catalog?module=library\|catalog\|legacy\|analytics\|taxonomy\|settings` | `src/app/catalog/page.tsx`（服务端并行预取）、`src/app/catalog/CatalogWorkspace.jsx`、`src/components/catalog-navigation.tsx`、`src/app/catalog/SessionRecovery.jsx` |
+| 工作台与六项入口 | `/catalog?module=library\|clearance\|catalog\|analytics\|taxonomy\|settings`（旧 `?module=legacy` 自动映射至 `clearance`） | `src/app/catalog/page.tsx`（服务端并行预取）、`src/app/catalog/CatalogWorkspace.jsx`、`src/app/catalog/ClearanceCatalog.jsx`、`src/components/catalog-navigation.tsx` |
 | 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js` |
 | 目录预设与客户专属分享 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
 | 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`pdf` |
 | WhatsApp 链接预览 | `/c/[token]`、`/showroom/rovon-wholesale-catalog-v1.jpg` | `page.tsx` 生成品牌 Open Graph 字段，静态 JPEG 位于 `public/showroom/`，`src/proxy.ts` 与根布局设置首份 HTML 的语言 |
 | 结构统计与款号动销 | `/catalog?module=analytics`、`/api/catalog/factory/sales-insights` | `src/app/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts` |
-| 报价、PDF 与尾货 | `/api/catalog/factory/pdf`、`/catalog?module=legacy` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js`、`src/app/catalog/LegacyCatalog.jsx`、`LegacyCatalogFields.jsx`、`pdfCatalog.js` |
+| 报价与 PDF | `/api/catalog/factory/pdf` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js` |
 | 经营选款联动 | `/api/catalog/order-options` | `src/lib/catalog/sales-selection.ts`、`sales-selection-server.ts`、`src/components/catalog-picker.tsx` |
 
 ## 3. 数据库结构、存储与迁移
@@ -54,7 +54,7 @@
 - **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
 - **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种字段）、`customer_followups`（追加式结构化跟进时间线）。
 - **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
-- **产品与手册**：`factory_products`、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（尾货女包）、`catalog_staff`、`catalog_presets`、`catalog_share_links`、`catalog_share_views`。
+- **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`。
 
 ### 3.2 关键数据库函数
 
@@ -65,6 +65,7 @@
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
+- `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线与画册分享归并至目标主档案，合并备注与默认单据字段，删除重复档案并增量重算目标客户统计。
 
 ### 3.3 Supabase Storage 私有/公有桶
 
@@ -103,30 +104,33 @@
 26. `20261212155000_import_orders_atomically.sql` — CSV 订单与明细事务导入
 27. `20261212160000_catalog_preset_publications.sql` — 预设长期链接、发布版本、唯一约束与受限发布函数。增量升级，既有画册和预设保留。
 28. `20261213100000_performance_rpcs_and_incremental_refresh.sql` — 订单/客户性能索引与 4 个单 RTT 聚合/增量刷新 RPC（`get_order_filter_options`、`get_repeat_order_ids`、`get_customer_overview_stats`、`refresh_customer_stats_for_keys`），纯增量且仅授权 `service_role`。
+29. `20261214120000_clearance_business_line_and_customer_merge.sql` — 为 `factory_products` 新增 `business_line`（`'factory' | 'clearance'`）与索引、放宽触发器仅约束常规工厂款、幂等复制 `public.products` 活跃尾货至统一引擎，并新增 `service_role` 专用事务函数 `merge_customers(uuid, uuid)`。
 
 ## 4. 核心业务计算口径
 
 ### 4.1 Dashboard 与销售统计
 
 - 周期配置由 `getDashboardData()` 统一解析：`default_12m` / `this_year` 按月；`this_month` / `last_30d` / `last_90d` 按天；`custom` 跨度 ≤ 90 天按天、> 90 天按月，图表标题随粒度自动切换。
-- 首屏待办包含已发未清、待收尾款、可安排发货和今日到期及逾期跟进。这些指标始终按当前状态汇总。销售周期由 `business_dashboard_summary()` 按日或月、按国家聚合。
+- 首屏分为「今日实时待办」与「周期经营表现」两段：上半区展示 4 张核心状态卡与 Tab 切换紧凑处理队列（`待收尾款` / `待发货订单` / `需跟进客户`），始终按当前状态实时汇总；下半区集成周期切换与折叠式自定义日期范围，由 `business_dashboard_summary()` 按日或月、按国家聚合。
 
 ### 4.2 订单、分笔收款与发货
 
 - **多明细汇总**：`orders.quantity` 和 `orders.sales_amount_rmb` 等于 `order_items` 合计；单品类保留原类目，多品类汇总为 `混合`。
 - **分笔收款与减免**。首次登记导入旧付款汇总作为期初记录。`record_order_payment()` 锁定订单，按单笔请求 ID 防重。汇总保存累计人民币实收与减免，应收余额为成交额减实收与减免。减免保留原因和经手人，销售额口径保持按成交额统计。
 - **发货状态**。数据库校验部分发货和已发货的状态切换。未结清或已取消的订单不可标记发货。存量已发未清订单可在 Dashboard 核对。未取消/退款且处于未发货、备货中或部分发货的订单计入待发货。本地物流允许物流单号留空。
+- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState`（`OrderFormShell`），校验或保存出错时原位保留全部已填字段。
 - **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
 
 ### 4.3 客户跟进、全景档案与去重
 
 - **跟进时间线**。补录旧记录只增加历史。登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。长期备注由客户资料页维护。
 - **全景档案** (`/customers/[id]`)：上半区保留客户快捷操作与 3 列核心资料卡（基础/默认单据、自动统计、最新跟进状态），下半区通过 `CustomerPanoramicTabs` 收口为 4 个客户端即时切换 Tab（`跟进时间线` / `历史报价与成交价` / `历史订单` / `单据·画册·已购款号`，支持 `?tab=` URL 同步与计数徽章）。
-- **匹配与重复排查**。自动匹配规范化电话格式并优先使用显式 `customer_id`。姓名和国家只在联系方式缺失时作联合匹配。数据检查用尾号等相似线索标出待人工核对的历史记录。
+- **匹配与重复排查**：自动匹配规范化电话格式并优先使用显式 `customer_id`。姓名和国家只在联系方式缺失时作联合匹配。数据检查（全量分页扫描）标出疑似重复客户组，并支持选择主档案后通过 `merge_customers()` 一键事务归并。
 
 ### 4.4 工厂产品、图像管线与动销
 
 - **图像与字体打包**：商品上传在浏览器由 `src/lib/catalog/browserImage.js` 压缩至最长边 ≤1600 px JPEG，服务端入库时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）规格图（读取侧带 LRU 缓存与旧图懒回填，存量批量回填脚本见 `scripts/catalog/backfill-thumbnails.mjs`）；经营后台通过 `catalogAssetUrl.js` 直连 Supabase 公共 CDN，对客公开常驻画册的图片与品牌素材启用 Edge 缓存。整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用，字体/纹理/底板均带模块级 Buffer 缓存）。
+- **尾货业务线 (`businessLine = 'clearance'`)**：与常规工厂款共用 `factory_products` 表、图像预生成 `_t/_f` CDN、预设/分享展厅 `/c/[token]` 与 `CatalogPicker` 选款；业务层按 `businessLine` 隔离：尾货走极速批量传图 + 轻量 `ROVON-NNN` 流水号（不占用工厂永久 `factory_sku_ledger` 与品类材质校验），常规工厂产品库、工厂出册默认筛选与结构统计均默认仅统计 `factory`，发布尾货画册时可在「在线画册与分享」一键切换至「尾货专区」。
 - **款号动销**。统一库通过 `factory_sales_insights_summary()` 汇总未取消订单的货号快照，同时显示明细关联覆盖率。隔离数据源沿用 `buildFactorySalesInsights()`。
 - **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
 
@@ -147,6 +151,7 @@
 - `test:batch3` — 跟进到期分级、意向客户匹配键、WhatsApp 直链、PI 工厂定制字段
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
+- `test:p0-p1` — 用 PGlite 真实执行全部迁移验证 `business_line` 尾货迁入、工厂品类触发器隔离与 `merge_customers` 事务归并，以及应用层 `ROVON-NNN` 自动发号、统计隔离与尾货展厅解析
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成

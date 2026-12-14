@@ -2,7 +2,6 @@ import { MobileNav, ShellLink, ShellLogout, ShellMain, SideNav } from "@/compone
 import { getCurrentUser } from "@/lib/auth";
 import { getPendingShippingCount } from "@/lib/data";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
-import { authorizeCatalogUser } from "@/lib/catalog/auth";
 
 export async function AppShell({ children, wide = false, maxWidthClassName, catalogAccess }: {
   children: React.ReactNode;
@@ -15,11 +14,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
     getPendingShippingCount(),
   ]);
   const email = user?.email ?? "未识别账号";
-  const showCatalog = catalogAccess ?? (
-    catalogEnabled() && user
-      ? await authorizeCatalogUser(user).then(() => true, () => false)
-      : false
-  );
+  const showCatalog = catalogAccess ?? (catalogEnabled() && Boolean(user));
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.10),transparent_28rem),linear-gradient(180deg,#f8fafc,#eef3f9)] text-slate-950">

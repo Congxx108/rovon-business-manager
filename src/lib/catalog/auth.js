@@ -1,6 +1,5 @@
 import { getCurrentUser } from '@/lib/auth';
-import { getDataSource, catalogEnabled } from './dataSource.js';
-import { readTable } from './supabaseRest.js';
+import { catalogEnabled } from './dataSource.js';
 
 function failure(status, message) {
   return Object.assign(new Error(message), { status });
@@ -17,41 +16,16 @@ export function checkCatalogOrigin(request) {
   }
 }
 
-const STAFF_CACHE_TTL_MS = 60_000;
-const staffCache = new Map();
-
+// Single-team unified auth: any authenticated Supabase operator has full catalog access.
 export async function authorizeCatalogUser(user) {
   if (!user) throw failure(401, '登录已失效，请重新登录。');
   if (!catalogEnabled()) throw failure(404, '产品手册尚未启用。');
-  if (getDataSource() === 'local') {
-    return { id: user.id, email: user.email ?? '', role: 'owner', active: true };
-  }
-
-  const email = user.email?.trim().toLowerCase();
-  if (!email || !user.email_confirmed_at) throw failure(403, '请使用已验证邮箱的账号。');
-
-  const unified = getDataSource() === 'unified';
-  const cacheKey = `${unified ? 'u' : 's'}:${user.id}:${email}`;
-  const now = Date.now();
-  const cached = staffCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    return cached.value;
-  }
-
-  const identity = unified ? { user_id: 'eq.' + user.id } : { email: 'eq.' + email };
-  let profiles;
-  try {
-    const query = new URLSearchParams({ select: 'role,active', ...identity, limit: '2' });
-    profiles = await readTable(unified ? 'catalog_staff' : 'profiles', query);
-  } catch {
-    throw failure(503, '产品手册授权暂时不可用，请稍后重试。');
-  }
-  if (profiles.length !== 1 || profiles[0].active !== true) {
-    throw failure(403, '当前账号未获产品手册授权。');
-  }
-  const authorized = { id: user.id, email, role: profiles[0].role || 'assistant', active: true };
-  staffCache.set(cacheKey, { value: authorized, expiresAt: now + STAFF_CACHE_TTL_MS });
-  return authorized;
+  return {
+    id: user.id,
+    email: user.email?.trim().toLowerCase() ?? '',
+    role: 'owner',
+    active: true,
+  };
 }
 
 export async function requireAuthorizedUser(request) {

@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
@@ -36,7 +36,7 @@ function csvCell(value: string | number | null | undefined) {
 }
 
 export async function GET() {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const supabase = getSupabaseAdminClient();
   try {
     const orders = await readAllPages<Order>((from, to) =>

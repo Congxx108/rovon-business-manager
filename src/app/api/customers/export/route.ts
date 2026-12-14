@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
@@ -13,7 +13,7 @@ const columns = {
 } satisfies Record<string, keyof Customer>;
 
 export async function GET() {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const supabase = getSupabaseAdminClient();
   try {
     const customers = await readAllPages<Customer>((from, to) => supabase.from("customers")

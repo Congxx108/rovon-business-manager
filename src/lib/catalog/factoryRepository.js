@@ -16,8 +16,10 @@ import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage
 import { defaultWhatsAppCode, normalizeWhatsAppChannels, normalizeWhatsAppDigits, validateWhatsAppChannels } from '@/lib/catalog/whatsappChannels';
 
 const root = () => catalogLocalRoot();
-const fromRow = r => ({ ...r.data, id: r.id, sku: r.sku || '', category: r.category, material: r.material, listed: r.listed, createdAt: r.created_at, updatedAt: r.updated_at });
-const toRow = p => ({ id: p.id, sku: p.sku || null, category: p.category, material: p.material, listed: p.listed, data: p, created_at: p.createdAt, updated_at: p.updatedAt });
+const fromRow = r => ({ ...r.data, id: r.id, businessLine: r.business_line || r.data?.businessLine || 'factory', sku: r.sku || '', category: r.category, material: r.material, listed: r.listed, createdAt: r.created_at, updatedAt: r.updated_at });
+const toRow = p => ({ id: p.id, business_line: p.businessLine === 'clearance' ? 'clearance' : 'factory', sku: p.sku || null, category: p.category, material: p.material, listed: p.listed, data: p, created_at: p.createdAt, updated_at: p.updatedAt });
+const toLegacyRow = p => ({ id: p.id, sku: p.sku || null, category: p.category, material: p.material, listed: p.listed, data: p, created_at: p.createdAt, updated_at: p.updatedAt });
+const isMissingBusinessLineCol = err => /business_line/i.test(String(err?.message || err)) && /does not exist|schema cache|Could not find/i.test(String(err?.message || err));
 const skuLedgerFile = 'factory-sku-ledger.json';
 export async function readLocalSkuLedger(products) {
   const stored = await readJson(skuLedgerFile, {});
@@ -53,7 +55,25 @@ function validImage(url) {
   if (/^\/uploads\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp)$/i.test(url)) return !isSupabaseMode();
   if (!isSupabaseMode()) return false;
   const c = getSupabaseConfig();
-  return url.startsWith(`${c.url}/storage/v1/object/public/${c.productsBucket}/factory/`);
+  const prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
+  if (!url.startsWith(prefix)) return false;
+  const rel = url.slice(prefix.length);
+  if (!rel || rel.includes('..') || rel.startsWith('/')) return false;
+  return /^(?:factory|products|handbag)\/[A-Za-z0-9._/%-]+\.(?:jpe?g|png|webp)$/i.test(rel);
+}
+
+function nextClearanceSku(products) {
+  let max = 0;
+  for (const p of products) {
+    const match = /^ROVON-(\d+)$/i.exec(String(p?.sku || '').trim());
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  const used = new Set(products.map(p => String(p?.sku || '').trim().toUpperCase()).filter(Boolean));
+  for (let n = max + 1; n < max + 10000; n++) {
+    const candidate = `ROVON-${String(n).padStart(3, '0')}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `ROVON-${Date.now().toString().slice(-5)}`;
 }
 
 function validShowroomPhoto(url) {
@@ -76,6 +96,35 @@ export async function saveFactoryProduct(input, id = '') {
     if (issue && previous?.numbered && previous.category === input.category) return previous;
     if (issueOnCreate && previous) throw Object.assign(new Error('发号请求已对应另一条产品记录，请刷新后核对。'), { status: 409 });
     if (previous && input.updatedAt !== previous.updatedAt) throw Object.assign(new Error('该款已被其他窗口更新，请重新打开后编辑。'), { status: 409 });
+    const isClearance = input.businessLine === 'clearance' || previous?.businessLine === 'clearance';
+    if (isClearance) {
+      const fields = normalizeFactoryProduct({ ...input, businessLine: 'clearance', sku: input.sku ?? previous?.sku ?? '' }, null, previous);
+      if (!fields.sku) fields.sku = nextClearanceSku(products);
+      if (fields.sku && products.some(p => p.id !== id && p.sku.toUpperCase() === fields.sku)) {
+        throw Object.assign(new Error('尾货编号重复（忽略大小写），请核对原款。'), { status: 409 });
+      }
+      if (fields.images.some(url => !validImage(url))) throw new Error('图片必须通过本系统上传。');
+      const now = nextTimestamp(previous);
+      const p = { ...fields, imageHistory: [...new Set([...productImages(previous), ...productImages(fields)])], id: previous?.id || randomUUID(), createdAt: previous?.createdAt || now, updatedAt: now };
+      if (!isSupabaseMode()) {
+        await writeJson('factory-products.json', previous ? products.map(x => x.id === id ? p : x) : [p, ...products]);
+        return p;
+      }
+      try {
+        if (previous) {
+          const rows = await patchRows('factory_products', `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, toRow(p));
+          if (!rows.length) throw Object.assign(new Error('产品已更新，请刷新。'), { status: 409 });
+          return fromRow(rows[0]);
+        }
+        const rows = await upsertRows('factory_products', [toRow(p)], 'id');
+        return fromRow(rows[0]);
+      } catch (e) {
+        if (isMissingBusinessLineCol(e)) {
+          throw Object.assign(new Error('数据库尚未执行最新迁移（business_line），请先在 Supabase 运行 20261214120000 迁移脚本后再保存尾货。'), { status: 503 });
+        }
+        throw e;
+      }
+    }
     const settings = await readFactorySettings();
     const registry = taxonomyOf(settings), numbering = factoryNumberingEnabled(registry);
     const category = factoryNumberingCategory(registry, input.category);
@@ -118,13 +167,25 @@ export async function saveFactoryProduct(input, id = '') {
       }
       await writeJson('factory-products.json', previous ? products.map(x => x.id === id ? p : x) : [p, ...products]);
     } else if (previous) {
-      const rows = await patchRows('factory_products', `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, toRow(p));
+      let rows;
+      try {
+        rows = await patchRows('factory_products', `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, toRow(p));
+      } catch (e) {
+        if (!isMissingBusinessLineCol(e)) throw e;
+        rows = await patchRows('factory_products', `id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(previous.updatedAt)}`, toLegacyRow(p));
+      }
       if (!rows.length && issue) return readRetriedIssuance(id, p.category);
       if (!rows.length) throw Object.assign(new Error('产品已更新，请刷新。'), { status: 409 });
       return fromRow(rows[0]);
     } else if (issueOnCreate) {
       try {
-        const response = await supabaseFetch('/rest/v1/factory_products', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(toRow(p)) });
+        let response;
+        try {
+          response = await supabaseFetch('/rest/v1/factory_products', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(toRow(p)) });
+        } catch (e) {
+          if (!isMissingBusinessLineCol(e)) throw e;
+          response = await supabaseFetch('/rest/v1/factory_products', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify(toLegacyRow(p)) });
+        }
         return fromRow((await response.json())[0]);
       } catch (e) {
         if (!/23505|duplicate key/.test(e.message)) throw e;
@@ -132,7 +193,13 @@ export async function saveFactoryProduct(input, id = '') {
       }
     } else {
       // INSERT with unique index; never upsert by SKU or overwrite another identity.
-      const rows = await upsertRows('factory_products', [toRow(p)], 'id');
+      let rows;
+      try {
+        rows = await upsertRows('factory_products', [toRow(p)], 'id');
+      } catch (e) {
+        if (!isMissingBusinessLineCol(e)) throw e;
+        rows = await upsertRows('factory_products', [toLegacyRow(p)], 'id');
+      }
       return fromRow(rows[0]);
     }
     return p;
@@ -178,8 +245,13 @@ async function eraseFactoryImage(url) {
     try { await unlink(target); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   } else {
     const c = getSupabaseConfig(), prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
-    if (!url.startsWith(prefix) || !/^factory\/[0-9a-f-]{36}\.(jpg|png)$/.test(url.slice(prefix.length))) throw new Error('图片路径不属于工厂图片，未删除。');
+    if (!url.startsWith(prefix)) throw new Error('图片路径不属于产品存储桶，未删除。');
     const objectPath = url.slice(prefix.length);
+    if (!/^factory\/[0-9a-f-]{36}\.(jpg|png)$/.test(objectPath)) {
+      // Legacy migrated clearance images stay untouched in storage to preserve rollback safety.
+      if (/^(?:products|handbag)\/[A-Za-z0-9._/%-]+\.(?:jpe?g|png|webp)$/i.test(objectPath)) return;
+      throw new Error('图片路径不属于工厂图片，未删除。');
+    }
     await deleteStorageObject(c.productsBucket, objectPath);
     if (objectPath.endsWith('.jpg')) {
       const stem = objectPath.slice(0, -4);
@@ -206,7 +278,13 @@ export async function deleteFactoryProducts(items) {
         if (!p.deletionPending) {
           const pending = { ...p, deletionPending: true, imageHistory: productImages(p), updatedAt: nextTimestamp(p) };
           if (isSupabaseMode()) {
-            const rows = await patchRows('factory_products', `id=eq.${p.id}&updated_at=eq.${encodeURIComponent(p.updatedAt)}`, toRow(pending));
+            let rows;
+            try {
+              rows = await patchRows('factory_products', `id=eq.${p.id}&updated_at=eq.${encodeURIComponent(p.updatedAt)}`, toRow(pending));
+            } catch (e) {
+              if (!isMissingBusinessLineCol(e)) throw e;
+              rows = await patchRows('factory_products', `id=eq.${p.id}&updated_at=eq.${encodeURIComponent(p.updatedAt)}`, toLegacyRow(pending));
+            }
             if (!rows.length) throw new Error('该款已被更新，请刷新后重新选择。');
             p = fromRow(rows[0]);
           } else { await writeJson('factory-products.json', products.map(x => x.id === p.id ? pending : x)); p = pending; }

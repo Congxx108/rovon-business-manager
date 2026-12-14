@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { TRADE_BUCKET } from "@/lib/trade-documents/server";
 import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENT_BYTES } from "@/lib/order-attachment-upload";
@@ -24,7 +24,7 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const { id: orderId } = await context.params;
   if (!UUID_RE.test(orderId)) {
     return NextResponse.json({ error: "订单标识无效" }, { status: 400 });
@@ -87,7 +87,8 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const user = await requireUser();
+  const user = await requireApiUser();
+  if (!user) return unauthorizedApiResponse();
   const { id: orderId } = await context.params;
   if (!UUID_RE.test(orderId)) {
     return NextResponse.json({ error: "订单标识无效" }, { status: 400 });
@@ -229,7 +230,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const { id: orderId } = await context.params;
   const attachmentId = new URL(request.url).searchParams.get("attachmentId") ?? "";
   if (!UUID_RE.test(orderId) || !UUID_RE.test(attachmentId)) {

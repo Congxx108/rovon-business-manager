@@ -2,6 +2,8 @@ import { readFactoryProductById, readFactoryProducts, readFactorySettings } from
 import { readFactoryOrder } from '@/lib/catalog/factoryOrderRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import {
+  CLEARANCE_CATEGORY,
+  CLEARANCE_MATERIAL,
   normalizeFactoryFilters,
   selectCatalogProducts,
   sortFactoryProductsForCatalog,
@@ -103,8 +105,8 @@ export async function buildPublicSharePayload(share, options = {}) {
   const dateStr = hongKongDateString();
   const showSecondary = share.showSecondaryCurrency !== false;
   const colorByKey = new Map((settings.colors || []).map(c => [c.key, c]));
-  const categoryByKey = new Map(registry.categories.map(c => [c.key, c]));
-  const materialByKey = new Map(registry.materials.map(m => [m.key, m]));
+  const categoryByKey = new Map([...registry.categories, CLEARANCE_CATEGORY].map(c => [c.key, c]));
+  const materialByKey = new Map([...registry.materials, CLEARANCE_MATERIAL].map(m => [m.key, m]));
   const genderByKey = new Map(FACTORY_GENDERS.map(g => [g.key, g]));
 
   const usedCategoryKeys = new Set();
@@ -166,6 +168,8 @@ export async function buildPublicSharePayload(share, options = {}) {
       colors,
       imageCount: orderedImages.length,
       isBestSeller: p.isBestSeller === true,
+      businessLine: p.businessLine || 'factory',
+      stockQty: Number.isInteger(p.stockQty) ? p.stockQty : null,
       variants,
     };
   });
@@ -196,10 +200,10 @@ export async function buildPublicSharePayload(share, options = {}) {
       primary: { code: currencyPlan.primary.code, symbol: currencyPlan.primary.symbol },
       secondary: showSecondary ? { code: currencyPlan.secondary.code, symbol: currencyPlan.secondary.symbol } : null,
     },
-    categories: registry.categories
+    categories: [...registry.categories, CLEARANCE_CATEGORY]
       .filter(c => usedCategoryKeys.has(c.key))
       .map(c => ({ key: c.key, en: c.en, zh: c.zh })),
-    materials: registry.materials
+    materials: [...registry.materials, CLEARANCE_MATERIAL]
       .filter(m => usedMaterialKeys.has(m.key))
       .map(m => ({ key: m.key, en: m.en, zh: m.zh })),
     products: publicProducts,

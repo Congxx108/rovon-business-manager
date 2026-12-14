@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 import { VERIFIED_AUTH_HEADER, verifyAuthHeader } from "@/lib/auth-header";
 import { createSupabaseServerClient, isSupabaseAuthConfigured } from "@/lib/supabase/server";
 
@@ -42,4 +43,15 @@ export async function requireUser() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   return user;
+}
+
+export async function requireApiUser() {
+  return getCurrentUser();
+}
+
+export function unauthorizedApiResponse() {
+  return NextResponse.json(
+    { error: "登录已失效，请重新登录。" },
+    { status: 401, headers: { "Cache-Control": "no-store" } },
+  );
 }

@@ -1,15 +1,16 @@
 export const catalogModules = [
   { key: "library", label: "工厂产品库" },
-  { key: "analytics", label: "工厂产品结构统计" },
+  { key: "clearance", label: "尾货专区" },
+  { key: "analytics", label: "产品结构与动销" },
   { key: "taxonomy", label: "品类与材质管理" },
-  { key: "legacy", label: "尾货女包" },
-  { key: "catalog", label: "产品手册" },
+  { key: "catalog", label: "在线画册与分享" },
   { key: "settings", label: "品牌与模板设置" },
 ] as const;
 
 export type CatalogModule = typeof catalogModules[number]["key"];
 
 export function catalogModule(value: unknown): CatalogModule {
+  if (value === "legacy") return "clearance";
   return catalogModules.find(({ key }) => key === value)?.key ?? "library";
 }
 

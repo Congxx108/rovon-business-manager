@@ -95,21 +95,18 @@ export default async function OrdersPage({
         <table style={{ "--order-payment-width": paymentWidth } as CSSProperties} className="business-table order-list-table w-full table-fixed text-left text-sm [&_td]:whitespace-nowrap">
           <colgroup>
             <col className="order-list-action-col" />
-            <col className="w-[112px]" />
-            <col className="w-[112px]" />
-            <col className="w-[200px]" />
-            <col className="w-[192px]" />
-            <col className="w-[96px]" />
-            <col className="w-[80px]" />
-            <col className="w-[72px]" />
-            <col className="w-[120px]" />
+            <col className="w-[106px]" />
+            <col className="w-[152px]" />
+            <col className="w-[188px]" />
+            <col className="w-[172px]" />
+            <col className="w-[92px]" />
+            <col className="w-[76px]" />
+            <col className="w-[68px]" />
+            <col className="w-[116px]" />
             <col style={{ width: "var(--order-payment-width)" }} />
             <col className="w-[96px]" />
-            <col className="w-[144px]" />
-            <col className="w-[80px]" />
-            <col className="w-[112px]" />
-            <col className="w-[176px]" />
-            <col className="w-[120px]" />
+            <col className="w-[132px]" />
+            <col className="w-[230px]" />
           </colgroup>
           <thead className={tableHeadClassName}>
             <tr>
@@ -125,10 +122,7 @@ export default async function OrdersPage({
               <th className="px-4 py-3 font-medium">付款状态</th>
               <th className="px-4 py-3 font-medium">发货状态</th>
               <th className="px-4 py-3 font-medium">发货日期 / <br />待发货</th>
-              <th className="px-4 py-3 font-medium">物流方式</th>
-              <th className="px-4 py-3 font-medium">物流/快运公司</th>
-              <th className="px-4 py-3 font-medium">物流单号/<br />货运单号</th>
-              <th className="px-4 py-3 font-medium">取消/退款</th>
+              <th className="px-4 py-3 font-medium">物流信息</th>
             </tr>
           </thead>
           <tbody>
@@ -136,14 +130,16 @@ export default async function OrdersPage({
               result.data.map((order) => {
                 const isRepeatOrder = repeatOrderIds.has(order.id);
                 const balance = computeOrderBalance(order);
-                const showShipButton = !order.is_refund_or_cancelled && isPendingShippingStatus(order.shipping_status);
-                const showPaymentButton = !order.is_refund_or_cancelled && balance.isPendingBalance && (filters.pendingBalance === "1" || !showShipButton);
+                // 尾款结清才发货：未结清优先展示「收尾款」，已结清且待发货再展示「标记已发货」。
+                const showPaymentButton = !order.is_refund_or_cancelled && balance.isPendingBalance;
+                const showShipButton = !order.is_refund_or_cancelled && !balance.isPendingBalance && isPendingShippingStatus(order.shipping_status);
+                const logisticsHeadline = [order.shipping_method, order.shipping_company].filter(Boolean).join(" · ");
                 return (
                 <tr key={order.id} className={orderRowClassName(order)}>
                   <td className={stickyActionCellClassName}>
                     <div className="order-list-actions">
                       <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-8 px-3">编辑</Button>
-                      <Button href={`/trade-documents?order=${order.id}`} variant="ghost" className="h-8 px-3">单据（可选）</Button>
+                      <Button href={`/trade-documents?order=${order.id}`} variant="ghost" className="h-8 px-2.5">单据</Button>
                       {showPaymentButton ? (
                         <RecordPaymentForm
                           orderId={order.id}
@@ -183,8 +179,13 @@ export default async function OrdersPage({
                       ) : null}
                     </div>
                   </td>
-                  <td className="px-4 py-3">{formatDate(order.order_date)}</td>
-                  <td className="truncate px-4 py-3 font-medium" title={order.legacy_order_no ? `${order.order_no}（原编号：${order.legacy_order_no}）` : order.order_no}>{order.order_no}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatDate(order.order_date)}</td>
+                  <td className="px-4 py-3 font-medium" title={order.legacy_order_no ? `${order.order_no}（原编号：${order.legacy_order_no}）` : order.order_no}>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className={order.is_refund_or_cancelled ? "truncate line-through text-slate-400" : "truncate"}>{order.order_no}</span>
+                      {order.is_refund_or_cancelled ? <Badge tone="danger">取消/退款</Badge> : null}
+                    </div>
+                  </td>
                   <td className="px-4 py-3" title={order.customer_name ?? ""}>
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate">{order.customer_name}</span>
@@ -194,21 +195,21 @@ export default async function OrdersPage({
                   <td className="truncate px-4 py-3" title={order.contact ?? ""}>{order.contact ?? "-"}</td>
                   <td className="truncate px-4 py-3" title={order.country ?? ""}>{order.country ?? "-"}</td>
                   <td className="truncate px-4 py-3" title={order.product_line ?? ""}>{order.product_line ?? "-"}</td>
-                  <td className="px-4 py-3 text-right font-medium">{formatNumber(order.quantity)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{formatRmb(Number(order.sales_amount_rmb))}</td>
+                  <td className="px-4 py-3 text-right font-medium tabular-nums">{formatNumber(order.quantity)}</td>
+                  <td className="px-4 py-3 text-right font-medium tabular-nums">{formatRmb(Number(order.sales_amount_rmb))}</td>
                   <td className="px-4 py-3">
                     <PaymentSummary status={order.payment_status} depositAmount={Number(order.deposit_amount_rmb ?? 0)} currency={order.payment_currency} />
                   </td>
                   <td className="px-4 py-3"><ShippingStatusBadge value={order.shipping_status} /></td>
                   <td className="px-4 py-3"><ShippingTimingBadge order={order} /></td>
-                  <td className="truncate px-4 py-3" title={order.shipping_method ?? ""}>{order.shipping_method ?? "-"}</td>
-                  <td className="truncate px-4 py-3" title={order.shipping_company ?? ""}>{order.shipping_company ?? "-"}</td>
-                  <td className="truncate px-4 py-3" title={order.tracking_no ?? ""}>{order.tracking_no ?? "-"}</td>
-                  <td className="px-4 py-3">
-                    {order.is_refund_or_cancelled ? (
-                      <Badge tone="danger"><span className="leading-4">取消/退款，<br />不计入统计</span></Badge>
+                  <td className="px-4 py-3" title={[logisticsHeadline, order.tracking_no].filter(Boolean).join(" / ")}>
+                    {logisticsHeadline || order.tracking_no ? (
+                      <div className="min-w-0 leading-snug">
+                        <div className="truncate text-slate-800">{logisticsHeadline || "-"}</div>
+                        <div className="truncate text-xs text-slate-500">{order.tracking_no || "未填单号"}</div>
+                      </div>
                     ) : (
-                      "否"
+                      <span className="text-slate-400">-</span>
                     )}
                   </td>
                 </tr>
@@ -216,7 +217,7 @@ export default async function OrdersPage({
               })
             ) : (
               <tr>
-                <td className="px-4 py-8 text-slate-500" colSpan={16}>
+                <td className="px-4 py-8 text-slate-500" colSpan={13}>
                   {!result.configured || result.error ? "订单数据暂时无法加载，请查看上方提示" : (
                     <div className="flex flex-col items-start gap-3">
                       <span>{hasFilters ? "未找到符合条件的订单" : "暂无订单数据，请先新增订单或导入历史订单"}</span>
@@ -233,7 +234,7 @@ export default async function OrdersPage({
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
         <span>
-          第 {currentPage} 页，每页最多 {pageSize} 条
+          共 {formatNumber(result.count)} 笔订单 · 第 {currentPage} / {Math.max(1, Math.ceil(result.count / pageSize))} 页
         </span>
         <div className="flex gap-2">
           {currentPage > 1 ? (
@@ -241,7 +242,7 @@ export default async function OrdersPage({
               上一页
             </Button>
           ) : null}
-          {result.data.length === pageSize ? (
+          {currentPage * pageSize < result.count ? (
             <Button href={paginationHref(currentPage + 1)} variant="secondary">
               下一页
             </Button>

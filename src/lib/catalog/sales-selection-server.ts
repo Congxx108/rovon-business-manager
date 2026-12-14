@@ -30,7 +30,30 @@ export async function catalogSalesOptions(): Promise<CatalogOption[]> {
   };
   const result: CatalogOption[] = [];
   for (const product of products) {
-    if (product.businessLine !== "factory" || !product.listed || product.deletionPending ||
+    if (!product.listed || product.deletionPending) continue;
+    if (product.businessLine === "clearance") {
+      const code = String(product.sku || "").trim();
+      const cny = Number(product.variants?.[0]?.priceCny);
+      if (!code) continue;
+      result.push({
+        productId: product.id,
+        suffix: 0,
+        catalogSku: code,
+        previousSku: "",
+        orderCode: code,
+        title: product.title || "尾货现货",
+        category: "尾货专区",
+        categoryEnglish: "Clearance Stock",
+        specification: Number.isInteger(product.stockQty) ? `尾货现货 · 余 ${product.stockQty} 件` : "尾货现货",
+        referenceCny: Number.isFinite(cny) && cny > 0 ? cny : null,
+        imageUrl: product.mainImage || "",
+        material: "现货尾货",
+        materialEnglish: "Ready Stock",
+        weightKg: null,
+      });
+      continue;
+    }
+    if (product.businessLine !== "factory" ||
         !isFactorySku(product.sku) || !factorySpecsLocked(product) || !validFactorySpecs(product)) continue;
     const category = categories.find((value) => value.key === product.category);
     if (!category) continue;

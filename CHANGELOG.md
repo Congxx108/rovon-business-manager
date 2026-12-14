@@ -2,6 +2,20 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-14 — P0+P1 架构瘦身、尾货统一引擎、工作台重排与重复客户一键合并
+
+- **尾货专区统一底层引擎与旧模块退役**：新增迁移 `20261214120000_clearance_business_line_and_customer_merge.sql`，为 `factory_products` 增加 `business_line`（`'factory' | 'clearance'`）并幂等迁入 `public.products` 活跃尾货（保留原表安全回滚）；工厂品类触发器仅约束常规工厂款。新增轻量极速批量传图工作台 `ClearanceCatalog.jsx`（跳过工厂永久 SKU 台账，自动分配 `ROVON-NNN` 流水号与可选现货件数），直接共用统一图片 CDN、`/c/[token]` 四语在线展厅、防扩散分享与订单/PI 选款，常规工厂库/画册/结构统计默认隔离 `factory`；退役 83KB `LegacyCatalog.jsx` 与 `LegacyCatalogFields.jsx`（旧 `?module=legacy` 自动映射至 `clearance`）。
+- **高频业务体验与数据隐患修复（P0）**：
+  - 订单列表对齐「尾款结清才发货」铁律：未结清定金单优先展示「收尾款」，已结清待发展示「标记已发货」；表格从 16 列瘦身至 13 列（合并物流信息、内联取消/退款徽标）并补齐 `count: "exact"` 精确总条数分页。
+  - 新建/编辑订单接入 `useActionState`（`OrderFormShell`），校验或保存报错时原位保留全部已填客户、明细与物流字段，不再跳转清空。
+  - 修复 `getDataCheckData()` 未使用 `readAllPages` 导致 1,000 行静默截断的问题；6 个 JSON/导出 API 路由改为 `requireApiUser()`，未登录统一返回 HTTP `401` JSON 而非 HTML 重定向。
+- **极简鉴权、工作台重构、统一设置中心与一键合并客户（P1）**：
+  - 精简为全站统一 Supabase 登录态，移除 `catalog_staff` 二次白名单查询与 `SessionRecovery.jsx` 独立弹窗。
+  - 重构 `/dashboard` 为「上半区实时待办（4 状态卡 + Tab 切换紧凑处理队列：待收尾款 / 待发货 / 需跟进）」+「下半区周期经营表现（内嵌周期切换与折叠式自定义日期 + 4 KPI + 图表）」，消除 14 卡堆叠与时间作用域交错。
+  - 侧边栏按工作流重组：提升「装柜估算」至「销售与履约」，新增统一设置中心 `/settings`（收口品牌展厅、品类货号、单据银行箱规、数据检查、测试清理与「重算全部客户统计」），移除 `/customers` 页头重算按钮。
+  - 新增 `merge_customers(uuid, uuid)` 事务 RPC 与 `DuplicateCustomersCard` 交互组件，支持在疑似重复客户排查中选定主档案并一键事务归并订单、单据、跟进与画册分享。
+- **回归测试**：新增 `npm run test:p0-p1`（PGlite 真实迁移 + 尾货业务线与展厅验证），全部既有 18 套测试、`tsc --noEmit`、`eslint`、`next build` 与 `test:share-preview` 全绿通过。
+
 ## 2026-12-14 — 对客画册体验精修、内部名称隔离、多 WhatsApp 白名单分流与询价清单重排
 
 - **对外信息边界与视觉精修** (`58c1b26`)：在 `catalogShareResolver.js` 彻底剔除对外 `title` 并阻断回退，对客画册全站统一以货号展示；2 列卡片改为货号独占单行、材质下置、尺寸与价格分层，双规格款内嵌 `[ Small | Large ]` 胶囊切换器拉齐卡片高度；全页（含导出 PNG）升级为柔和分层圆角体系、胶囊筛选条（含横向滚动渐隐）与圆点色块；清理多规格重复 `-1/-2` 后缀与重量断行，补齐抽屉/弹窗 iPhone 底部安全区。

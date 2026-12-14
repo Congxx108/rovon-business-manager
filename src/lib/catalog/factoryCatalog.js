@@ -36,10 +36,35 @@ export const FEATURES = [
   { key: 'side', zh: '侧面拉链袋（原有特点）', en: 'Side Zip Pocket', legacy: true },
   { key: 'front', zh: '正面拉链袋（原有特点）', en: 'Front Zip Pocket', legacy: true }
 ];
+export const BUSINESS_LINES = { factory: 'factory', clearance: 'clearance' };
+export const CLEARANCE_CATEGORY = { key: 'clearance', zh: '尾货专区', en: 'Clearance Stock', active: true };
+export const CLEARANCE_MATERIAL = { key: 'clearance', zh: '现货尾货', en: 'Ready Stock', active: true };
+export const isClearanceProduct = p => p?.businessLine === 'clearance';
+export const isFactoryProduct = p => !isClearanceProduct(p);
 export const MAX_FACTORY_COLORS = 64;
 export const emptyVariant = () => ({ name: '', l: '', h: '', w: '', priceCny: '', weightKg: '', image: '' });
 export function emptyProduct(category = 'travel', material = 'pu', listed = true) {
   return { businessLine: 'factory', sku: '', title: '', category, material, gender: 'male', images: [], mainImage: '', imageScale: 1, variants: [emptyVariant()], colors: [], feature: { text: '', icon: 'generic' }, listed, isBestSeller: false };
+}
+export function emptyClearanceProduct({ sku = '', title = '', image = '', priceCny = '', stockQty = null, listed = true } = {}) {
+  const images = image ? [image] : [];
+  return {
+    businessLine: 'clearance',
+    sku,
+    title,
+    category: 'clearance',
+    material: 'clearance',
+    gender: 'female',
+    images,
+    mainImage: image || '',
+    imageScale: 1,
+    variants: [{ name: '', l: null, h: null, w: null, priceCny, weightKg: null, image: '' }],
+    colors: [],
+    feature: { text: '', icon: 'generic' },
+    listed,
+    isBestSeller: false,
+    stockQty,
+  };
 }
 export function english(value, max, label) {
   const text = String(value || '').trim();
@@ -55,7 +80,50 @@ function optionalNumber(value, label, precision = 2) {
   if (result <= 0) throw new Error(`${label}精度不足，请核对数值。`);
   return result;
 }
+function optionalStockQty(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 999999) throw new Error('现货件数须为不小于 0 的整数。');
+  return n;
+}
+export function normalizeClearanceProduct(input, previous) {
+  const sku = english(input.sku, 32, '尾货编号').toUpperCase();
+  if (sku && !/^[A-Z0-9][A-Z0-9._/-]*$/.test(sku)) throw new Error('尾货编号不能包含空格，仅支持字母、数字、点、斜杠、下划线和短横线。');
+  const rawPrice = Object.hasOwn(input, 'priceCny') ? input.priceCny : input.variants?.[0]?.priceCny ?? previous?.variants?.[0]?.priceCny;
+  const priceCny = optionalNumber(rawPrice, '人民币价格');
+  const rawImages = Array.isArray(input.images) ? input.images : (input.mainImage ? [input.mainImage] : previous?.images || []);
+  const images = [...new Set(rawImages.map(x => String(x)).filter(Boolean))];
+  if (images.length > 8) throw new Error('每款最多保存 8 张图片。');
+  const mainImage = String(input.mainImage ?? images[0] ?? '');
+  if (mainImage && !images.includes(mainImage)) throw new Error('主图必须属于当前款式。');
+  const stockQty = Object.hasOwn(input, 'stockQty') ? optionalStockQty(input.stockQty) : (previous?.stockQty ?? null);
+  const manualOrder = Object.hasOwn(input, 'manualOrder')
+    ? (input.manualOrder === '' || input.manualOrder == null ? null : Number(input.manualOrder))
+    : (previous?.manualOrder ?? null);
+  const isBestSeller = Object.hasOwn(input, 'isBestSeller') ? input.isBestSeller === true : previous?.isBestSeller === true;
+  return {
+    businessLine: 'clearance',
+    sku,
+    title: String(input.title ?? previous?.title ?? '').trim().slice(0, 100),
+    category: 'clearance',
+    material: 'clearance',
+    gender: 'female',
+    images,
+    mainImage,
+    imageScale: 1,
+    variants: [{ name: '', l: null, h: null, w: null, priceCny, weightKg: null, image: '' }],
+    colors: [],
+    feature: { text: '', icon: 'generic' },
+    listed: Object.hasOwn(input, 'listed') ? input.listed === true : (previous?.listed ?? true),
+    isBestSeller,
+    stockQty,
+    ...(Number.isInteger(manualOrder) ? { manualOrder } : {}),
+  };
+}
 export function normalizeFactoryProduct(input, source, previous) {
+  if (input?.businessLine === 'clearance' || previous?.businessLine === 'clearance') {
+    return normalizeClearanceProduct(input, previous);
+  }
   const { categories, materials } = taxonomyOf(source);
   const sku = english(input.sku, 32, '货号').toUpperCase();
   if (sku && !/^[A-Z0-9][A-Z0-9._/-]*$/.test(sku)) throw new Error('货号不能包含空格，仅支持字母、数字、点、斜杠、下划线和短横线。');
@@ -137,7 +205,10 @@ export function normalizeFactoryFilters(input = {}, source) {
   if (!Array.isArray(supplied) || supplied.some(k => !materials.some(m => m.key === k))) throw new Error('材质筛选必须为有效材质的多选集合。');
   const genders = input.genders === undefined ? FACTORY_GENDERS.map(g => g.key) : input.genders;
   if (!Array.isArray(genders) || genders.some(k => !FACTORY_GENDERS.some(g => g.key === k))) throw new Error('款式适用筛选必须为有效选项的多选集合。');
-  return { category, priceMode, priceMin, priceMax, categoryPrices, materials: materials.filter(m => supplied.includes(m.key)).map(m => m.key), genders: FACTORY_GENDERS.filter(g => genders.includes(g.key)).map(g => g.key) };
+  const businessLine = input.businessLine === undefined || input.businessLine === 'factory' ? 'factory' : input.businessLine;
+  if (!['factory', 'clearance', 'all'].includes(businessLine)) throw new Error('业务线筛选参数无效。');
+  const base = { category, priceMode, priceMin, priceMax, categoryPrices, materials: materials.filter(m => supplied.includes(m.key)).map(m => m.key), genders: FACTORY_GENDERS.filter(g => genders.includes(g.key)).map(g => g.key) };
+  return businessLine === 'factory' ? base : { ...base, businessLine };
 }
 // Resolve the active all-category rule before a PDF/preflight narrows its scope.
 // Simply overwriting category would otherwise reactivate the hidden uniform draft.
@@ -157,6 +228,18 @@ export function factoryFiltersFromQuery(params, source) {
   return normalizeFactoryFilters(input, source);
 }
 export function matchesFactoryFilters(p, filters) {
+  const line = filters.businessLine || 'factory';
+  const productLine = isClearanceProduct(p) ? 'clearance' : 'factory';
+  if (line !== 'all' && productLine !== line) return false;
+  if (productLine === 'clearance') {
+    if (filters.priceMode === 'perCategory') return false;
+    if (filters.priceMin === null && filters.priceMax === null) return true;
+    return p.variants.some(v => {
+      if (v.priceCny === null || v.priceCny === undefined || String(v.priceCny).trim() === '') return false;
+      const price = Number(v.priceCny);
+      return Number.isFinite(price) && price > 0 && (filters.priceMin === null || price >= filters.priceMin) && (filters.priceMax === null || price <= filters.priceMax);
+    });
+  }
   if ((filters.category && p.category !== filters.category) || !filters.materials.includes(p.material) || (filters.genders && !filters.genders.includes(factoryGender(p)))) return false;
   const range = filters.priceMode === 'perCategory' ? filters.categoryPrices[p.category] : filters;
   if (!range || (filters.priceMode === 'perCategory' && !range.enabled)) return false;
@@ -176,17 +259,28 @@ export function filterFactoryProducts(products, input = {}, source) {
   return products.filter(p => matchesFactoryFilters(p, filters) && matchesFactorySearch(p, search, registry) && (status === 'all' || p.listed === (status === 'listed')));
 }
 export function selectCatalogProducts(products, input = {}, source) {
-  return filterFactoryProducts(products.filter(p => p.businessLine === 'factory' && !p.deletionPending), { ...normalizeFactoryFilters(input, source), status: 'listed' }, source);
+  const filters = normalizeFactoryFilters(input, source);
+  const line = filters.businessLine || 'factory';
+  return filterFactoryProducts(
+    products.filter(p => !p.deletionPending && (line === 'all' || (line === 'clearance' ? isClearanceProduct(p) : p.businessLine === 'factory'))),
+    { ...filters, status: 'listed' },
+    source
+  );
 }
 export function catalogTargets(products, input = {}, source) {
   const selected = selectCatalogProducts(products, input, source);
-  return taxonomyOf(source).categories.filter(c => selected.some(p => p.category === c.key));
+  const targets = taxonomyOf(source).categories.filter(c => selected.some(p => p.category === c.key));
+  if (selected.some(isClearanceProduct)) targets.push(CLEARANCE_CATEGORY);
+  return targets;
 }
 export function factoryFilterSummary(input = {}, source) {
   const { categories, materials } = taxonomyOf(source);
   const f = normalizeFactoryFilters(input, source);
-  const category = categories.find(c => c.key === f.category)?.zh || '全部品类';
   const describePrice = range => range.priceMin === null && range.priceMax === null ? '不限价格' : range.priceMin === null ? `≤ ${range.priceMax.toFixed(2)}` : range.priceMax === null ? `≥ ${range.priceMin.toFixed(2)}` : `${range.priceMin.toFixed(2)}–${range.priceMax.toFixed(2)}`;
+  if (f.businessLine === 'clearance') {
+    return `尾货专区 · CNY ${describePrice(f)}`;
+  }
+  const category = categories.find(c => c.key === f.category)?.zh || '全部品类';
   const chosen = categories.filter(c => f.categoryPrices?.[c.key]?.enabled);
   const price = f.priceMode === 'perCategory' ? `按品类设价（CNY）：${chosen.length ? chosen.map(c => `${c.zh} ${describePrice(f.categoryPrices[c.key])}`).join('；') : '未选择品类（无匹配）'}` : `CNY ${describePrice(f)}`;
   return `${category} · ${price} · ${f.materials.length === materials.length ? '全部材质' : f.materials.length ? materials.filter(m => f.materials.includes(m.key)).map(m => m.zh).join('、') : '未选择材质（无匹配）'} · ${f.genders.length === FACTORY_GENDERS.length ? '全部适用款式' : f.genders.length ? FACTORY_GENDERS.filter(g => f.genders.includes(g.key)).map(g => g.zh).join('、') : '未选择款式（无匹配）'}`;
@@ -215,10 +309,18 @@ export function catalogPlanForItems(selected, startPage = 3, source) {
 // Management includes drafts too, but follows the full handbook's category/chapter order.
 export function sortFactoryProductsForCatalog(products, source) {
   const ordered = taxonomyOf(source).categories.flatMap(category =>
-    catalogPlanForItems(products.filter(p => p.category === category.key), 3, source).flatMap(chapter => chapter.items));
-  const included = new Set(ordered);
+    catalogPlanForItems(products.filter(p => !isClearanceProduct(p) && p.category === category.key), 3, source).flatMap(chapter => chapter.items));
+  const clearance = products.filter(isClearanceProduct).sort((a, b) => {
+    const ao = Number.isInteger(a.manualOrder) ? a.manualOrder : Number.MAX_SAFE_INTEGER;
+    const bo = Number.isInteger(b.manualOrder) ? b.manualOrder : Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
+    const ap = minimumPrice(a), bp = minimumPrice(b);
+    if (ap !== bp) return (Number.isFinite(bp) ? bp : -1) - (Number.isFinite(ap) ? ap : -1);
+    return String(a.sku || '').localeCompare(String(b.sku || ''), 'en') || String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  const included = new Set([...ordered, ...clearance]);
   // Keep legacy records with unregistered taxonomy reachable in management.
-  return [...ordered, ...products.filter(p => !included.has(p))];
+  return [...ordered, ...clearance, ...products.filter(p => !included.has(p))];
 }
 export function catalogIssues(products, category, settings, filters = {}, currencies) {
   return catalogIssuesForItems(selectCatalogProducts(products, factoryFiltersForCategory(filters, category, settings), settings), settings, currencies);
@@ -229,6 +331,13 @@ export function catalogIssuesForItems(items, settings, currencies) {
   try { resolveCurrencyPlan(settings, currencies, items); } catch (e) { errors.push({ sku: '设置', message: e.message }); }
   if (!items.length) errors.push({ sku: '目录', message: '当前筛选没有匹配的上架产品' });
   for (const p of items) {
+    if (isClearanceProduct(p)) {
+      const sku = p.sku || p.title || `尾货 (${p.id})`;
+      const add = message => errors.push({ sku, message });
+      if (!p.mainImage) add('缺少主图');
+      if (p.variants.some(v => !Number.isFinite(Number(v.priceCny)) || !(Number(v.priceCny) > 0))) add('请填写有效的尾货人民币价格');
+      continue;
+    }
     const category = factoryNumberingCategory(registry, p.category);
     const sku = skuCatalogText(p, category) || p.title || `未填写货号 (${p.id})`;
     const add = message => errors.push({ sku, message });

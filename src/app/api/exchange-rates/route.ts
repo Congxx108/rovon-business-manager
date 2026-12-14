@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/auth";
+import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -70,7 +70,7 @@ async function fetchFromFrankfurter(): Promise<ExchangeRatePayload | null> {
 }
 
 export async function GET() {
-  await requireUser();
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
   const now = Date.now();
   if (cachedRates && cachedRates.expiresAt > now) {
     return NextResponse.json({ ok: true, cached: true, ...cachedRates.payload });

@@ -5,7 +5,8 @@ import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/co
 import { PageHeader } from "@/components/page-header";
 import { TextParseHelper } from "@/components/text-parse-helper";
 import { Button, FormSection, inputClassName, labelClassName, textareaClassName } from "@/components/ui";
-import { createOrder } from "@/app/orders/actions";
+import { OrderFormShell } from "@/components/order-form-shell";
+import { createOrderAction } from "@/app/orders/actions";
 import { getOrderNumberPreviewAction } from "@/app/orders/number-preview-action";
 import { OrderNumberFields } from "@/components/order-number-fields";
 import { detectCountryFromContact } from "@/lib/country-detection";
@@ -124,11 +125,6 @@ export default async function NewOrderPage({
           {prefillBanner}
         </div>
       ) : null}
-      {error || selected?.error ? (
-        <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {error || selected?.error}
-        </div>
-      ) : null}
       {saved ? (
         <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 shadow-sm">
           <div className="font-medium">{savedOrderNo ? `订单 ${savedOrderNo} 保存成功，已刷新客户统计。` : "保存成功，已刷新客户统计。"}</div>
@@ -142,7 +138,7 @@ export default async function NewOrderPage({
         </div>
       ) : null}
 
-      <form action={createOrder} className="business-form space-y-4">
+      <OrderFormShell action={createOrderAction} initialError={error || selected?.error || null}>
         {sourcePi && <>
           <input type="hidden" name="source_pi_id" value={sourcePi.id} />
           <input type="hidden" name="source_pi_revision" value={sourcePi.revision} />
@@ -207,7 +203,7 @@ export default async function NewOrderPage({
           <Button type="submit" name="after_save" value="orders">保存订单</Button>
           <Button type="submit" name="after_save" value="new">保存并继续新增</Button>
         </div>
-      </form>
+      </OrderFormShell>
     </>
   );
 }

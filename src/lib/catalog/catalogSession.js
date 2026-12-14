@@ -10,7 +10,10 @@ export async function catalogFetch(input, options) {
   const headers = new Headers(options?.headers);
   if (workspaceUser) headers.set('x-catalog-user', workspaceUser);
   const response = await fetch(input, { ...options, headers });
-  if (response.status === 401) window.dispatchEvent(new Event(SESSION_REQUIRED));
+  if (response.status === 401 && typeof window !== 'undefined') {
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.assign(`/login?next=${next}`);
+  }
   return response;
 }
 

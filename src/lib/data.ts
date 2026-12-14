@@ -68,13 +68,13 @@ export async function getPendingShippingCount(): Promise<number | null> {
   return getCachedPendingShippingCount();
 }
 
-export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]>> {
-  if (!isSupabaseConfigured()) return emptyResult([]);
+export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]> & { count: number }> {
+  if (!isSupabaseConfigured()) return { ...emptyResult([]), count: 0 };
 
   const supabase = getSupabaseAdminClient();
   let query = supabase
     .from("orders")
-    .select("*")
+    .select("*", { count: "exact" })
     .order("order_date", { ascending: false })
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
@@ -110,17 +110,18 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
     const escaped = search.replace(/[\\%_]/g, (match) => `\\${match}`);
     const { data: aliases, error: aliasError } = await supabase.from("order_number_aliases")
       .select("order_id").ilike("order_no", `%${escaped}%`).not("order_id", "is", null);
-    if (aliasError) return emptyResult([], aliasError.message);
+    if (aliasError) return { ...emptyResult([], aliasError.message), count: 0 };
     const aliasIds = Array.from(new Set((aliases ?? []).map((alias) => alias.order_id).filter(Boolean)));
     const aliasFilter = aliasIds.length ? `,id.in.(${aliasIds.join(",")})` : "";
     const pattern = `"%${escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}%"`;
     query = query.or(`customer_name.ilike.${pattern},contact.ilike.${pattern},order_no.ilike.${pattern},legacy_order_no.ilike.${pattern},tracking_no.ilike.${pattern}${aliasFilter}`);
   }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
 
-  if (error) return emptyResult([], error.message);
-  return emptyResult((data ?? []) as Order[]);
+  if (error) return { ...emptyResult([], error.message), count: 0 };
+  const rows = (data ?? []) as Order[];
+  return { ...emptyResult(rows), count: count ?? rows.length };
 }
 
 export async function getOrderById(id: string): Promise<DataResult<Order | null>> {
@@ -711,6 +712,9 @@ export type DashboardData = {
       | "deposit_amount_rmb"
       | "received_amount_rmb"
       | "waived_amount_rmb"
+      | "updated_at"
+      | "payment_currency"
+      | "rmb_payment_method"
       | "shipping_status"
       | "shipping_method"
       | "shipping_company"
@@ -931,19 +935,28 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
-  const [ordersResult, customersResult] = await Promise.all([
-    supabase
-      .from("orders")
-      .select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date"),
-    supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date"),
-  ]);
-
-  if (ordersResult.error || customersResult.error) {
-    return emptyResult(fallback, ordersResult.error?.message ?? customersResult.error?.message);
+  type DataCheckOrder = {
+    order_no: string | null; order_date: string | null; country: string | null; product_line: string | null;
+    sales_amount_rmb: number | null; sales_amount_effective_rmb: number | null; quantity: number | null;
+    customer_name: string | null; contact: string | null; is_refund_or_cancelled: boolean;
+    shipping_status: string | null; shipping_method: string | null; shipping_company: string | null;
+    tracking_no: string | null; shipping_date: string | null;
+  };
+  type DataCheckCustomer = {
+    id: string; name: string | null; contact: string | null; country: string | null;
+    total_orders: number | null; total_sales_rmb: number | null; repurchase_status: string | null;
+    repurchase_potential: string | null; follow_priority: string | null; last_order_date: string | null;
+  };
+  let orders: DataCheckOrder[];
+  let customers: DataCheckCustomer[];
+  try {
+    [orders, customers] = await Promise.all([
+      readAllPages<DataCheckOrder>((from, to) => supabase.from("orders").select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date", { count: "exact" }).order("id").range(from, to)),
+      readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date", { count: "exact" }).order("id").range(from, to)),
+    ]);
+  } catch (error) {
+    return emptyResult(fallback, error instanceof Error ? error.message : "数据检查读取失败");
   }
-
-  const orders = ordersResult.data ?? [];
-  const customers = customersResult.data ?? [];
   const validOrders = orders.filter((order) => !order.is_refund_or_cancelled);
   const pendingShippingOrders = orders.filter(
     (order) => !order.is_refund_or_cancelled && PENDING_SHIPPING_STATUSES.includes((order.shipping_status ?? "未发货") as (typeof PENDING_SHIPPING_STATUSES)[number]),
@@ -973,7 +986,7 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
   return emptyResult({
     orders: [
       metric("缺少订单日期的订单数量", orders.filter((order) => !order.order_date).length, "error"),
-      metric("订单编号重复数量", duplicateCount(orders.map((order) => order.order_no).filter(Boolean)), "error"),
+      metric("订单编号重复数量", duplicateCount(orders.map((order) => order.order_no).filter((v): v is string => Boolean(v))), "error"),
       metric("缺少国家/渠道的订单数量", orders.filter((order) => !order.country).length, "error"),
       metric("缺少产品线的订单数量", orders.filter((order) => !order.product_line).length, "error"),
       metric("销售额为空或小于等于 0 的订单数量", orders.filter((order) => order.sales_amount_rmb === null || Number(order.sales_amount_rmb) <= 0).length, "error"),

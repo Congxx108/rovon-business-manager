@@ -237,6 +237,105 @@ function parseOrderSubmission(
   };
 }
 
+import type { OrderFormState } from "@/components/order-form-shell";
+
+class OrderValidationError extends Error {}
+
+function failOrderValidation(message: string): never {
+  throw new OrderValidationError(message);
+}
+
+export async function createOrderAction(_prevState: OrderFormState, formData: FormData): Promise<OrderFormState> {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  let parsed: ReturnType<typeof parseOrderSubmission>;
+  try {
+    parsed = parseOrderSubmission(formData, failOrderValidation, true);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
+  }
+  const { items, shipping, customerTarget, payload } = parsed;
+
+  let insertedOrder: { id: string; order_no: string; alreadyConverted?: boolean };
+  try {
+    if (formData.has("item_catalog_choice") || formData.has("source_pi_id") || formData.has("customer_id")) {
+      insertedOrder = await saveCatalogOrder(null, payload, items, formData);
+    } else {
+      const { data, error } = await supabase.from("orders").insert(payload).select("id,order_no").single();
+      if (error) throw new Error(error.message);
+      if (!data?.id) throw new Error("未返回订单 ID");
+      insertedOrder = data;
+      await replaceOrderItems(insertedOrder.id, items);
+    }
+  } catch (error) {
+    return { error: "订单保存失败：" + (error instanceof Error ? error.message : "未知错误") };
+  }
+
+  if (insertedOrder.alreadyConverted) redirect(`/orders/${insertedOrder.id}/edit`);
+  await refreshCustomersFromOrders([customerTarget]);
+
+  invalidateDataTags("orders", "customers");
+  revalidatePath("/orders");
+  revalidatePath("/customers");
+  revalidatePath("/dashboard");
+  const sourceId = textValue(formData, "source_pi_id");
+  if (sourceId) {
+    revalidatePath(`/trade-documents/${sourceId}`);
+    redirect(`/orders/${insertedOrder.id}/edit?saved=1`);
+  }
+  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
+  const savedOrderNo = `&savedOrderNo=${encodeURIComponent(insertedOrder.order_no)}`;
+  if (textValue(formData, "after_save") === "orders") {
+    redirect(`/orders?saved=1${savedOrderNo}${warning}`);
+  }
+  redirect(`/orders/new?saved=1${savedOrderNo}${warning}`);
+}
+
+export async function updateOrderAction(id: string, _prevState: OrderFormState, formData: FormData): Promise<OrderFormState> {
+  await requireUser();
+  const supabase = getSupabaseAdminClient();
+  let parsed: ReturnType<typeof parseOrderSubmission>;
+  try {
+    parsed = parseOrderSubmission(formData, failOrderValidation);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
+  }
+  const { items, shipping, customerTarget, payload } = parsed;
+  const { data: previousOrder } = await supabase
+    .from("orders")
+    .select("customer_id,contact,customer_name,country")
+    .eq("id", id)
+    .maybeSingle();
+
+  try {
+    if (formData.has("item_catalog_choice") || formData.has("customer_id")) {
+      await saveCatalogOrder(id, payload, items, formData);
+    } else {
+      const { error } = await supabase.from("orders").update(payload).eq("id", id);
+      if (error) throw new Error(error.message);
+      await replaceOrderItems(id, items);
+    }
+  } catch (error) {
+    return { error: "订单更新失败：" + (error instanceof Error ? error.message : "未知错误") };
+  }
+
+  await refreshCustomersFromOrders([
+    ...(previousOrder ? [{
+      customerId: previousOrder.customer_id,
+      contact: previousOrder.contact,
+      customerName: previousOrder.customer_name,
+      country: previousOrder.country,
+    }] : []),
+    { ...customerTarget, customerId: customerTarget.customerId ?? previousOrder?.customer_id },
+  ]);
+  invalidateDataTags("orders", "customers");
+  revalidatePath("/orders");
+  revalidatePath("/customers");
+  revalidatePath("/dashboard");
+  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
+  redirect(`/orders/${id}/edit?saved=1${warning}`);
+}
+
 export async function createOrder(formData: FormData) {
   await requireUser();
   const supabase = getSupabaseAdminClient();

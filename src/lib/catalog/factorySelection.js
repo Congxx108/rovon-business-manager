@@ -12,9 +12,15 @@ export function normalizeProductIds(ids) {
 
 export function selectionProblem(product, source) {
   if (!product) return '产品已删除或不存在';
-  if (product.businessLine !== 'factory') return '不属于工厂产品';
   if (product.deletionPending) return '产品待完成删除';
   if (!product.listed) return '产品已下架';
+  if (product.businessLine === 'clearance') {
+    if (!product.mainImage) return '缺少主图';
+    const price = Number(product.variants?.[0]?.priceCny);
+    if (!Number.isFinite(price) || price <= 0) return '尾货价格未填写';
+    return '';
+  }
+  if (product.businessLine !== 'factory') return '不属于工厂产品';
   const registry = taxonomyOf(source);
   if (!registry.categories.some(c => c.key === product.category) || !registry.materials.some(m => m.key === product.material)) return '品类或材质已失效';
   return '';
