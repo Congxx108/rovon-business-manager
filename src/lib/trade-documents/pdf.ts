@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import pi from "../../../assets/trade-documents/pi.json";
 import ci from "../../../assets/trade-documents/ci.json";
@@ -9,6 +9,11 @@ import { lineAmount, packingTotals, totals, type TradeDocument } from "./model";
 type Template = typeof pi;
 type Note = { label: string; text: string };
 const templates = { pi, ci, packing };
+const invoiceTitles = {
+  pi: "PROFORMA INVOICE",
+  ci: "COMMERCIAL INVOICE",
+  packing: "PACKING LIST",
+};
 const assetDir = () => path.join(process.cwd(), "assets", "trade-documents");
 const tradeAssetCache = new Map<string, Promise<Buffer>>();
 function readCachedTradeAsset(fileName: string) {
@@ -84,20 +89,14 @@ function wrap(text: string, font: PDFFont, size: number, width: number) {
   }
   return lines;
 }
-function values(
-  doc: TradeDocument,
-  start: number,
-  capacity: number,
-  last: boolean,
-) {
+function documentValues(doc: TradeDocument) {
   const d = doc.data,
     type = doc.document_type,
-    items = d.items.slice(start, start + capacity),
     sum = totals(d),
     v: Record<string, string> = {};
   if (type === "packing") {
     Object.assign(v, {
-      J2: "PACKING LIST",
+      J2: invoiceTitles.packing,
       C3: "ROVON GLOBAL Bag Manufacturing Co., Ltd.",
       A7: "SELLER",
       I7: "BUYER",
@@ -120,12 +119,11 @@ function values(
       M12: "To (Destination)",
       O12: d.destination,
       A13: "Packing details should match product labels, carton labels, shipment documents, and customs declaration.",
-      A22: last ? "TOTAL" : "CONTINUED",
-      G22: last ? String(sum.cartons) : "",
-      H22: last ? String(sum.quantity) : "",
-      J22: last ? sum.gross : "",
-      L22: last ? sum.net : "",
-      N22: last ? sum.cbm : "",
+      G22: String(sum.cartons),
+      H22: String(sum.quantity),
+      J22: sum.gross,
+      L22: sum.net,
+      N22: sum.cbm,
       A23: "REMARK:",
       D23: [d.shipment_label, d.remark].filter(Boolean).join("\n"),
       A25: "DECLARATION:",
@@ -173,40 +171,13 @@ function values(
       v[`${String.fromCharCode(65 + i)}15`] = headers[i];
       v[`${String.fromCharCode(65 + i)}16`] = chinese[i];
     }
-    items.forEach((item, i) => {
-      const r = i + 17,
-        g = d.packing_groups.find((g) => g.id === item.packing_group);
-      const first =
-        !!g && d.items.findIndex((x) => x.packing_group === g.id) === start + i;
-      const p = g ? packingTotals(g) : null;
-      Object.assign(v, {
-        [`A${r}`]: String(start + i + 1),
-        [`C${r}`]: item.catalog_snapshot && !item.description.includes(item.catalog_snapshot.orderCode)
-          ? item.description + " (" + item.catalog_snapshot.orderCode + ")" : item.description,
-        [`D${r}`]: item.chinese_name,
-        [`E${r}`]: item.material,
-        [`F${r}`]: item.hs_code,
-        [`G${r}`]: first ? g!.cartons : "",
-        [`H${r}`]: item.quantity,
-        [`I${r}`]: first ? g!.gross_weight : "",
-        [`J${r}`]: first ? p!.gross : "",
-        [`K${r}`]: first ? g!.net_weight : "",
-        [`L${r}`]: first ? p!.net : "",
-        [`M${r}`]: g
-          ? `${g.length}*${g.width}*${g.height}${g.label ? `\n${g.label}` : ""}`
-          : "",
-        [`N${r}`]: first ? p!.cbm : "",
-        [`O${r}`]: item.brand,
-        [`P${r}`]: item.battery,
-      });
-    });
   } else {
     const footer = type === "pi" ? 26 : 24,
       fee = footer - 2,
       total = footer - 1,
       bank = footer + 7;
     Object.assign(v, {
-      F2: type === "pi" ? "PROFORMA INVOICE" : "COMMERCIAL INVOICE",
+      F2: invoiceTitles[type],
       I3: `No. ${doc.document_no}`,
       A4: "ROVON GLOBAL Bag Manufacturing Co., Ltd.",
       I4: `Date: ${doc.document_date}`,
@@ -240,9 +211,9 @@ function values(
       J18: `UNIT\nPRICE\n(${d.currency})`,
       K18: `AMOUNT\n(${d.currency})`,
       [`I${fee}`]: `${d.fee_label} (${d.currency})`,
-      [`K${fee}`]: last ? d.fee : "",
-      [`I${total}`]: last ? "TOTAL" : "CONTINUED",
-      [`K${total}`]: last ? `${d.currency} ${sum.amount}` : "",
+      [`K${fee}`]: d.fee,
+      [`I${total}`]: "TOTAL",
+      [`K${total}`]: `${d.currency} ${sum.amount}`,
       [`A${footer}`]: "TERMS & CONDITIONS",
       [`A${footer + 5}`]: "Manual Bank Override:",
       [`A${footer + 6}`]: "BANK INFORMATION:",
@@ -261,27 +232,41 @@ function values(
       v[`A${bank + 4}`] =
         `SWIFT/Code: ${d.bank.swift}    Bank Address: ${d.bank.address}`;
     }
-    items.forEach((item, i) => {
-      const r = i + 19;
-      Object.assign(v, {
-        [`A${r}`]: String(start + i + 1),
-        [`C${r}`]: item.description,
-        [`F${r}`]: item.model,
-        [`H${r}`]: item.unit,
-        [`I${r}`]: item.quantity,
-        [`J${r}`]: item.unit_price,
-        [`K${r}`]:
-          item.quantity && item.unit_price
-            ? `${d.currency} ${lineAmount(item)}`
-            : "",
-      });
-    });
   }
   v[type === "packing" ? "C3" : "A4"] = d.seller.name.replace(
     /\(Yiwu surong\)/i,
     "",
   );
   return v;
+}
+
+function itemValues({ document_type: kind, data }: TradeDocument): Record<string, string>[] {
+  if (kind !== "packing") {
+    return data.items.map((item, index) => ({
+      A: String(index + 1), C: item.description, F: item.model, H: item.unit,
+      I: item.quantity, J: item.unit_price,
+      K: item.quantity && item.unit_price ? `${data.currency} ${lineAmount(item)}` : "",
+    }));
+  }
+
+  const groups = new Map(data.packing_groups.map((group) => [group.id, group]));
+  const shownGroups = new Set<string>();
+  return data.items.map((item, index) => {
+    const group = groups.get(item.packing_group);
+    const first = group && !shownGroups.has(group.id) ? group : undefined;
+    if (first) shownGroups.add(first.id);
+    const groupTotals = first ? packingTotals(first) : undefined;
+    const code = item.catalog_snapshot?.orderCode;
+    return {
+      A: String(index + 1),
+      C: code && !item.description.includes(code) ? `${item.description} (${code})` : item.description,
+      D: item.chinese_name, E: item.material, F: item.hs_code,
+      G: first?.cartons ?? "", H: item.quantity, I: first?.gross_weight ?? "",
+      J: groupTotals?.gross ?? "", K: first?.net_weight ?? "", L: groupTotals?.net ?? "",
+      M: group ? `${group.length}*${group.width}*${group.height}${group.label ? `\n${group.label}` : ""}` : "",
+      N: groupTotals?.cbm ?? "", O: item.brand, P: item.battery,
+    };
+  });
 }
 export async function renderTradePdf(
   doc: TradeDocument,
@@ -294,27 +279,15 @@ export async function renderTradePdf(
   pdf.setAuthor(doc.data.seller.name);
   pdf.setCreationDate(new Date(`${doc.document_date}T00:00:00Z`));
   pdf.setModificationDate(new Date(`${doc.document_date}T00:00:00Z`));
-  const capacity =
-    doc.document_type === "pi" ? 4 : doc.document_type === "ci" ? 2 : 5;
-  let needsCjk = false;
-  for (let start = 0; start < doc.data.items.length; start += capacity) {
-    const text = values(
-      doc,
-      start,
-      capacity,
-      start + capacity >= doc.data.items.length,
-    );
-    if (
-      template.cells.some(
-        (c) =>
-          dynamicCell(doc.document_type, c.col, c.row + 1) &&
-          /[^\u0000-\u00ff]/.test(text[c.ref] ?? ""),
-      )
-    )
-      needsCjk = true;
-  }
+  const kind = doc.document_type;
+  const fields = documentValues(doc);
+  const rows = itemValues(doc);
+  const usesCjk = (text: string) => /[^\u0000-\u00ff]/.test(text);
+  const needsCjk = usesCjk(doc.document_no) ||
+    template.cells.some((cell) => dynamicCell(kind, cell.col, cell.row + 1) && usesCjk(fields[cell.ref] ?? "")) ||
+    rows.some((row) => Object.values(row).some(usesCjk));
   // Full embedding avoids fontkit's CJK subset glyph loss; English documents omit this font.
-  const [normal, bold, serif, serifBold, chinese, background] =
+  const [normal, bold, serif, serifBold, chinese, templatePdf] =
     await Promise.all([
       pdf.embedFont(StandardFonts.Helvetica),
       pdf.embedFont(StandardFonts.HelveticaBold),
@@ -323,13 +296,13 @@ export async function renderTradePdf(
       needsCjk
         ? readCachedTradeAsset("NotoSansSC-Regular.ttf").then((bytes) => pdf.embedFont(bytes))
         : pdf.embedFont(StandardFonts.Helvetica),
-      readCachedTradeAsset(`${doc.document_type}-base.pdf`).then((bytes) => pdf.embedPdf(bytes, [0])),
+      readCachedTradeAsset(`${kind}-base.pdf`).then((bytes) => PDFDocument.load(bytes)),
     ]);
   const chooseFont = (
     text: string,
     style: { bold: boolean; serif: boolean },
   ) =>
-    /[^\u0000-\u00ff]/.test(text)
+    usesCjk(text)
       ? chinese
       : style.serif
         ? style.bold
@@ -338,8 +311,8 @@ export async function renderTradePdf(
         : style.bold
           ? bold
           : normal;
-  const base = background[0],
-    { width, height } = base,
+  const sourcePage = templatePdf.getPage(0),
+    { width, height } = sourcePage.getSize(),
     xs = template.printX,
     ys = template.printY,
     scale = template.scale;
@@ -362,30 +335,25 @@ export async function renderTradePdf(
       : await pdf.embedJpg(bytes);
     pictures.set(imagePath, img);
   }
-  for (let start = 0; start < doc.data.items.length; start += capacity) {
-    const last = start + capacity >= doc.data.items.length;
-    const page = pdf.addPage([width, height]),
-      v = values(doc, start, capacity, last);
-    page.drawPage(base, { x: 0, y: 0 });
-    if (doc.document_type === "packing" && !last) {
-      page.drawRectangle({
-        x: xs[0] + 1,
-        y: height - ys[22] + 1,
-        width: xs[6] - xs[0] - 2,
-        height: ys[22] - ys[21] - 2,
-        color: rgb(0.94, 0.96, 0.98),
-      });
-      page.drawText("CONTINUED", {
-        x: xs[0] + 3,
-        y: height - ys[22] + 4,
-        size: 6,
-        font: bold,
-        color: blue,
-      });
-    }
-    for (const cell of template.cells) {
-      if (!dynamicCell(doc.document_type, cell.col, cell.row + 1)) continue;
-      const text = v[cell.ref];
+  const tableHeaderRow = kind === "packing" ? 14 : 17;
+  const firstItemRow = kind === "packing" ? 16 : 18;
+  const templateRows = { pi: 4, ci: 2, packing: 5 }[kind];
+  const footerRow = firstItemRow + templateRows;
+  const cellRows = Array.from({ length: ys.length }, () => [] as Template["cells"]);
+  for (const cell of template.cells) {
+    if (dynamicCell(kind, cell.col, cell.row + 1)) cellRows[cell.row].push(cell);
+  }
+
+  function drawCells(
+    page: PDFPage,
+    fields: Record<string, string>,
+    firstRow: number,
+    endRow: number,
+    offset = 0,
+    item = false,
+  ) {
+    for (const cell of cellRows.slice(firstRow, endRow).flat()) {
+      const text = fields[item ? cell.ref.replace(/\d+$/, "") : cell.ref];
       if (!text) continue;
       const merged = template.merges.find(
         (m) =>
@@ -416,7 +384,7 @@ export async function renderTradePdf(
       } else if (cell.row === 9 && [0, 8].includes(cell.col))
         c2 = cell.col === 0 ? 8 : 16;
       const x = xs[cell.col],
-        y = height - ys[r2],
+        y = height - ys[r2] + offset,
         w = xs[c2] - x,
         h = ys[r2] - ys[cell.row],
         st = template.styles[cell.style];
@@ -457,7 +425,9 @@ export async function renderTradePdf(
               ? y + h - pad - size
               : y + block - size + pad;
       visible.forEach((line, i) => {
-        const tw = font.widthOfTextAtSize(line, size),
+        const lineWidth = font.widthOfTextAtSize(line, size);
+        const lineSize = Math.min(size, (size * (w - pad * 2)) / lineWidth);
+        const tw = font.widthOfTextAtSize(line, lineSize),
           tx =
             st.align === "right"
               ? x + w - tw - pad
@@ -467,28 +437,102 @@ export async function renderTradePdf(
         page.drawText(line, {
           x: tx,
           y: textTop - i * leading,
-          size,
+          size: lineSize,
           font,
           color: color(st.font.color),
         });
       });
     }
-    doc.data.items.slice(start, start + capacity).forEach((item, i) => {
-      const img = pictures.get(item.image_path);
-      if (!img) return;
-      const row = (doc.document_type === "packing" ? 16 : 18) + i,
-        x = xs[1] + 2,
-        yTop = height - ys[row] - 2,
-        w = xs[2] - xs[1] - 4,
-        h = ys[row + 1] - ys[row] - 4;
-      const s = Math.min(w / img.width, h / img.height);
-      page.drawImage(img, {
-        x: x + (w - img.width * s) / 2,
-        y: yTop - (h + img.height * s) / 2,
-        width: img.width * s,
-        height: img.height * s,
-      });
+  }
+
+  function drawItem(page: PDFPage, index: number, row: number, top: number) {
+    drawCells(page, rows[index], row, row + 1, ys[row] - top, true);
+    const img = pictures.get(doc.data.items[index].image_path);
+    if (!img) return;
+    const x = xs[1] + 2,
+      yTop = height - top - 2,
+      w = xs[2] - xs[1] - 4,
+      h = ys[row + 1] - ys[row] - 4;
+    const s = Math.min(w / img.width, h / img.height);
+    page.drawImage(img, {
+      x: x + (w - img.width * s) / 2,
+      y: yTop - (h + img.height * s) / 2,
+      width: img.width * s,
+      height: img.height * s,
     });
+  }
+
+  if (rows.length <= templateRows) {
+    const page = pdf.addPage([width, height]);
+    page.drawPage(await pdf.embedPage(sourcePage));
+    drawCells(page, fields, 0, firstItemRow);
+    rows.forEach((_, i) => drawItem(page, i, firstItemRow + i, ys[firstItemRow + i]));
+    drawCells(page, fields, footerRow, ys.length);
+  } else {
+    const band = (top: number, end: number) => pdf.embedPage(sourcePage, {
+      left: 0, right: width, top: height - top, bottom: height - end,
+    });
+    const [cover, columnHeadings, footer] = await Promise.all([
+      band(0, ys[firstItemRow]),
+      band(ys[tableHeaderRow], ys[firstItemRow]),
+      band(ys[footerRow], ys[ys.length - 1] + 4),
+    ]);
+    const tableTop = 86;
+    const sheetBottom = height - 42;
+    const rowHeight = ys[firstItemRow + 1] - ys[firstItemRow];
+    const gridColor = rgb(0.8, 0.84, 0.89);
+    const verticalRules = kind === "packing" ? xs : xs.slice(1, 3);
+    const left = xs[0], right = xs[xs.length - 1];
+    let start = 0;
+    while (start < rows.length) {
+      const page = pdf.addPage([width, height]);
+      const top = start === 0 ? cover.height : tableTop + columnHeadings.height;
+      const remaining = rows.length - start;
+      const finalCapacity = Math.floor((sheetBottom - top - footer.height) / rowHeight);
+      const last = remaining <= finalCapacity;
+      const count = last ? remaining : Math.min(
+        Math.ceil(remaining / 2),
+        Math.floor((sheetBottom - top - 18) / rowHeight),
+      );
+      if (start === 0) {
+        page.drawPage(cover, { x: 0, y: height - cover.height });
+        drawCells(page, fields, 0, firstItemRow);
+        if (kind === "packing" && doc.data.invoice_reference && doc.data.invoice_reference !== doc.document_no) {
+          const reference = `Packing List No. ${doc.document_no}`;
+          const font = chooseFont(reference, { bold: false, serif: false });
+          page.drawText(reference, { x: right - font.widthOfTextAtSize(reference, 8), y: height - 64, size: 8, font });
+        }
+      } else {
+        page.drawText(`${invoiceTitles[kind]} - CONTINUED`, {
+          x: xs[0], y: height - 49, size: 15, font: bold, color: blue,
+        });
+        const reference = `No. ${doc.document_no}    Date: ${doc.document_date}`;
+        page.drawText(reference, {
+          x: xs[0], y: height - 67, size: 9, font: chooseFont(reference, { bold: false, serif: false }),
+        });
+        page.drawPage(columnHeadings, { x: 0, y: height - top });
+        drawCells(page, fields, tableHeaderRow, firstItemRow, ys[tableHeaderRow] - tableTop);
+      }
+      for (let i = 0; i < count; i++) {
+        const rowTop = top + i * rowHeight;
+        const baseline = height - rowTop - rowHeight;
+        page.drawLine({ start: { x: left, y: baseline }, end: { x: right, y: baseline }, thickness: 0.5, color: gridColor });
+        drawItem(page, start + i, firstItemRow, rowTop);
+      }
+      const end = top + count * rowHeight;
+      for (const x of verticalRules) {
+        page.drawLine({ start: { x, y: height - top }, end: { x, y: height - end }, thickness: 0.5, color: gridColor });
+      }
+      if (last) {
+        page.drawPage(footer, { x: 0, y: height - end - footer.height });
+        drawCells(page, fields, footerRow, ys.length, ys[footerRow] - end);
+      } else {
+        page.drawText("Continued on next page", {
+          x: xs[0], y: height - end - 13, size: 8, font: bold, color: blue,
+        });
+      }
+      start += count;
+    }
   }
   let notePage = null as ReturnType<typeof pdf.addPage> | null,
     y = 0;
@@ -511,7 +555,7 @@ export async function renderTradePdf(
         notePage.drawText(doc.document_no, {
           x: 50,
           y: height - 78,
-          font: normal,
+          font: chooseFont(doc.document_no, { bold: false, serif: false }),
           size: 10,
         });
         y = height - 105;

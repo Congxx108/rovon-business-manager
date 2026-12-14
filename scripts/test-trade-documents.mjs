@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
-import { PDFDocument } from "pdf-lib";
+import { decodePDFRawStream, PDFDocument, PDFRawStream } from "pdf-lib";
 const require = createRequire(import.meta.url),
   root = path.resolve(import.meta.dirname, ".."),
   temp = await fs.mkdtemp(path.join(os.tmpdir(), "rovon-trade-tests-"));
@@ -296,6 +296,7 @@ function readFixtureModule(file, imports = {}) {
 for (const name of [
   "src/lib/catalog/sales-selection-server.ts", "src/lib/catalog/factorySku.js",
   "src/app/api/trade-documents/route.ts", "src/lib/trade-documents/http.ts",
+  "src/app/api/trade-documents/[id]/pdf/route.ts",
 ]) requests.set(name, await fs.readFile(path.join(root, name), "utf8"));
 const skuFunctions = readFixtureModule("src/lib/catalog/factorySku.js");
 const selection = readFixtureModule("src/lib/catalog/sales-selection-server.ts", {
@@ -404,20 +405,92 @@ for (const type of ["pi", "ci", "packing"]) {
   );
   await fs.writeFile(path.join(temp, `${type}.pdf`), bytes);
 }
-const longDoc = {
-  ...linked,
-  data: {
-    ...data,
-    buyer: { ...data.buyer, address: "Long customer address ".repeat(25) },
-    items: Array.from({ length: 7 }, (_, i) => ({
-      ...data.items[0],
-      id: String(i),
-    })),
+function pageText(pdf, page) {
+  const contents = page.node.Contents();
+  return contents.asArray().flatMap((ref) => {
+    const stream = pdf.context.lookup(ref, PDFRawStream);
+    return [...Buffer.from(decodePDFRawStream(stream).decode()).toString().matchAll(/<([\dA-F]+)> Tj/gi)]
+      .map(([, hex]) => Buffer.from(hex, "hex").toString("latin1"));
+  }).join("\n");
+}
+
+let previewBytes;
+for (const [type, count] of [["pi", 10], ["ci", 29], ["packing", 13]]) {
+  const base = type === "packing" ? packingData : data;
+  const longDoc = {
+    ...linked, document_type: type, document_no: `LONG-${type.toUpperCase()}`, status: "draft",
+    data: {
+      ...base,
+      invoice_reference: type === "packing" ? "LINKED-INVOICE" : base.invoice_reference,
+      buyer: { ...base.buyer, address: "Long customer address ".repeat(25) },
+      items: Array.from({ length: count }, (_, i) => ({
+        ...base.items[0], id: String(i), description: `ITEM-${String(i + 1).padStart(2, "0")}`,
+      })),
+    },
+  };
+  const bytes = await renderTradePdf(longDoc, async () => { throw new Error("unexpected image request"); });
+  const pdf = await PDFDocument.load(bytes);
+  const pages = pdf.getPages().map((page) => pageText(pdf, page));
+  const detailPages = pages.filter((page) => page.includes("ITEM-"));
+  assert.ok(detailPages.length > 1, `${type} spans multiple detail pages`);
+  assert.match(pages.at(-1), /ADDITIONAL DETAILS/, "long text follows the detail pages");
+  assert.match(detailPages[0], /TEST Buyer/);
+  if (type === "packing") assert.match(detailPages[0], /Packing List No\. LONG-PACKING/);
+  for (const [i, page] of detailPages.slice(1).entries()) {
+    assert.match(page, / - CONTINUED/);
+    assert.ok(page.includes(longDoc.document_no));
+    const signsOnPage = type !== "packing" && i === detailPages.length - 2;
+    assert.equal(page.match(/TEST Buyer/g)?.length ?? 0, Number(signsOnPage),
+      "buyer appears again only as the final signature name on an invoice");
+  }
+  assert.deepEqual(detailPages.flatMap((page) => page.match(/ITEM-\d{2}/g)),
+    longDoc.data.items.map((item) => item.description));
+  const total = type === "packing" ? m.totals(longDoc.data).gross : `${base.currency} ${m.totals(longDoc.data).amount}`;
+  assert.ok(detailPages.at(-1).includes(total), `${type} prints the full total on the final detail page`);
+  if (type !== "packing") {
+    assert.ok(detailPages.at(-1).includes("TEST Bank"));
+    assert.ok(detailPages.slice(0, -1).every((page) => !page.includes("TEST Bank")));
+  }
+  await fs.writeFile(path.join(temp, `${type}-multiple-pages.pdf`), bytes);
+  if (type === "packing") previewBytes = bytes;
+}
+
+let draft = true;
+const signedPaths = [];
+const fixturePath = "versions/test-document/test-version.pdf";
+const pdfGet = readFixtureModule("src/app/api/trade-documents/[id]/pdf/route.ts", {
+  "next/server": require("next/server"),
+  "@/lib/supabase/admin": { getSupabaseAdminClient: () => ({ storage: { from: () => ({
+    createSignedUrl: async (objectPath, expiresIn, options) => {
+      signedPaths.push({ objectPath, expiresIn, options });
+      return { data: { signedUrl: "https://storage.example/issued.pdf" } };
+    },
+  }) } }) },
+  "@/lib/trade-documents/http": http,
+  "@/lib/trade-documents/model": m,
+  "@/lib/trade-documents/pdf-storage": { generatePdf: async () => previewBytes },
+  "@/lib/trade-documents/server": {
+    TRADE_BUCKET: "trade-document-files",
+    readDocument: async () => ({ ...linked, status: draft ? "draft" : "issued", current_version: 1 }),
+    readVersions: async () => [{ version: 1, document_no: linked.document_no, document_type: linked.document_type, pdf_path: fixturePath }],
   },
-};
-const longBytes = await renderTradePdf(longDoc, async () => new Uint8Array());
-assert.ok((await PDFDocument.load(longBytes)).getPageCount() >= 4);
-await fs.writeFile(path.join(temp, "ci-multiple-pages.pdf"), longBytes);
+}).GET;
+const requestPdf = (query = "") => pdfGet(new Request(`http://localhost/api/trade-documents/test/pdf${query}`),
+  { params: Promise.resolve({ id: "test" }) });
+assert.ok(previewBytes.length > 4_500_000, "exercise a large PDF response");
+const preview = await requestPdf();
+assert.equal(preview.status, 200);
+assert.equal(preview.headers.get("content-type"), "application/pdf");
+assert.match(preview.headers.get("content-disposition"), /^inline;/);
+assert.deepEqual(new Uint8Array(await preview.arrayBuffer()), previewBytes);
+assert.match((await requestPdf("?download=1")).headers.get("content-disposition"), /^attachment;/);
+assert.deepEqual(signedPaths, [], "draft preview never accesses a cached object");
+assert.equal((await requestPdf("?version=1&download=1")).headers.get("location"), "https://storage.example/issued.pdf");
+assert.deepEqual(signedPaths[0], { objectPath: fixturePath, expiresIn: 300,
+  options: { download: m.safeFileName(linked.document_no, linked.document_type) } });
+draft = false;
+assert.equal((await requestPdf()).status, 307);
+assert.equal(signedPaths[1].objectPath, fixturePath);
 console.log(
   "PASS: shared currency banks, legacy consolidation and snapshot preservation, decimal rounding, input boundaries, mixed cartons, optional orders, numbering, optimistic concurrency, immutable versions, restricted access, business-data isolation, PDF orientation and continuation.",
 );
