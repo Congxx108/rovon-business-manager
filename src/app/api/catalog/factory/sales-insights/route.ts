@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import { requireAuthorizedUser } from "@/lib/catalog/auth";
+import { readShowroomSkuDemand } from "@/lib/catalog/catalogInquiryRepository";
 import { getDataSource } from "@/lib/catalog/dataSource";
 import { readFactoryProducts } from "@/lib/catalog/factoryRepository";
 import { buildCustomerMatchKey, hongKongToday } from "@/lib/followups";
-import { buildFactorySalesInsights, type SkuOrderItemInput } from "@/lib/sku-analytics";
+import {
+  buildFactorySalesInsights,
+  buildShowroomConversionInsights,
+  type SkuOrderItemInput,
+  type TopSkuInsight,
+} from "@/lib/sku-analytics";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
 import type { CatalogLine } from "@/lib/catalog/sales-selection";
@@ -23,15 +29,31 @@ export async function GET(request: Request) {
   const slowDaysThreshold = Number.isFinite(daysRaw) && daysRaw >= 7 && daysRaw <= 365 ? daysRaw : 60;
 
   try {
+    const [products, demand] = await Promise.all([
+      readFactoryProducts().catch(() => []),
+      readShowroomSkuDemand().catch(() => ({ totalInquiries: 0, totalProductClicks: 0, items: [] })),
+    ]);
+
     if (getDataSource() === "unified" && isSupabaseConfigured()) {
       const result = await getSupabaseAdminClient().rpc("factory_sales_insights_summary", {
         p_today: hongKongToday(),
         p_slow_days: slowDaysThreshold,
       });
-      if (!result.error) return NextResponse.json({ ok: true, insights: result.data });
-      if (result.error.code !== "PGRST202" && result.error.code !== "42883") throw new Error(result.error.message);
+      if (!result.error && result.data) {
+        const base = result.data as { topSkus?: TopSkuInsight[] };
+        const showroom = buildShowroomConversionInsights({
+          products,
+          topSkus: Array.isArray(base.topSkus) ? base.topSkus : [],
+          demandItems: demand.items,
+          totalInquiries: demand.totalInquiries,
+          totalProductClicks: demand.totalProductClicks,
+        });
+        return NextResponse.json({ ok: true, insights: { ...result.data, ...showroom } });
+      }
+      if (result.error && result.error.code !== "PGRST202" && result.error.code !== "42883") {
+        throw new Error(result.error.message);
+      }
     }
-    const products = await readFactoryProducts();
     const orderItemsInput: SkuOrderItemInput[] = [];
 
     let eligibleItems = 0;
@@ -68,8 +90,15 @@ export async function GET(request: Request) {
       todayYmd: hongKongToday(),
       slowDaysThreshold,
     });
+    const showroom = buildShowroomConversionInsights({
+      products,
+      topSkus: insights.topSkus,
+      demandItems: demand.items,
+      totalInquiries: demand.totalInquiries,
+      totalProductClicks: demand.totalProductClicks,
+    });
 
-    return NextResponse.json({ ok: true, insights: { ...insights, eligibleItems } });
+    return NextResponse.json({ ok: true, insights: { ...insights, ...showroom, eligibleItems } });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "动销分析加载失败" },

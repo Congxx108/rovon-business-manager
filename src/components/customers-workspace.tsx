@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -62,6 +63,7 @@ export function CustomersWorkspace({
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
   const [country, setCountry] = useState<string>(initialFilters.country ?? "");
+  const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
   const router = useRouter();
   const visibleCustomers = allCustomers;
 
@@ -329,7 +331,7 @@ export function CustomersWorkspace({
                     <td className="truncate px-4 py-3 text-slate-600" title={customer.remark ?? ""}>{customer.remark ?? "-"}</td>
                     <td className="px-4 py-3">{formatDate(customer.next_follow_date)}</td>
                     <td className="px-4 py-3">
-                      <CustomerActions id={customer.id} />
+                      <CustomerActions id={customer.id} name={customer.name} onQuickView={(id, name) => setQuickCustomer({ id, name })} />
                     </td>
                   </tr>
                 ))}
@@ -344,7 +346,7 @@ export function CustomersWorkspace({
       <div className={tableShellClassName}>
         <table className="business-table w-full min-w-[1756px] table-fixed text-left text-sm [&_td]:whitespace-nowrap">
           <colgroup>
-            <col className="w-[192px]" />
+            <col className="w-[228px]" />
             <col className="w-[180px]" />
             <col className="w-[160px]" />
             <col className="w-[100px]" />
@@ -382,7 +384,7 @@ export function CustomersWorkspace({
               visibleCustomers.map((customer) => (
                 <tr key={customer.id} className={tableRowClassName}>
                   <td className={stickyActionCellClassName}>
-                    <CustomerActions id={customer.id} />
+                    <CustomerActions id={customer.id} name={customer.name} onQuickView={(id, name) => setQuickCustomer({ id, name })} />
                   </td>
                   <td className="truncate px-4 py-3 font-medium" title={customer.name}>
                     <Link href={`/customers/${customer.id}`} className="block truncate underline underline-offset-4">
@@ -421,15 +423,36 @@ export function CustomersWorkspace({
           </div>
         </nav>
       )}
+      <CustomerQuickDrawer
+        key={quickCustomer?.id ?? "closed"}
+        customerId={quickCustomer?.id ?? null}
+        initialName={quickCustomer?.name}
+        onClose={() => setQuickCustomer(null)}
+      />
     </>
   );
 }
 
-function CustomerActions({ id }: { id: string }) {
+function CustomerActions({
+  id,
+  name,
+  onQuickView,
+}: {
+  id: string;
+  name: string;
+  onQuickView: (id: string, name: string) => void;
+}) {
   return (
-    <div className="flex gap-2">
-      <Button href={`/customers/${id}`} variant="secondary" className="h-8 px-3">详情</Button>
-      <Button href={`/customers/${id}/edit`} variant="secondary" className="h-8 px-3">跟进/编辑</Button>
+    <div className="flex gap-1.5">
+      <button
+        type="button"
+        onClick={() => onQuickView(id, name)}
+        className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
+      >
+        速览
+      </button>
+      <Button href={`/customers/${id}`} variant="secondary" className="h-8 px-2.5">详情</Button>
+      <Button href={`/customers/${id}/edit`} variant="secondary" className="h-8 px-2.5">跟进</Button>
     </div>
   );
 }

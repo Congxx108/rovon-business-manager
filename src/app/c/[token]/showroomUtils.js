@@ -2,6 +2,35 @@ export const WATERMARK_TILES = Array.from({ length: 12 }, (_, i) => i);
 export const CART_CHANGE_EVENT = "rovon-share-cart-change";
 export const BRAND_SITE_URL = "https://rovonglobal.com";
 export const QUICK_QTYS = [20, 50, 100];
+const INQUIRY_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const INQUIRY_CODE_RE = /^INQ-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4,6}$/;
+
+export function createClientInquiryCode(length = 4) {
+  let suffix = "";
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(length);
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < length; i++) {
+      suffix += INQUIRY_CODE_ALPHABET[bytes[i] % INQUIRY_CODE_ALPHABET.length];
+    }
+  } else {
+    for (let i = 0; i < length; i++) {
+      suffix += INQUIRY_CODE_ALPHABET[Math.floor(Math.random() * INQUIRY_CODE_ALPHABET.length)];
+    }
+  }
+  return `INQ-${suffix}`;
+}
+
+export function extractStoredInquiryCode(rawCartJson) {
+  if (!rawCartJson) return "";
+  try {
+    const parsed = JSON.parse(rawCartJson);
+    const code = typeof parsed?._code === "string" ? parsed._code.trim().toUpperCase() : "";
+    return INQUIRY_CODE_RE.test(code) ? code : "";
+  } catch {
+    return "";
+  }
+}
 
 export function cartStorageKey(shortCode, token) {
   const scope = String(shortCode || token || "default").trim().toUpperCase();
@@ -38,8 +67,12 @@ export function writeStoredCart(key, nextCart) {
           };
         }
       }
-      if (!Object.keys(compact).length) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, JSON.stringify(compact));
+      if (!Object.keys(compact).length) {
+        window.localStorage.removeItem(key);
+      } else {
+        compact._code = createClientInquiryCode(4);
+        window.localStorage.setItem(key, JSON.stringify(compact));
+      }
     }
     window.dispatchEvent(new Event(CART_CHANGE_EVENT));
   } catch {}
@@ -125,6 +158,8 @@ export function buildCartItem(product, variant, qty, colors = []) {
   return {
     key: variantKey(product, variant),
     productId: product.id,
+    suffix: Number(variant.suffix || 0),
+    variantIndex: Number(variant.index || 0),
     label: product.label,
     orderCode: variant.orderCode || product.label,
     variantLabel: variant.label,

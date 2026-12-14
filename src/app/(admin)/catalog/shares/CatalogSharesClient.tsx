@@ -29,6 +29,7 @@ import {
 } from "@/lib/catalog/factorySelection";
 import { factoryOrderCode, factoryProductLabel, factoryVariantLabel } from "@/lib/catalog/factorySku";
 import { reconcileFactoryFilters, taxonomyOf } from "@/lib/catalog/factoryTaxonomy";
+import { CatalogInquiriesPanel, type CatalogInquiryRecord } from "../CatalogInquiriesPanel";
 import { CatalogPresetsBar, CatalogShareModal, CatalogSharesPanel } from "../CatalogPresetsShares";
 import { CurrencyPlanSummary, FactoryCurrencySelection } from "../FactoryCurrencies";
 import FactoryFilters from "../FactoryFilters";
@@ -123,6 +124,7 @@ export function CatalogSharesClient({
   initialOrder,
   initialPresets,
   initialShares,
+  initialInquiries = [],
 }: {
   userId: string;
   publicOrigin: string;
@@ -135,6 +137,7 @@ export function CatalogSharesClient({
   initialOrder: any;
   initialPresets: any[];
   initialShares: any[];
+  initialInquiries?: CatalogInquiryRecord[];
 }) {
   useCatalogUser(userId);
   const router = useRouter();
@@ -153,6 +156,7 @@ export function CatalogSharesClient({
   const [orderConfig, setOrderConfig] = useState<any>(initialOrder);
   const [presets, setPresets] = useState<any[]>(initialPresets);
   const [shares, setShares] = useState<any[]>(initialShares);
+  const [inquiries, setInquiries] = useState<CatalogInquiryRecord[]>(initialInquiries);
   const [activePresetId, setActivePresetId] = useState("");
   const [shareModalOpen, setShareModalOpen] = useState(Boolean(shareCustomer));
   const [orderOpen, setOrderOpen] = useState(false);
@@ -382,6 +386,11 @@ export function CatalogSharesClient({
   async function refreshShares() {
     const data = await catalogApi("/api/catalog/factory/shares");
     setShares(data.shares || []);
+  }
+
+  async function refreshInquiries() {
+    const data = await catalogApi("/api/catalog/factory/inquiries");
+    setInquiries(data.inquiries || []);
   }
 
   function applyPreset(preset: any) {
@@ -947,6 +956,14 @@ export function CatalogSharesClient({
             ))}
           </div>
         )}
+
+        <CatalogInquiriesPanel
+          inquiries={inquiries}
+          busy={busy}
+          onRefresh={refreshInquiries}
+          onNotice={setNotice}
+          onError={setError}
+        />
 
         <CatalogSharesPanel
           shares={shares}

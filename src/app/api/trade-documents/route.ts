@@ -19,6 +19,7 @@ export async function POST(request: Request) {
     const id = body.id ? requireUuid(body.id) : null;
     const orderId = body.order_id ? requireUuid(body.order_id) : null;
     const sourceId = body.source_document_id ? requireUuid(body.source_document_id) : null;
+    const sourceInquiryId = body.source_inquiry_id ? requireUuid(body.source_inquiry_id) : null;
     const customerId = body.customer_id ? requireUuid(body.customer_id) : null;
     const draft = normalizeTradeData(body.data);
     const choices = draft.items.map(item => item.catalog_snapshot ?? null);
@@ -66,6 +67,14 @@ export async function POST(request: Request) {
           ? "该类型的单据编号已存在，请使用其他编号"
           : error.message,
       );
+    if (sourceInquiryId && data?.id && body.document_type === "pi") {
+      try {
+        const { updateCatalogInquiry } = await import("@/lib/catalog/catalogInquiryRepository");
+        await updateCatalogInquiry(sourceInquiryId, { status: "quoted", linkedPiId: data.id });
+      } catch {
+        // Non-blocking: inquiry status update should never fail saving a trade document.
+      }
+    }
     return NextResponse.json({ document: data });
   });
 }

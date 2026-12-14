@@ -28,7 +28,8 @@
     "test:batch3": "node scripts/test-batch3-followups.mjs",
     "test:batch4": "node scripts/test-batch4.mjs",
     "test:business-integrity": "node scripts/test-business-integrity.mjs",
-    "test:p0-p1": "node scripts/test-p0-p1-refactor.mjs"
+    "test:p0-p1": "node scripts/test-p0-p1-refactor.mjs",
+    "test:p3-loop": "node scripts/test-p3-loop.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",

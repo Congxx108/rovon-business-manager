@@ -274,10 +274,21 @@ export async function createOrderAction(_prevState: OrderFormState, formData: Fo
   if (insertedOrder.alreadyConverted) redirect(`/orders/${insertedOrder.id}/edit`);
   await refreshCustomersFromOrders([customerTarget]);
 
+  const sourceInquiryId = textValue(formData, "source_inquiry_id");
+  if (sourceInquiryId && isItemId(sourceInquiryId)) {
+    try {
+      const { updateCatalogInquiry } = await import("@/lib/catalog/catalogInquiryRepository");
+      await updateCatalogInquiry(sourceInquiryId, { status: "ordered", linkedOrderId: insertedOrder.id });
+    } catch {
+      // Non-blocking: inquiry status update should never fail saving an order.
+    }
+  }
+
   invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
+  revalidatePath("/catalog/shares");
   const sourceId = textValue(formData, "source_pi_id");
   if (sourceId) {
     revalidatePath(`/trade-documents/${sourceId}`);

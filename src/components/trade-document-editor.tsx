@@ -72,6 +72,7 @@ export function TradeDocumentEditor({
   orders,
   versions = [],
   sourceId = null,
+  sourceInquiryId = null,
   initialOrderId = "",
   initialCustomerId = null,
   convertedOrder = null,
@@ -84,6 +85,7 @@ export function TradeDocumentEditor({
   orders: OrderOption[];
   versions?: TradeVersion[];
   sourceId?: string | null;
+  sourceInquiryId?: string | null;
   initialOrderId?: string;
   initialCustomerId?: string | null;
   convertedOrder?: { id: string; order_no: string; source_pi_version?: number | null } | null;
@@ -284,6 +286,7 @@ export function TradeDocumentEditor({
       order_id: orderId || null,
       customer_id: saved?.customer_id ?? initialCustomerId,
       source_document_id: sourceId,
+      source_inquiry_id: sourceInquiryId,
       data,
     });
     const doc = json.document as TradeDocument;

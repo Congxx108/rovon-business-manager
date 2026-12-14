@@ -1,0 +1,357 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Loader2, MessageSquarePlus, Send } from "lucide-react";
+import { SlideOverDrawer } from "@/components/slide-over-drawer";
+import { Badge, Button, inputClassName, textareaClassName } from "@/components/ui";
+import {
+  classifyFollowDue,
+  FOLLOWUP_ACTION_TYPES,
+  FOLLOWUP_CHANNELS,
+  FOLLOWUP_RESULT_OPTIONS,
+  whatsAppHrefFromContact,
+} from "@/lib/followups";
+import { formatDate, formatNumber, formatRmb } from "@/lib/format";
+import type { Customer, CustomerFollowup, Order } from "@/lib/types";
+
+type QuickDoc = {
+  id: string;
+  document_no: string;
+  document_type: string;
+  document_date: string;
+  status: string;
+  currency: string;
+};
+
+type QuickPayload = {
+  customer: Customer;
+  recentOrders: Order[];
+  recentFollowups: CustomerFollowup[];
+  recentDocs: QuickDoc[];
+};
+
+const DOC_TYPE_LABEL: Record<string, string> = {
+  pi: "PI",
+  ci: "CI",
+  packing: "装箱单",
+};
+
+export function CustomerQuickDrawer({
+  customerId,
+  initialName,
+  onClose,
+}: {
+  customerId: string | null;
+  initialName?: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(Boolean(customerId));
+  const [error, setError] = useState("");
+  const [data, setData] = useState<QuickPayload | null>(null);
+
+  const [channel, setChannel] = useState<string>("WhatsApp");
+  const [actionType, setActionType] = useState<string>("常规跟进");
+  const [result, setResult] = useState<string>("已联系-有兴趣");
+  const [summary, setSummary] = useState("");
+  const [nextFollowDate, setNextFollowDate] = useState("");
+  const [savingFollowup, setSavingFollowup] = useState(false);
+  const [followNotice, setFollowNotice] = useState("");
+
+  const reload = useCallback(async (id: string) => {
+    const res = await fetch(`/api/customers/${encodeURIComponent(id)}/quick`, { cache: "no-store" });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || "加载客户速览失败");
+    return json as QuickPayload;
+  }, []);
+
+  useEffect(() => {
+    if (!customerId) return;
+    let active = true;
+    reload(customerId)
+      .then((payload) => {
+        if (active) setData(payload);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : "加载客户速览失败");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [customerId, reload]);
+
+  async function handleAddFollowup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customerId || !summary.trim() || savingFollowup) return;
+    setSavingFollowup(true);
+    setFollowNotice("");
+    setError("");
+    try {
+      const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}/quick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel,
+          action_type: actionType,
+          result,
+          summary: summary.trim(),
+          next_follow_date: nextFollowDate || null,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "跟进保存失败");
+      setSummary("");
+      setNextFollowDate("");
+      setFollowNotice("已记录本次跟进，客户提醒已同步更新。");
+      const refreshed = await reload(customerId);
+      setData(refreshed);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "跟进保存失败");
+    } finally {
+      setSavingFollowup(false);
+    }
+  }
+
+  const customer = data?.customer;
+  const due = customer ? classifyFollowDue(customer.next_follow_date) : null;
+  const waHref = customer ? whatsAppHrefFromContact(customer.contact) : null;
+
+  return (
+    <SlideOverDrawer
+      open={Boolean(customerId)}
+      title={customer?.name || initialName || "客户速览"}
+      subtitle={
+        customer
+          ? [customer.country || "未填国家", customer.contact || "无联系方式"].join(" · ")
+          : "正在读取客户档案…"
+      }
+      onClose={onClose}
+      footer={
+        customerId ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button href={`/customers/${customerId}`} className="h-8 px-3 text-xs">
+                打开完整档案
+              </Button>
+              <Button href={`/orders/new?customer=${customerId}`} variant="secondary" className="h-8 px-3 text-xs">
+                新建订单
+              </Button>
+              <Button href={`/trade-documents/new?type=pi&customer=${customerId}`} variant="secondary" className="h-8 px-3 text-xs">
+                新建 PI
+              </Button>
+              <Button href={`/catalog/shares?customer=${customerId}`} variant="ghost" className="h-8 px-2.5 text-xs">
+                专属画册
+              </Button>
+            </div>
+            {waHref ? (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                WhatsApp
+              </a>
+            ) : null}
+          </>
+        ) : null
+      }
+    >
+      {loading && !data ? (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="size-4 animate-spin" />
+          正在读取客户资料…
+        </div>
+      ) : null}
+
+      {error ? (
+        <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+          {error}
+        </div>
+      ) : null}
+
+      {followNotice ? (
+        <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+          {followNotice}
+        </div>
+      ) : null}
+
+      {customer ? (
+        <div className="space-y-5">
+          {/* Badges + KPIs */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone={customer.total_orders > 0 ? "success" : "info"}>
+                {customer.total_orders > 0 ? customer.repurchase_status : "意向客户（未成单）"}
+              </Badge>
+              <Badge tone={customer.follow_priority === "优先跟进" ? "danger" : customer.follow_priority === "可跟进" ? "warning" : "neutral"}>
+                {customer.follow_priority}
+              </Badge>
+              <Badge>{customer.customer_value_level}</Badge>
+              {due && due.status !== "none" ? (
+                <Badge tone={due.status === "overdue" ? "danger" : due.status === "today" ? "warning" : "info"}>
+                  下次跟进：{due.label}
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="text-[11px] text-slate-500">历史订单</div>
+                <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
+                  {formatNumber(customer.total_orders)} 单
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="text-[11px] text-slate-500">累计采购件数</div>
+                <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
+                  {formatNumber(customer.total_quantity)} 件
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="text-[11px] text-slate-500">历史销售额</div>
+                <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
+                  {formatRmb(Number(customer.total_sales_rmb || 0))}
+                </div>
+              </div>
+            </div>
+
+            {customer.remark ? (
+              <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 text-xs whitespace-pre-wrap text-slate-700">
+                备注：{customer.remark}
+              </p>
+            ) : null}
+          </div>
+
+          {/* Inline Quick Follow-Up Form */}
+          <form onSubmit={handleAddFollowup} className="space-y-2.5 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+              <MessageSquarePlus className="size-3.5 text-blue-700" />
+              快速登记跟进（不离开列表）
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <select value={channel} onChange={(e) => setChannel(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+                {FOLLOWUP_CHANNELS.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <select value={actionType} onChange={(e) => setActionType(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+                {FOLLOWUP_ACTION_TYPES.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+              <select value={result} onChange={(e) => setResult(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+                {FOLLOWUP_RESULT_OPTIONS.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              rows={2}
+              required
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="输入本次沟通要点（如：已发尼龙旅行包画册，客户看中 1012 等报价）"
+              className={`${textareaClassName} min-h-[60px] text-xs`}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                <span>下次提醒</span>
+                <input
+                  type="date"
+                  value={nextFollowDate}
+                  onChange={(e) => setNextFollowDate(e.target.value)}
+                  className={`${inputClassName} h-8 w-36 text-xs`}
+                />
+              </label>
+              <Button type="submit" disabled={savingFollowup || !summary.trim()} className="h-8 px-3 text-xs">
+                {savingFollowup ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Send className="mr-1 size-3" />}
+                保存跟进
+              </Button>
+            </div>
+          </form>
+
+          {/* Recent Followups */}
+          <section>
+            <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近跟进记录</h3>
+            {data.recentFollowups.length ? (
+              <div className="mt-2 space-y-2">
+                {data.recentFollowups.map((item) => (
+                  <div key={item.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-slate-500">
+                      <span className="font-medium text-slate-700">
+                        {formatDate(item.follow_date)} · {item.channel} · {item.action_type}
+                      </span>
+                      {item.result ? <Badge tone="info">{item.result}</Badge> : null}
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-slate-700">{item.summary}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">暂无跟进记录</p>
+            )}
+          </section>
+
+          {/* Recent Orders */}
+          <section>
+            <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近订单</h3>
+            {data.recentOrders.length ? (
+              <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {data.recentOrders.map((order) => (
+                  <Link
+                    key={order.id}
+                    href={`/orders/${order.id}/edit`}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs transition hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900">{order.order_no}</div>
+                      <div className="text-slate-500">
+                        {formatDate(order.order_date)} · {order.product_line || "-"} · {order.quantity} 件
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <div className="font-semibold text-slate-950">{formatRmb(Number(order.sales_amount_rmb || 0))}</div>
+                      <div className="text-slate-500">{order.shipping_status}</div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">暂无历史订单</p>
+            )}
+          </section>
+
+          {/* Recent Trade Docs */}
+          {data.recentDocs.length > 0 ? (
+            <section>
+              <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近外贸单据</h3>
+              <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {data.recentDocs.map((doc) => (
+                  <Link
+                    key={doc.id}
+                    href={`/trade-documents/${doc.id}`}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs transition hover:bg-slate-50"
+                  >
+                    <span className="font-medium text-slate-900">
+                      {DOC_TYPE_LABEL[doc.document_type] || doc.document_type} · {doc.document_no}
+                    </span>
+                    <span className="text-slate-500 tabular-nums">
+                      {formatDate(doc.document_date)} {doc.currency ? `· ${doc.currency}` : ""}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+    </SlideOverDrawer>
+  );
+}

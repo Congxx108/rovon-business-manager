@@ -45,6 +45,7 @@ export async function exportShortlistPng({
   orderMode,
   destination,
   token,
+  inquiryCode = "",
 }) {
   const width = 1080;
   const padX = 56;
@@ -97,7 +98,11 @@ export async function exportShortlistPng({
   ctx.textAlign = "right";
   ctx.fillStyle = "#B9A682";
   ctx.font = '500 18px "IBM Plex Mono", ui-monospace, monospace';
-  ctx.fillText(`WHOLESALE SHORTLIST · #${share.shortCode}`, width - padX, 56);
+  ctx.fillText(
+    `WHOLESALE SHORTLIST · #${inquiryCode || share.shortCode}`,
+    width - padX,
+    56
+  );
   ctx.textAlign = "left";
 
   // Catalog title

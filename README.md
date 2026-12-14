@@ -5,10 +5,10 @@
 ## 核心模块
 
 - **工作台总览** (`/dashboard`)：上半区聚焦今日实时待办（已发未清、待收尾款、可安排发货、到期跟进及 Tab 切换紧凑处理队列）；下半区按所选周期展示销售额、订单数、销量、均单额、趋势与国家排行。
-- **商品与获客** (`/catalog`)：维护工厂产品库（`businessLine = 'factory'`）、尾货专区（`businessLine = 'clearance'`，极速批量传图、独立流水号）、在线画册与防扩散分享，以及产品结构与款号动销复盘。工厂款与尾货均共用统一 `/c/[token]` 四语移动端在线展厅与 WhatsApp 选品车。[操作说明](docs/PRODUCT_CATALOG.md)
-- **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、多产品明细与看图选款、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
-- **外贸单据与装柜估算** (`/trade-documents`、`/trade-documents/calculator`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器。[单据规范](docs/TRADE_DOCUMENTS.md)
-- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正）；提供追加式跟进时间线、到期提醒、WhatsApp 直达、历史报价/单据/分享与已购款号全景档案。
+- **商品与获客** (`/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`)：维护工厂产品库（`businessLine = 'factory'`）、尾货专区（`businessLine = 'clearance'`，极速批量传图、独立流水号）、在线画册与防扩散分享、展厅回流询盘（`#INQ-XXXX` 一键转 PI / 录订单），以及产品结构、款号动销与高询盘低转化预警。工厂款与尾货共用统一 `/c/[token]` 四语移动端在线展厅与 WhatsApp 选品车。[操作说明](docs/PRODUCT_CATALOG.md)
+- **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、订单右侧速览抽屉、多产品明细与看图选款、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
+- **外贸单据与装柜估算** (`/trade-documents`、`/trade-documents/calculator`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、支持从展厅 `#INQ` 询盘一键带入、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器。[单据规范](docs/TRADE_DOCUMENTS.md)
+- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正）；提供客户速览抽屉（列表内直接登记跟进）、追加式跟进时间线、到期提醒、WhatsApp 直达、历史报价/单据/分享与已购款号全景档案。
 - **系统设置与数据维护** (`/settings`、`/data-check`、`/data-cleanup`)：统一收口品牌展厅与汇率、品类与货号规则、单据银行与箱规模板、订单/客户/发货全量健康检查、疑似重复客户一键事务合并、客户统计兜底重算与测试数据清理。
 
 > 每日潜客统计已迁移至 SaleSmartly 统一查看；2026-01-06 至 2026-11-24 的 222 条历史记录备份在本地 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`（不入 Git）。
@@ -66,7 +66,7 @@ npm run build
 npm run test:share-preview
 ```
 
-专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`）见 `package.json`。
+专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`）见 `package.json`。
 
 ## 生产部署与账号
 
@@ -75,7 +75,7 @@ npm run test:share-preview
 - 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口，确认无效对客画册链接显示失效提示。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
 - 首次发客前，在「品牌与模板设置」保存带国家区号的业务 WhatsApp 号码，按需上传 Cason 头像和工厂现场照。在「常用手册预设」预览并发布一份手册，复制正式链接，在手机上核对选品清单和 WhatsApp 对话是否正确带入货号与数量。[画册操作与验收](docs/PRODUCT_CATALOG.md#配置展厅与验证询价)
 - 变更分享卡片后，从品牌域名核对画册 HTML 的 Open Graph 字段和 JPEG 可访问性，再用一条新测试链接检查 WhatsApp 实际聊天预览。[链接预览验收](docs/PRODUCT_CATALOG.md#whatsapp-链接预览)
-- 账号在 Supabase Dashboard → Authentication → Users 创建；开通产品手册权限需邮箱已验证并在 `catalog_staff` 表登记对应 Auth 用户 ID 且 `active = true`。
+- 账号在 Supabase Dashboard → Authentication → Users 创建，全站统一使用 Supabase Auth 登录态即可访问全部后台与产品手册模块（已移除 `catalog_staff` 二次白名单）。
 - 每周从 `/orders` 和 `/customers` 导出 UTF-8 CSV 留底，批量导入或数据维护前先备份。
 
 ## 文档索引

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
+import { listCatalogInquiries } from "@/lib/catalog/catalogInquiryRepository";
 import { listCatalogPresets } from "@/lib/catalog/catalogPresetRepository";
 import { listCatalogShares, listPresetPublications } from "@/lib/catalog/catalogShareRepository";
 import { readFactoryOrder } from "@/lib/catalog/factoryOrderRepository";
@@ -21,7 +22,7 @@ export default async function CatalogSharesPage({
   const [user, query] = await Promise.all([requireUser(), searchParams]);
   const customerId = typeof query.customer === "string" ? query.customer : "";
 
-  const [customerRes, products, rawSettings, taxonomy, order, presets, shares, publications] = await Promise.all([
+  const [customerRes, products, rawSettings, taxonomy, order, presets, shares, publications, inquiries] = await Promise.all([
     customerId && isItemId(customerId) ? getCustomerById(customerId) : Promise.resolve({ data: null }),
     readFactoryProducts().catch(() => []),
     readFactorySettings().catch(() => null),
@@ -30,6 +31,7 @@ export default async function CatalogSharesPage({
     listCatalogPresets().catch(() => []),
     listCatalogShares().catch(() => []),
     listPresetPublications().catch(() => []),
+    listCatalogInquiries({ limit: 80 }).catch(() => []),
   ]);
 
   const publicationByPreset = new Map(
@@ -54,6 +56,7 @@ export default async function CatalogSharesPage({
       initialOrder={order}
       initialPresets={presetsWithPublication}
       initialShares={shares}
+      initialInquiries={inquiries}
     />
   );
 }

@@ -1,4 +1,6 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
+import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
+import { catalogChoiceKey, normalizeCatalogLine } from "@/lib/catalog/sales-selection";
 import { redirect } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
@@ -29,9 +31,10 @@ export default async function NewOrderPage({
     suffix?: string;
     customer?: string;
     fromDoc?: string;
+    fromInquiry?: string;
   }>;
 }) {
-  const { error, saved, shippingWarning, savedOrderNo, product, suffix, customer: customerId, fromDoc } = await searchParams;
+  const { error, saved, shippingWarning, savedOrderNo, product, suffix, customer: customerId, fromDoc, fromInquiry } = await searchParams;
   const orderDate = todayString();
   const [initialPreview, productLineOptions, selected] = await Promise.all([
     getOrderNumberPreviewAction(orderDate),
@@ -48,6 +51,7 @@ export default async function NewOrderPage({
   let prefillBanner = "";
   let prefillCustomerId: string | null = null;
   let sourcePi: { id: string; revision: number } | null = null;
+  let sourceInquiryId: string | null = null;
   let convertedOrderId: string | null = null;
   let prefillItems: Array<Pick<OrderItem, "id" | "product_line" | "quantity" | "sales_amount_rmb" | "catalog_snapshot">> | undefined =
     selected?.line ? [{ id: "", product_line: selected.line.category || "", quantity: 0, sales_amount_rmb: 0, catalog_snapshot: selected.line }] : undefined;
@@ -102,6 +106,67 @@ export default async function NewOrderPage({
       prefillBanner = "无法读取来源单据，请手动填写订单。";
       sourcePi = null;
     }
+  } else if (fromInquiry) {
+    try {
+      const inquiry = await getCatalogInquiryById(fromInquiry);
+      if (!inquiry) throw new Error("not found");
+      sourceInquiryId = inquiry.id;
+      if (inquiry.customerId) {
+        const { data: customer } = await getCustomerById(inquiry.customerId);
+        if (customer) {
+          prefillCustomerId = customer.id;
+          prefillCustomerName = customer.name;
+          prefillContact = customer.contact ?? inquiry.customerContact ?? "";
+          prefillCountry = customer.country ?? detectCountryFromContact(prefillContact) ?? "";
+        }
+      } else {
+        prefillCustomerName = inquiry.customerLabel || "";
+        prefillContact = inquiry.customerContact || "";
+        prefillCountry = detectCountryFromContact(prefillContact) ?? "";
+      }
+
+      const options = await (await import("@/lib/catalog/sales-selection-server")).catalogSalesOptions().catch(() => []);
+      const optionByKey = new Map(options.map((opt) => [catalogChoiceKey(opt), opt]));
+      const optionByProduct = new Map(options.map((opt) => [opt.productId, opt]));
+
+      const colorNotes: string[] = [];
+      prefillItems = (inquiry.items || []).map((it: {
+        productId: string;
+        suffix?: number;
+        orderCode?: string;
+        category?: string;
+        qty?: number;
+        colorNames?: string[];
+        referenceCny?: number | null;
+      }) => {
+        const suffixNum = it.suffix === 1 || it.suffix === 2 ? it.suffix : 0;
+        const matched = optionByKey.get(`${it.productId}:${suffixNum}`) || optionByProduct.get(it.productId);
+        const snap = matched ? normalizeCatalogLine(matched) : null;
+        const qty = Math.max(0, Math.round(Number(it.qty || 0)));
+        const refCny = snap?.referenceCny ?? it.referenceCny ?? null;
+        const estRmb = qty > 0 && refCny && refCny > 0 ? roundRmb(qty * refCny) : 0;
+        if (Array.isArray(it.colorNames) && it.colorNames.length > 0) {
+          colorNotes.push(`#${it.orderCode || snap?.orderCode || ""}: ${it.colorNames.join(", ")}`);
+        }
+        return {
+          id: "",
+          product_line: snap?.category || it.category || "",
+          quantity: qty,
+          sales_amount_rmb: estRmb,
+          catalog_snapshot: snap,
+        };
+      });
+
+      const remarkParts = [`来源展厅询盘：#${inquiry.shortCode}`];
+      remarkParts.push(inquiry.orderMode === "oem" ? "类型：定制 Logo (OEM)" : "类型：现货批发");
+      if (inquiry.destination) remarkParts.push(`目的地：${inquiry.destination}`);
+      if (colorNotes.length) remarkParts.push(`颜色偏好：${colorNotes.join("；")}`);
+      prefillRemark = remarkParts.join("\n");
+      prefillBanner = `已从展厅询盘 #${inquiry.shortCode} 自动带入 ${inquiry.totalStyles} 款（共 ${inquiry.totalPcs} 件）及参考人民币金额，请核对最终谈单成交价后保存。`;
+    } catch {
+      prefillBanner = "无法读取来源展厅询盘，请手动填写订单。";
+      sourceInquiryId = null;
+    }
   } else if (customerId) {
     try {
       const custRes = await getCustomerById(requireUuid(customerId));
@@ -143,6 +208,7 @@ export default async function NewOrderPage({
           <input type="hidden" name="source_pi_id" value={sourcePi.id} />
           <input type="hidden" name="source_pi_revision" value={sourcePi.revision} />
         </>}
+        {sourceInquiryId && <input type="hidden" name="source_inquiry_id" value={sourceInquiryId} />}
         <FormSection title="基础信息" description="客户名和联系方式至少填写一个，方便后续客户统计和跟进。">
           <div className="mb-3">
             <TextParseHelper mode="order" />
@@ -151,7 +217,7 @@ export default async function NewOrderPage({
             <OrderNumberFields key={savedOrderNo ?? "new-order"} initialDate={orderDate} initialPreview={initialPreview} />
             <CustomerAutocompleteFields
               defaultCustomerId={prefillCustomerId}
-              key={fromDoc || customerId || "blank-customer"}
+              key={fromDoc || fromInquiry || customerId || "blank-customer"}
               defaultCustomerName={prefillCustomerName}
               defaultContact={prefillContact}
               defaultCountry={prefillCountry}
@@ -161,7 +227,7 @@ export default async function NewOrderPage({
 
         <FormSection title="产品与金额">
           <OrderItemsInput
-            key={fromDoc ? `doc:${fromDoc}` : product ? `${product}:${suffix}` : "manual"}
+            key={fromDoc ? `doc:${fromDoc}` : fromInquiry ? `inq:${fromInquiry}` : product ? `${product}:${suffix}` : "manual"}
             catalogAvailable={catalogEnabled()}
             defaultItems={prefillItems}
             productLineOptions={productLineOptions}

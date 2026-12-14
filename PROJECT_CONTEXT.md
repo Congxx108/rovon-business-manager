@@ -19,9 +19,9 @@
 | --- | --- | --- |
 | 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/app/(admin)/layout.tsx`（唯一持久 `AppShell`）、`src/components/app-shell.tsx`、`src/components/nav-client.tsx` |
 | 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
-| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export` | `src/app/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
+| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
-| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit` | `src/app/customers/actions.ts`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
+| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick` | `src/app/(admin)/customers/actions.ts`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
 | 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
 
 ### 2.2 外贸单据与装柜估算（`/trade-documents`）
@@ -39,11 +39,11 @@
 | --- | --- | --- |
 | 独立子路由工作台 | `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings`（`/catalog?module=*` 自动服务端重定向兼容旧书签） | `src/app/(admin)/catalog/layout.tsx`、`page.tsx`、`catalog-client-helpers.ts` 及各子路由 `page.tsx` + `*Client.tsx`（按页按需服务端预取，原生浏览器历史栈） |
 | 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js` |
-| 目录预设与客户专属分享 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
+| 目录预设、客户分享与展厅询盘 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*`、`/api/catalog/factory/inquiries*` | `src/app/(admin)/catalog/CatalogPresetsShares.jsx`、`CatalogInquiriesPanel.tsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogInquiryRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
-| 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`pdf` |
+| 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`inquiry`、`pdf` |
 | WhatsApp 链接预览 | `/c/[token]`、`/showroom/rovon-wholesale-catalog-v1.jpg` | `page.tsx` 生成品牌 Open Graph 字段，静态 JPEG 位于 `public/showroom/`，`src/proxy.ts` 与根布局设置首份 HTML 的语言 |
-| 结构统计与款号动销 | `/catalog?module=analytics`、`/api/catalog/factory/sales-insights` | `src/app/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts` |
+| 结构统计与款号动销 | `/catalog/analytics`、`/api/catalog/factory/sales-insights` | `src/app/(admin)/catalog/FactoryAnalytics.jsx`、`src/lib/catalog/factoryAnalytics.js`、`src/lib/sku-analytics.ts`（含高询盘低转化预警） |
 | 报价与 PDF | `/api/catalog/factory/pdf` | `src/lib/catalog/factoryCurrencies.js`、`factoryPdf.js`、`factoryBody.js` |
 | 经营选款联动 | `/api/catalog/order-options` | `src/lib/catalog/sales-selection.ts`、`sales-selection-server.ts`、`src/components/catalog-picker.tsx` |
 
@@ -54,7 +54,7 @@
 - **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
 - **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种字段）、`customer_followups`（追加式结构化跟进时间线）。
 - **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
-- **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`。
+- **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`、`catalog_inquiries`（对客展厅 `#INQ-XXXX` 选品单快照与 PI/订单状态关联）。
 
 ### 3.2 关键数据库函数
 
@@ -105,6 +105,7 @@
 27. `20261212160000_catalog_preset_publications.sql` — 预设长期链接、发布版本、唯一约束与受限发布函数。增量升级，既有画册和预设保留。
 28. `20261213100000_performance_rpcs_and_incremental_refresh.sql` — 订单/客户性能索引与 4 个单 RTT 聚合/增量刷新 RPC（`get_order_filter_options`、`get_repeat_order_ids`、`get_customer_overview_stats`、`refresh_customer_stats_for_keys`），纯增量且仅授权 `service_role`。
 29. `20261214120000_clearance_business_line_and_customer_merge.sql` — 为 `factory_products` 新增 `business_line`（`'factory' | 'clearance'`）与索引、放宽触发器仅约束常规工厂款、幂等复制 `public.products` 活跃尾货至统一引擎，并新增 `service_role` 专用事务函数 `merge_customers(uuid, uuid)`。
+30. `20261214150000_catalog_inquiries.sql` — 新增 `public.catalog_inquiries` 表（启用 RLS 且仅授予 `service_role`）持久化 `/c/[token]` 展厅 `#INQ-XXXX` 选品单快照与 PI/订单转化状态，并扩展 `merge_customers()` 同步改绑客户关联询盘。
 
 ## 4. 核心业务计算口径
 

@@ -152,6 +152,9 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
           <button type="button" className={'f-button ' + (salesTab === 'top' ? 'selected' : '')} onClick={() => setSalesTab('top')}>
             畅销款与折让分析（{salesInsights?.topSkus?.length ?? 0}）
           </button>
+          <button type="button" className={'f-button ' + (salesTab === 'demand' ? 'selected' : '')} onClick={() => setSalesTab('demand')}>
+            高询盘低转化预警（{salesInsights?.highInquiryLowConversionSkus?.length ?? 0}）
+          </button>
           <button type="button" className={'f-button ' + (salesTab === 'slow' ? 'selected' : '')} onClick={() => setSalesTab('slow')}>
             上架超 {salesInsights?.slowDaysThreshold ?? 60} 天零成交（{salesInsights?.slowMovingSkus?.length ?? 0}）
           </button>
@@ -162,7 +165,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
           <div className="f-stat-card"><span>已关联款号订单</span><strong>{salesInsights.linkedOrderCount}<small>单</small></strong><small>已关联 {salesInsights.linkedOrderItemCount} / {salesInsights.eligibleItems ?? salesInsights.linkedOrderItemCount} 条有效明细</small></div>
           <div className="f-stat-card"><span>款号累计成交额</span><strong>¥{Math.round(salesInsights.linkedSalesRmb).toLocaleString('en-US')}</strong><small>不含取消与退款单</small></div>
           <div className="f-stat-card"><span>平均成交价实现率</span><strong>{salesInsights.avgRealizationPct !== null ? `${salesInsights.avgRealizationPct}%` : '—'}</strong><small>实际成交均价 ÷ 目录参考价</small></div>
-          <div className="f-stat-card"><span>超 {salesInsights.slowDaysThreshold} 天零成交</span><strong>{salesInsights.slowMovingSkus.length}<small>款</small></strong><small>建议优化主图、价格或下架清理</small></div>
+          <div className="f-stat-card"><span>展厅询盘零成交预警</span><strong>{salesInsights.showroomSummary?.zeroOrderInquiredCount ?? 0}<small>款</small></strong><small>累计 {salesInsights.showroomSummary?.totalInquiries ?? 0} 份询盘 · {salesInsights.showroomSummary?.totalProductClicks ?? 0} 次展厅点击</small></div>
         </div>
         {salesTab === 'top' ? (
           salesInsights.topSkus.length === 0 ? (
@@ -208,6 +211,75 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
                       <td className="whitespace-nowrap text-slate-600 tabular-nums">{row.lastOrderDate || '-'}</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : salesTab === 'demand' ? (
+          (salesInsights.highInquiryLowConversionSkus?.length ?? 0) === 0 ? (
+            <div className="f-empty-inline">暂无展厅高询盘低转化款式。当海外买家在 /c/[token] 展厅点击款式详情或通过选品车发回 #INQ 询盘后，这里会自动对比真实成单情况，提示报价或 MOQ 阻力款。</div>
+          ) : (
+            <div className="f-table-wrap">
+              <table className="f-table">
+                <thead>
+                  <tr>
+                    <th>货号 / 名称</th>
+                    <th>品类 / 最低参考价</th>
+                    <th className="f-num">展厅点击</th>
+                    <th className="f-num">选品车询盘</th>
+                    <th className="f-num">实际成交</th>
+                    <th>诊断建议</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {salesInsights.highInquiryLowConversionSkus.map(row => {
+                    const matchedProduct = products.find(p => p.id === row.productId);
+                    const badgeClass =
+                      row.signal === 'high_inquiry_zero_order'
+                        ? 'f-badge f-badge-danger'
+                        : row.signal === 'low_conversion' || row.signal === 'high_clicks_no_inquiry'
+                          ? 'f-badge f-badge-warning'
+                          : 'f-badge f-badge-info';
+                    return (
+                      <tr key={row.productId}>
+                        <td>
+                          <strong className="text-slate-950">{row.sku}</strong>
+                          {row.title && row.title !== '-' ? <div className="text-xs text-slate-500">{row.title}</div> : null}
+                        </td>
+                        <td>
+                          <div>{label(dims.categories, row.category)}</div>
+                          <small className="text-slate-500 tabular-nums">{priceText(row.minPriceCny)}</small>
+                        </td>
+                        <td className="f-num">{row.productClicks} 次</td>
+                        <td className="f-num">
+                          <strong className="text-slate-950">{row.inquiryCount} 次</strong>
+                          {row.inquiryPcs > 0 ? <div className="text-xs text-slate-500">{row.inquiryPcs} 件</div> : null}
+                        </td>
+                        <td className="f-num">
+                          {row.orderCount > 0 ? (
+                            <>
+                              <span>{row.orderCount} 单 · {row.soldQty} 件</span>
+                              {row.conversionPct !== null ? <div className="text-xs text-slate-500">转化 {row.conversionPct}%</div> : null}
+                            </>
+                          ) : (
+                            <span className="text-rose-600 font-medium">0 单</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={badgeClass}>{row.signalLabel}</span>
+                          {row.lastInquiryDate ? <div className="mt-1 text-xs text-slate-400 tabular-nums">最近询盘 {row.lastInquiryDate}</div> : null}
+                        </td>
+                        <td>
+                          {matchedProduct ? (
+                            <button type="button" className="f-button f-button-sm" disabled={busy} onClick={() => onEdit(matchedProduct)}>
+                              查看 / 调价
+                            </button>
+                          ) : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

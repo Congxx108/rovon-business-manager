@@ -37,6 +37,7 @@ import {
   buildPriceTiers,
   CART_CHANGE_EVENT,
   cartStorageKey,
+  extractStoredInquiryCode,
   formatColorNames,
   formatTotalAmount,
   inferFractionDigits,
@@ -147,6 +148,8 @@ export default function ShareCatalogClient({ data }) {
       return {};
     }
   }, [rawCartJson, products]);
+
+  const inquiryCode = useMemo(() => extractStoredInquiryCode(rawCartJson), [rawCartJson]);
 
   const inquiryMeta = useMemo(() => {
     if (!rawMetaJson) return { orderMode: "ready_stock", destination: "" };
@@ -591,11 +594,37 @@ export default function ShareCatalogClient({ data }) {
     if (inquiryMeta.destination.trim()) {
       lines.push(`Dest: ${inquiryMeta.destination.trim()}`);
     }
+    if (inquiryCode) {
+      lines.push(`Inquiry: #${inquiryCode}`);
+    }
     if (share.shortCode) {
       lines.push(`Ref: #${share.shortCode}`);
     }
 
     return lines.join("\n");
+  }
+
+  function submitInquirySnapshot() {
+    if (!cartEntries.length) return;
+    fetch(`/api/share/${encodeURIComponent(share.token)}/inquiry`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...(inquiryCode ? { shortCode: inquiryCode } : {}),
+        orderMode: inquiryMeta.orderMode,
+        destination: inquiryMeta.destination.trim(),
+        ...(brand.whatsappCode ? { waCode: brand.whatsappCode } : {}),
+        items: cartEntries.slice(0, 100).map((item) => ({
+          productId: item.productId,
+          suffix: item.suffix || 0,
+          variantIndex: item.variantIndex || 0,
+          orderCode: item.orderCode,
+          qty: item.qty,
+          colors: item.colors || [],
+        })),
+      }),
+    }).catch(() => {});
   }
 
   function buildSingleStyleWhatsAppHref(product) {
@@ -609,6 +638,7 @@ export default function ShareCatalogClient({ data }) {
   }
 
   async function copyInquiry() {
+    submitInquirySnapshot();
     try {
       await navigator.clipboard.writeText(inquiryText);
       setCopyResult({ text: inquiryText, copied: true });
@@ -620,6 +650,7 @@ export default function ShareCatalogClient({ data }) {
 
   async function handleExportPng() {
     if (!cartEntries.length || pngStatus === "exporting") return;
+    submitInquirySnapshot();
     setPngStatus("exporting");
     try {
       const enriched = cartEntries.map((item) => {
@@ -641,6 +672,7 @@ export default function ShareCatalogClient({ data }) {
         orderMode: inquiryMeta.orderMode,
         destination: inquiryMeta.destination,
         token: share.token,
+        inquiryCode,
       });
       setPngStatus(res === "cancelled" ? "idle" : "done");
       window.setTimeout(() => setPngStatus("idle"), 2600);
@@ -651,6 +683,9 @@ export default function ShareCatalogClient({ data }) {
   }
 
   function trackWhatsAppClick(extraItems) {
+    if (!extraItems && cartEntries.length) {
+      submitInquirySnapshot();
+    }
     postEvent({
       eventType: "whatsapp_inquiry",
       items: extraItems || cartEntries.slice(0, 20).map((item) => `${item.orderCode}x${item.qty}`),

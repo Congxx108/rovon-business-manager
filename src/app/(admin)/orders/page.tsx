@@ -1,4 +1,5 @@
 import { MarkShippedForm } from "@/components/mark-shipped-form";
+import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { PageHeader } from "@/components/page-header";
 import { StatusNote } from "@/components/status-note";
@@ -180,9 +181,14 @@ export default async function OrdersPage({
                     </div>
                   </td>
                   <td className="px-4 py-3 tabular-nums">{formatDate(order.order_date)}</td>
-                  <td className="px-4 py-3 font-medium" title={order.legacy_order_no ? `${order.order_no}（原编号：${order.legacy_order_no}）` : order.order_no}>
+                  <td className="px-4 py-3 font-medium">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className={order.is_refund_or_cancelled ? "truncate line-through text-slate-400" : "truncate"}>{order.order_no}</span>
+                      <OrderQuickTrigger
+                        orderId={order.id}
+                        orderNo={order.order_no}
+                        isCancelled={order.is_refund_or_cancelled}
+                        legacyOrderNo={order.legacy_order_no}
+                      />
                       {order.is_refund_or_cancelled ? <Badge tone="danger">取消/退款</Badge> : null}
                     </div>
                   </td>

@@ -2,6 +2,20 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-14 — P3 高杠杆业务闭环（展厅询盘快照 #INQ、高询盘低转化预警与列表速览抽屉）
+
+- **展厅选品单快照 `#INQ-XXXX` → 一键转 PI / 订单**：
+  - 新增纯增量迁移 `20261214150000_catalog_inquiries.sql`：创建 `public.catalog_inquiries`（启用 RLS 且仅授予 `service_role`）持久化海外买家在 `/c/[token]` 的选品车快照，并同步扩展 `merge_customers()` 在合并重复客户时自动改绑关联询盘。
+  - 新增公开接口 `POST /api/share/[token]/inquiry`（严格沿用分享链接访问校验与产品范围校验，服务端权威计算参考价且公网仅返回 `#INQ-XXXX` 短码，绝不外泄内部产品名称或后台字段）；对客展厅在选品车变更时预生成 `#INQ-XXXX` 并同步写入 WhatsApp 询价文本、复制清单与导出 PNG 长图头部，点击发 WhatsApp / 复制 / 导出时通过 `keepalive: true` 无感上报，零弹窗拦截且优雅降级。
+  - 在 `/catalog/shares` 上线「展厅回流询盘（#INQ 选品单）」面板（`CatalogInquiriesPanel`）与后台 API `/api/catalog/factory/inquiries/*`，支持按 `#INQ-XXXX`/款号/客户/目的国搜索与状态流转（新询盘 / 已报 PI / 已转订单 / 已归档），提供「一键生成 PI」（`/trade-documents/new?type=pi&fromInquiry=<id>`）与「一键录订单」（`/orders/new?fromInquiry=<id>`），自动带入款号快照、数量、颜色偏好、现货/OEM、目的地与参考价，保存 PI 或订单后自动回写询盘状态与关联链接。
+- **高询盘低转化款号预警（`/catalog/analytics`）**：
+  - 扩展 `src/lib/sku-analytics.ts`（`buildShowroomConversionInsights`）与 `/api/catalog/factory/sales-insights`，将 `catalog_inquiries` 询盘次数/意向件数、`catalog_share_views` 展厅点击次数与真实订单成交明细交叉比对。
+  - 在「产品结构与动销」新增「高询盘低转化预警」标签页与 KPI 卡片，自动标记「高询盘零成交 · 核查报价/MOQ」「询盘转化偏低」「高浏览未加购」款式并支持一键「查看 / 调价」。
+- **客户与订单右侧速览抽屉（Slide-Over Drawer）**：
+  - 新增统一 `SlideOverDrawer` 原语（Portal 至 `document.body`、`z-[120]`、Esc/遮罩关闭），新增 `GET/POST /api/customers/[id]/quick` 与 `GET /api/orders/[id]/quick`（严格使用 `requireApiUser()` 返回 401 JSON）。
+  - `/customers` 列表新增「速览」按钮，支持在不离开列表和筛选条件的情况下预览客户核心 KPI、近期订单/单据/跟进记录，并**直接在抽屉内快速登记跟进与下次提醒日期**；`/orders` 列表点击订单号即可弹出订单速览抽屉，直接查看余额拆分、商品款号明细、收款流水、物流单号与关联单据。
+- **自动化回归**：新增 `npm run test:p3-loop`（PGlite 真实迁移 + RLS + `merge_customers` 询盘改绑 + 分享范围防越权 + 幂等上报 + 高询盘低转化诊断）。
+
 ## 2026-12-14 — P2 单内核架构统一（统一壳层、真实子路由拆分与全局领域真相源）
 
 - **唯一持久后台壳层 `(admin)` 路由组**：将 `dashboard`、`orders`、`customers`、`trade-documents`、`settings`、`data-check`、`data-cleanup`、`catalog` 统一迁入 `src/app/(admin)/`，由 `src/app/(admin)/layout.tsx` 挂载唯一 `AppShell`；移除 4 个重复 `layout.tsx` 与 3 处页面内联 `AppShell`，跨模块切换侧边栏不再重挂载。

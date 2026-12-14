@@ -55,6 +55,44 @@ export type SlowMovingSkuInsight = {
   createdDate: string;
 };
 
+export type ShowroomSkuDemandInput = {
+  productId: string;
+  inquiryCount: number;
+  inquiryPcs: number;
+  productClicks: number;
+  lastInquiryAt?: string;
+};
+
+export type ShowroomConversionSignal =
+  | "high_inquiry_zero_order"
+  | "low_conversion"
+  | "high_clicks_no_inquiry"
+  | "converting";
+
+export type HighInquiryLowConversionInsight = {
+  productId: string;
+  sku: string;
+  title: string;
+  category: string;
+  material: string;
+  minPriceCny: number | null;
+  productClicks: number;
+  inquiryCount: number;
+  inquiryPcs: number;
+  orderCount: number;
+  soldQty: number;
+  conversionPct: number | null;
+  signal: ShowroomConversionSignal;
+  signalLabel: string;
+  lastInquiryDate: string;
+};
+
+export type ShowroomConversionSummary = {
+  totalInquiries: number;
+  totalProductClicks: number;
+  zeroOrderInquiredCount: number;
+};
+
 export type FactorySalesInsightsResult = {
   linkedOrderItemCount: number;
   linkedOrderCount: number;
@@ -63,6 +101,8 @@ export type FactorySalesInsightsResult = {
   topSkus: TopSkuInsight[];
   slowMovingSkus: SlowMovingSkuInsight[];
   slowDaysThreshold: number;
+  showroomSummary?: ShowroomConversionSummary;
+  highInquiryLowConversionSkus?: HighInquiryLowConversionInsight[];
 };
 
 function round(value: number, decimals = 2) {
@@ -237,5 +277,121 @@ export function buildFactorySalesInsights(params: {
     topSkus,
     slowMovingSkus: slowMovingSkus.slice(0, 40),
     slowDaysThreshold,
+  };
+}
+
+export function buildShowroomConversionInsights(params: {
+  products: FactoryProductSummaryInput[];
+  topSkus: TopSkuInsight[];
+  demandItems: ShowroomSkuDemandInput[];
+  totalInquiries: number;
+  totalProductClicks: number;
+}): {
+  showroomSummary: ShowroomConversionSummary;
+  highInquiryLowConversionSkus: HighInquiryLowConversionInsight[];
+} {
+  const { products, topSkus, demandItems, totalInquiries, totalProductClicks } = params;
+  const salesByProductId = new Map<string, { orderCount: number; soldQty: number }>();
+  const salesBySku = new Map<string, { orderCount: number; soldQty: number }>();
+
+  for (const row of topSkus || []) {
+    if (row.productId) {
+      const prev = salesByProductId.get(row.productId) ?? { orderCount: 0, soldQty: 0 };
+      prev.orderCount += Number(row.orderCount || 0);
+      prev.soldQty += Number(row.totalQty || 0);
+      salesByProductId.set(row.productId, prev);
+    }
+    const skuKey = String(row.catalogSku || row.orderCode || "").trim().toUpperCase();
+    if (skuKey) {
+      const prev = salesBySku.get(skuKey) ?? { orderCount: 0, soldQty: 0 };
+      prev.orderCount += Number(row.orderCount || 0);
+      prev.soldQty += Number(row.totalQty || 0);
+      salesBySku.set(skuKey, prev);
+    }
+  }
+
+  const productById = new Map((products || []).map((p) => [p.id, p]));
+  const rows: HighInquiryLowConversionInsight[] = [];
+  let zeroOrderInquiredCount = 0;
+
+  for (const d of demandItems || []) {
+    const product = productById.get(d.productId);
+    if (!product || product.deletionPending) continue;
+    if (typeof product.listed === "boolean" && !product.listed) continue;
+    if (product.status && product.status !== "listed") continue;
+
+    const inquiryCount = Number(d.inquiryCount || 0);
+    const inquiryPcs = Number(d.inquiryPcs || 0);
+    const productClicks = Number(d.productClicks || 0);
+    if (inquiryCount <= 0 && productClicks < 2) continue;
+
+    const skuUpper = String(product.sku ?? "").trim().toUpperCase();
+    const sold =
+      salesByProductId.get(product.id) ??
+      (skuUpper ? salesBySku.get(skuUpper) : undefined) ?? { orderCount: 0, soldQty: 0 };
+
+    const conversionPct =
+      inquiryCount > 0 ? round((sold.orderCount / inquiryCount) * 100, 1) : null;
+
+    let signal: ShowroomConversionSignal;
+    let signalLabel: string;
+    if (inquiryCount > 0 && sold.orderCount === 0) {
+      zeroOrderInquiredCount += 1;
+      signal = "high_inquiry_zero_order";
+      signalLabel = "高询盘零成交 · 核查报价/MOQ";
+    } else if (inquiryCount >= 2 && sold.orderCount / inquiryCount < 0.35) {
+      signal = "low_conversion";
+      signalLabel = "询盘转化偏低 · 关注谈单阻力";
+    } else if (inquiryCount === 0 && productClicks >= 2 && sold.orderCount === 0) {
+      signal = "high_clicks_no_inquiry";
+      signalLabel = "高浏览未加购 · 优化主图/定价";
+    } else {
+      signal = "converting";
+      signalLabel = "有询盘已转化";
+    }
+
+    rows.push({
+      productId: product.id,
+      sku: String(product.sku ?? "").trim() || "未编号",
+      title: String(product.title ?? "").trim() || "-",
+      category: String(product.category ?? ""),
+      material: String(product.material ?? ""),
+      minPriceCny: minVariantPrice(product.variants),
+      productClicks,
+      inquiryCount,
+      inquiryPcs,
+      orderCount: sold.orderCount,
+      soldQty: sold.soldQty,
+      conversionPct,
+      signal,
+      signalLabel,
+      lastInquiryDate: String(d.lastInquiryAt || "").slice(0, 10),
+    });
+  }
+
+  const priority = (s: ShowroomConversionSignal) =>
+    s === "high_inquiry_zero_order"
+      ? 0
+      : s === "low_conversion"
+        ? 1
+        : s === "high_clicks_no_inquiry"
+          ? 2
+          : 3;
+
+  rows.sort(
+    (a, b) =>
+      priority(a.signal) - priority(b.signal) ||
+      b.inquiryCount - a.inquiryCount ||
+      b.inquiryPcs - a.inquiryPcs ||
+      b.productClicks - a.productClicks,
+  );
+
+  return {
+    showroomSummary: {
+      totalInquiries,
+      totalProductClicks,
+      zeroOrderInquiredCount,
+    },
+    highInquiryLowConversionSkus: rows.slice(0, 40),
   };
 }
