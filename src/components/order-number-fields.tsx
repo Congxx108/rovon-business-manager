@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { getOrderNumberPreviewAction } from "@/app/orders/number-preview-action";
+import { getOrderNumberPreviewAction } from "@/app/(admin)/orders/number-preview-action";
 import type { OrderNumberPreview } from "@/lib/order-number-preview";
 import { inputClassName, labelClassName } from "@/components/ui";
 

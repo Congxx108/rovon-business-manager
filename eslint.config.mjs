@@ -6,7 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["src/app/catalog/*.jsx"],
+    files: ["src/app/(admin)/catalog/*.jsx"],
     rules: {
       // The migrated editors keep their existing effect-driven draft and focus behavior.
       "react-hooks/set-state-in-effect": "warn",

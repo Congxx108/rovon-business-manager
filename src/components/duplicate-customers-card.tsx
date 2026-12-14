@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { mergeCustomersAction } from "@/app/customers/actions";
+import { mergeCustomersAction } from "@/app/(admin)/customers/actions";
 import { Badge, Button } from "@/components/ui";
 import type { DuplicateCustomerGroup } from "@/lib/customer-dedup";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";

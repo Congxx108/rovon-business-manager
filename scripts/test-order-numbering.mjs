@@ -131,9 +131,9 @@ const client={
 function load(relative){if(cache.has(relative))return cache.get(relative);const exports={};cache.set(relative,exports);let output=ts.transpileModule(requireSource(relative),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
  const localRequire=id=>id==='next/cache'?{revalidatePath:()=>{}}:id==='next/navigation'?{redirect:url=>{throw new Error('REDIRECT:'+url);}}:id==='@/lib/auth'?{requireUser:async()=>{if(!previewAuthenticated)throw new Error('REDIRECT:/login');return{id:'TEST user'};}}:id==='@/lib/customers'?{refreshCustomersFromOrders:async()=>{refreshes++;}}:id==='@/lib/supabase/admin'?{getSupabaseAdminClient:()=>client}:id==='@/lib/catalog/sales-selection-server'?{catalogSnapshots:async(choices,previous)=>choices.map((choice,index)=>{if(!choice)return null;if(previous[index]?.suffix===choice.suffix&&previous[index]?.productId===choice.productId)return previous[index];if(latestCatalog?.suffix===choice.suffix&&latestCatalog?.productId===choice.productId)return latestCatalog;throw new Error('SKU unavailable');})}:id.startsWith('@/')?load('src/'+id.slice(2)+'.ts'):{};
  new Function('require','exports',output)(localRequire,exports);return exports;}
-const sources=new Map();for(const relative of ['src/app/orders/import/actions.ts','src/lib/order-numbers.ts','src/lib/imports.ts','src/lib/csv.ts','src/lib/payment.ts','src/lib/shipping.ts','src/lib/countries.ts','src/lib/country-detection.ts'])sources.set(relative,await fs.readFile(path.join(root,relative),'utf8'));
+const sources=new Map();for(const relative of ['src/app/(admin)/orders/import/actions.ts','src/lib/order-numbers.ts','src/lib/imports.ts','src/lib/csv.ts','src/lib/payment.ts','src/lib/shipping.ts','src/lib/countries.ts','src/lib/country-detection.ts'])sources.set(relative,await fs.readFile(path.join(root,relative),'utf8'));
 function requireSource(relative){return sources.get(relative)??readFileSync(path.join(root,relative),'utf8');}
-const actions=load('src/app/orders/import/actions.ts');
+const actions=load('src/app/(admin)/orders/import/actions.ts');
 const batchResolved=await load('src/lib/order-numbers.ts').resolveOrderNumbers(client,[...Array.from({length:1020},(_,i)=>'UNKNOWN-'+i),old.legacy_order_no,old.order_no]);
 assert.equal(batchResolved.size,2,'batching resolves identifiers beyond the REST row limit');
 const row={rowNumber:2,order_no:old.legacy_order_no,order_date:'2026-10-10',customer_name:'TEST original customer',contact:'TEST contact',country:'TEST country',product_line:'女包',quantity:23,sales_amount_rmb:230,remark:'TEST import',shipping_status:'未发货',shipping_method:'快运',shipping_company:'TEST company',tracking_no:'TEST tracking',shipping_date:null,shipping_remark:null,payment_currency:'RMB',rmb_payment_method:'微信',payment_remark:null,contactWarning:null,errors:[]};
@@ -150,7 +150,7 @@ assert.equal((await actions.importOrdersAction(null,form([missingNumber]))).ok,t
 const duplicate=await actions.importOrdersAction(null,form([row,{...row,order_no:old.order_no}]));assert.equal(duplicate.ok,false);assert.match(duplicate.message,/同一订单出现多次/);
 assert.equal(refreshes,3);
 console.log('PASS actual import actions: preview identifies both old/new keys; old CSV updates original ID/items; numberless import generates short number and can be reimported; mixed aliases are rejected before writes.');
-const saveActions=load('src/app/orders/actions.ts');
+const saveActions=load('src/app/(admin)/orders/actions.ts');
 const orderForm=()=>{const f=new FormData();for(const [key,value] of Object.entries({order_no:'',order_date:'2026-10-12',customer_name:'TEST create action',contact:'TEST WhatsApp',country:'TEST country',item_product_line:'女包',item_quantity:'11',item_sales_amount_rmb:'220',payment_status:'定金',deposit_amount_rmb:'50',payment_currency:'RMB',rmb_payment_method:'微信',payment_remark:'TEST payment',shipping_status:'未发货',shipping_method:'快运',shipping_company:'TEST company',tracking_no:'TEST tracking',shipping_date:'2026-10-15',shipping_remark:'TEST ready info',remark:'TEST remark',after_save:'orders'}))f.set(key,value);return f;};
 await assert.rejects(saveActions.createOrder(orderForm()),/REDIRECT:\/orders\?saved=1/);
 const created=(await db.query("select * from orders where customer_name='TEST create action'")).rows[0];
@@ -160,7 +160,7 @@ const editForm=orderForm();editForm.set('order_date','2026-11-12');
 await assert.rejects(saveActions.updateOrder(created.id,editForm),/REDIRECT:.*saved=1/);
 const edited=(await db.query('select * from orders where id=$1',[created.id])).rows[0];
 assert.equal(edited.order_no,created.order_no);assert.equal(edited.order_date.toISOString().slice(0,10),'2026-11-12');assert.equal(edited.shipping_status,'未发货');assert.equal(edited.tracking_no,'TEST tracking');
-const previews=load('src/app/orders/number-preview-action.ts');
+const previews=load('src/app/(admin)/orders/number-preview-action.ts');
 const snapshot=async()=>({counters:(await db.query('select * from order_number_counters order by period')).rows,aliases:(await db.query('select * from order_number_aliases order by order_no')).rows,orders:(await db.query('select * from orders order by id')).rows});
 const previewBefore=await snapshot();
 const firstPreview=await previews.getOrderNumberPreviewAction('2026-10-13');

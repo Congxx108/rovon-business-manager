@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOrderFormContext } from "@/components/order-form-shell";
 import { Button, textareaClassName } from "@/components/ui";
 import type { ParsedCustomerText } from "@/lib/ai-helpers";
 
@@ -11,6 +12,7 @@ export function TextParseHelper({
   mode?: "order" | "trade";
   onApply?: (parsed: ParsedCustomerText) => void;
 }) {
+  const orderForm = useOrderFormContext();
   const [open, setOpen] = useState(false);
   const [rawText, setRawText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,22 +40,8 @@ export function TextParseHelper({
       const parsed = json.parsed as ParsedCustomerText;
       if (onApply) {
         onApply(parsed);
-      } else if (mode === "order") {
-        window.dispatchEvent(
-          new CustomEvent("rovon-prefill-customer", { detail: parsed }),
-        );
-        const remarkEl = document.querySelector<HTMLTextAreaElement>('textarea[name="remark"]');
-        if (remarkEl && (parsed.address || parsed.remark)) {
-          const extra = [
-            parsed.address ? `收货地址：${parsed.address}` : "",
-            parsed.remark,
-          ]
-            .filter(Boolean)
-            .join("\n");
-          if (extra && !remarkEl.value.includes(extra)) {
-            remarkEl.value = remarkEl.value ? `${remarkEl.value}\n${extra}` : extra;
-          }
-        }
+      } else if (mode === "order" && orderForm) {
+        orderForm.applyParsedText(parsed);
       }
       const hitParts = [
         parsed.customerName ? `客户「${parsed.customerName}」` : "",

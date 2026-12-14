@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFormStatus } from "react-dom";
-import { createProspectCustomer } from "@/app/customers/actions";
+import { createProspectCustomer } from "@/app/(admin)/customers/actions";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { detectCountryFromContact } from "@/lib/country-detection";
 import { FOLLOWUP_ACTION_TYPES, FOLLOWUP_CHANNELS } from "@/lib/followups";

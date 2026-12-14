@@ -86,6 +86,23 @@ export async function catalogSalesOptions(): Promise<CatalogOption[]> {
   return result.sort((a, b) => a.orderCode.localeCompare(b.orderCode));
 }
 
+const LEGACY_PRODUCT_LINES = ["女包", "书包", "男包", "混合", "其他"];
+
+export async function orderProductLineOptions(): Promise<string[]> {
+  try {
+    const { registry } = await readTaxonomySettings();
+    const categories = Array.isArray((registry as { categories?: unknown[] })?.categories)
+      ? (registry as { categories: Array<{ zh?: string; active?: boolean }> }).categories
+      : [];
+    const dynamicLines = categories
+      .filter((c) => c && c.active !== false && typeof c.zh === "string" && c.zh.trim())
+      .map((c) => c.zh!.trim());
+    return Array.from(new Set([...dynamicLines, "尾货专区", ...LEGACY_PRODUCT_LINES]));
+  } catch {
+    return [...LEGACY_PRODUCT_LINES];
+  }
+}
+
 export async function catalogSalesCurrencies(): Promise<CatalogCurrencyRate[]> {
   await requireAuthorizedUser();
   const settings = await readFactorySettings();

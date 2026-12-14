@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { addCustomerFollowup, deleteCustomerFollowup } from "@/app/customers/actions";
+import { addCustomerFollowup, deleteCustomerFollowup } from "@/app/(admin)/customers/actions";
 import { Badge, Button, inputClassName, textareaClassName } from "@/components/ui";
 import {
   FOLLOWUP_ACTION_TYPES,

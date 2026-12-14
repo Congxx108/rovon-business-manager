@@ -17,7 +17,7 @@
 
 | 模块 | 路由 | 关键文件 |
 | --- | --- | --- |
-| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/components/app-shell.tsx`、`src/components/nav-client.tsx`、`src/app/{orders,customers,trade-documents,settings}/layout.tsx` |
+| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/app/(admin)/layout.tsx`（唯一持久 `AppShell`）、`src/components/app-shell.tsx`、`src/components/nav-client.tsx` |
 | 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
 | 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export` | `src/app/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
@@ -37,7 +37,7 @@
 
 | 功能 | 路由 / 入口 | 关键文件 |
 | --- | --- | --- |
-| 工作台与六项入口 | `/catalog?module=library\|clearance\|catalog\|analytics\|taxonomy\|settings`（旧 `?module=legacy` 自动映射至 `clearance`） | `src/app/catalog/page.tsx`（服务端并行预取）、`src/app/catalog/CatalogWorkspace.jsx`、`src/app/catalog/ClearanceCatalog.jsx`、`src/components/catalog-navigation.tsx` |
+| 独立子路由工作台 | `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings`（`/catalog?module=*` 自动服务端重定向兼容旧书签） | `src/app/(admin)/catalog/layout.tsx`、`page.tsx`、`catalog-client-helpers.ts` 及各子路由 `page.tsx` + `*Client.tsx`（按页按需服务端预取，原生浏览器历史栈） |
 | 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js` |
 | 目录预设与客户专属分享 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*` | `src/app/catalog/CatalogPresetsShares.jsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
@@ -118,7 +118,7 @@
 - **多明细汇总**：`orders.quantity` 和 `orders.sales_amount_rmb` 等于 `order_items` 合计；单品类保留原类目，多品类汇总为 `混合`。
 - **分笔收款与减免**。首次登记导入旧付款汇总作为期初记录。`record_order_payment()` 锁定订单，按单笔请求 ID 防重。汇总保存累计人民币实收与减免，应收余额为成交额减实收与减免。减免保留原因和经手人，销售额口径保持按成交额统计。
 - **发货状态**。数据库校验部分发货和已发货的状态切换。未结清或已取消的订单不可标记发货。存量已发未清订单可在 Dashboard 核对。未取消/退款且处于未发货、备货中或部分发货的订单计入待发货。本地物流允许物流单号留空。
-- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState`（`OrderFormShell`），校验或保存出错时原位保留全部已填字段。
+- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`，彻底移除 `window` 自定义事件总线），校验或保存出错时原位保留全部已填字段；产品类目下拉由 `orderProductLineOptions()` 动态读取工厂启用品类 + 尾货专区并兼容历史老品类，选款及 PI 转单直接填入精确品类，缺失外币汇率时给出明确提示。
 - **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
 
 ### 4.3 客户跟进、全景档案与去重

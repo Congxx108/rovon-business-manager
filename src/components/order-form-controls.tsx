@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { searchOrderCustomers, type OrderCustomerSuggestion } from "@/app/orders/actions";
+import { searchOrderCustomers, type OrderCustomerSuggestion } from "@/app/(admin)/orders/actions";
+import { useOrderFormContext } from "@/components/order-form-shell";
 import { Button, inputClassName, labelClassName, tableHeadClassName, tableRowClassName, textareaClassName } from "@/components/ui";
 import { detectCountryFromContact } from "@/lib/country-detection";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
@@ -11,7 +12,7 @@ import type { OrderItem } from "@/lib/types";
 import { catalogChoiceKey } from "@/lib/catalog/sales-selection";
 import { CatalogPicker } from "@/components/catalog-picker";
 
-const productLineOptions = ["女包", "书包", "男包", "混合", "其他"];
+const defaultProductLineOptions = ["女包", "书包", "男包", "混合", "其他"];
 
 type OrderItemDraft = Pick<OrderItem, "id" | "product_line" | "quantity" | "sales_amount_rmb" | "catalog_snapshot">;
 
@@ -26,6 +27,7 @@ export function CustomerAutocompleteFields({
   defaultCountry?: string | null;
   defaultCustomerId?: string | null;
 }) {
+  const orderForm = useOrderFormContext();
   const [customerName, setCustomerName] = useState(defaultCustomerName ?? "");
   const [selectedCustomerId, setSelectedCustomerId] = useState(defaultCustomerId);
   const [contact, setContact] = useState(defaultContact ?? "");
@@ -92,14 +94,8 @@ export function CustomerAutocompleteFields({
   }, [activeAnchorRef, visibleSuggestions.length]);
 
   useEffect(() => {
-    function handlePrefill(event: Event) {
-      const detail = (event as CustomEvent<{
-        customerName?: string;
-        companyName?: string;
-        contact?: string;
-        country?: string;
-      }>).detail;
-      if (!detail) return;
+    if (!orderForm) return;
+    return orderForm.subscribePrefill((detail) => {
       setSelectedCustomerId(null);
       const nextName = detail.customerName || detail.companyName || "";
       if (nextName) setCustomerName(nextName);
@@ -107,13 +103,10 @@ export function CustomerAutocompleteFields({
       if (detail.country) {
         setCountry(detail.country);
         setCountryTouched(true);
-        window.dispatchEvent(new CustomEvent("rovon-country-change", { detail: detail.country }));
       }
       setOpen(false);
-    }
-    window.addEventListener("rovon-prefill-customer", handlePrefill);
-    return () => window.removeEventListener("rovon-prefill-customer", handlePrefill);
-  }, []);
+    });
+  }, [orderForm]);
 
   useEffect(() => {
     function handlePointerDown(event: MouseEvent) {
@@ -142,7 +135,7 @@ export function CustomerAutocompleteFields({
   function updateCountry(nextCountry: string, touched: boolean) {
     setCountry(nextCountry);
     setCountryTouched(touched);
-    window.dispatchEvent(new CustomEvent("rovon-country-change", { detail: nextCountry }));
+    orderForm?.notifyCountryChange(nextCountry);
   }
 
   function chooseCustomer(customer: OrderCustomerSuggestion) {
@@ -267,16 +260,22 @@ function CustomerDropdown({
   );
 }
 
-export function OrderItemsInput({ defaultItems, catalogAvailable = false }: {
+export function OrderItemsInput({
+  defaultItems,
+  catalogAvailable = false,
+  productLineOptions = defaultProductLineOptions,
+}: {
   defaultItems?: OrderItemDraft[];
   catalogAvailable?: boolean;
+  productLineOptions?: string[];
 }) {
+  const fallbackLine = productLineOptions[0] ?? "女包";
   const [pickIndex, setPickIndex] = useState<number | null>(null);
   const hasCatalogFields = catalogAvailable || !!defaultItems?.some(item => item.catalog_snapshot);
   const [items, setItems] = useState<OrderItemDraft[]>(
     defaultItems?.length
       ? defaultItems
-      : [{ id: "", product_line: "女包", quantity: 0, sales_amount_rmb: 0 }],
+      : [{ id: "", product_line: fallbackLine, quantity: 0, sales_amount_rmb: 0 }],
   );
   const totals = useMemo(
     () => ({
@@ -374,8 +373,13 @@ export function OrderItemsInput({ defaultItems, catalogAvailable = false }: {
         onClose={() => setPickIndex(null)}
         onPick={line => {
           if (pickIndex !== null) {
-            const previous = items[pickIndex].catalog_snapshot;
-            updateItem(pickIndex, { catalog_snapshot: previous && catalogChoiceKey(previous) === catalogChoiceKey(line) ? previous : line });
+            const current = items[pickIndex];
+            const previous = current.catalog_snapshot;
+            const nextSnap = previous && catalogChoiceKey(previous) === catalogChoiceKey(line) ? previous : line;
+            updateItem(pickIndex, {
+              catalog_snapshot: nextSnap,
+              ...(nextSnap.category ? { product_line: nextSnap.category } : {}),
+            });
           }
           setPickIndex(null);
         }}
@@ -384,7 +388,7 @@ export function OrderItemsInput({ defaultItems, catalogAvailable = false }: {
         <Button
           type="button"
           variant="secondary"
-          onClick={() => setItems((current) => [...current, { id: "", product_line: "女包", quantity: 0, sales_amount_rmb: 0 }])}
+          onClick={() => setItems((current) => [...current, { id: "", product_line: fallbackLine, quantity: 0, sales_amount_rmb: 0 }])}
         >
           添加产品类目
         </Button>
@@ -414,21 +418,13 @@ export function PaymentFields({
   defaultPaymentRemark?: string | null;
   children?: React.ReactNode;
 }) {
+  const orderForm = useOrderFormContext();
   const normalizedStatus = defaultPaymentStatus === "定金" ? "定金" : "已付全款";
   const [paymentStatus, setPaymentStatus] = useState(normalizedStatus);
   const [paymentCurrency, setPaymentCurrency] = useState(defaultPaymentCurrency ?? "");
   const [currencyTouched, setCurrencyTouched] = useState(Boolean(defaultPaymentCurrency));
-
-  useEffect(() => {
-    function handleCountryChange(event: Event) {
-      const country = (event as CustomEvent<string>).detail;
-      const suggested = suggestPaymentCurrency(country);
-      if (suggested && !currencyTouched) setPaymentCurrency(suggested);
-    }
-
-    window.addEventListener("rovon-country-change", handleCountryChange);
-    return () => window.removeEventListener("rovon-country-change", handleCountryChange);
-  }, [currencyTouched]);
+  const suggestedCurrency = orderForm?.country ? suggestPaymentCurrency(orderForm.country) : "";
+  const effectiveCurrency = currencyTouched ? paymentCurrency : (suggestedCurrency || paymentCurrency);
 
   return (
     <>
@@ -463,7 +459,7 @@ export function PaymentFields({
         客户支付货币
         <select
           name="payment_currency"
-          value={paymentCurrency}
+          value={effectiveCurrency}
           onChange={(event) => {
             setPaymentCurrency(event.target.value);
             setCurrencyTouched(true);
@@ -478,7 +474,7 @@ export function PaymentFields({
           ))}
         </select>
       </label>
-      {paymentCurrency === "RMB" ? (
+      {effectiveCurrency === "RMB" ? (
         <label className={`${labelClassName} polish-fade-in`}>
           人民币收款方式
           <select name="rmb_payment_method" defaultValue={defaultRmbPaymentMethod ?? ""} className={inputClassName}>

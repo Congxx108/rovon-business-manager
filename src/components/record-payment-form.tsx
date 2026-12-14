@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { recordOrderPayment } from "@/app/orders/actions";
+import { recordOrderPayment } from "@/app/(admin)/orders/actions";
 import { BusinessDialog } from "@/components/business-dialog";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { todayString } from "@/lib/csv";

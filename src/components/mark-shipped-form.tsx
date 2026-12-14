@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { markOrderShipped } from "@/app/orders/actions";
+import { markOrderShipped } from "@/app/(admin)/orders/actions";
 import { BusinessDialog } from "@/components/business-dialog";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { todayString } from "@/lib/csv";

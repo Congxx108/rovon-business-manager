@@ -2,6 +2,16 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-14 — P2 单内核架构统一（统一壳层、真实子路由拆分与全局领域真相源）
+
+- **唯一持久后台壳层 `(admin)` 路由组**：将 `dashboard`、`orders`、`customers`、`trade-documents`、`settings`、`data-check`、`data-cleanup`、`catalog` 统一迁入 `src/app/(admin)/`，由 `src/app/(admin)/layout.tsx` 挂载唯一 `AppShell`；移除 4 个重复 `layout.tsx` 与 3 处页面内联 `AppShell`，跨模块切换侧边栏不再重挂载。
+- **彻底拆分 `/catalog` 为 6 个真实 App Router 子路由**：将 75KB 巨石单页 `CatalogWorkspace.jsx` 与 `CatalogNavigationProvider`（`replaceState` 拦截）彻底移除，拆分为 `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings` 6 个独立路由（按页按需服务端预取，全站导航回归原生 `<Link>` 与正常浏览器前进/后退）；`/catalog?module=*` 保留服务端自动重定向兼容旧书签与外链。
+- **全局领域真相源收口与状态流净化**：
+  - **全局汇率联动**：在「品牌与模板设置」币种表新增「一键填入今日市场参考汇率」（直连 `/api/exchange-rates`），并修复 PI 转订单缺失币种汇率时静默归零的问题（改为清晰提示）。
+  - **动态订单品类**：新增 `orderProductLineOptions()`，订单明细下拉自动读取工厂动态启用品类与「尾货专区」（保留历史老品类兼容），选款与 PI 转单直接回填精确品类，移除 `.includes("书包")` 硬猜。
+  - **消除 `window` 全局事件总线**：`OrderFormShell` 提供强类型 `OrderFormContext` 串联文本拆分、客户联想与国家建议币种；`auth-header.ts` 支持独立 `AUTH_HEADER_SECRET` 环境变量（向后兼容回退）；清理 `catalog.css` 残留死样式。
+- **零数据库迁移 & 全量回归通过**：本阶段无需执行 SQL 迁移，`tsc --noEmit`、`eslint`（0 错误）、`next build`（编译时间 11.2s）及全部 20 套自动化测试（含 `test:share-preview` 与 `test:p0-p1`）100% 通过。
+
 ## 2026-12-14 — P0+P1 架构瘦身、尾货统一引擎、工作台重排与重复客户一键合并
 
 - **尾货专区统一底层引擎与旧模块退役**：新增迁移 `20261214120000_clearance_business_line_and_customer_merge.sql`，为 `factory_products` 增加 `business_line`（`'factory' | 'clearance'`）并幂等迁入 `public.products` 活跃尾货（保留原表安全回滚）；工厂品类触发器仅约束常规工厂款。新增轻量极速批量传图工作台 `ClearanceCatalog.jsx`（跳过工厂永久 SKU 台账，自动分配 `ROVON-NNN` 流水号与可选现货件数），直接共用统一图片 CDN、`/c/[token]` 四语在线展厅、防扩散分享与订单/PI 选款，常规工厂库/画册/结构统计默认隔离 `factory`；退役 83KB `LegacyCatalog.jsx` 与 `LegacyCatalogFields.jsx`（旧 `?module=legacy` 自动映射至 `clearance`）。

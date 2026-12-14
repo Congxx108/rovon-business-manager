@@ -1,0 +1,659 @@
+"use client";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Loader2, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
+import {
+  defaultFactoryFilters,
+  FACTORY_GENDERS,
+  factoryFilterSummary,
+  factoryGender,
+  filterFactoryProducts,
+  isFactoryProduct,
+  minimumPrice,
+  normalizeFactoryFilters,
+  selectCatalogProducts,
+  sortFactoryProductsForCatalog,
+  usd,
+} from "@/lib/catalog/factoryCatalog";
+import {
+  inspectFactorySelection,
+  selectionProblem,
+} from "@/lib/catalog/factorySelection";
+import { factoryProductLabel, requestedFactoryVariant } from "@/lib/catalog/factorySku";
+import { taxonomyOf } from "@/lib/catalog/factoryTaxonomy";
+import FactoryDeleteDialog from "../FactoryDeleteDialog";
+import FactoryFilters from "../FactoryFilters";
+import FactoryProductEditor from "../FactoryProductEditor";
+import FactorySelectionDialog from "../FactorySelectionDialog";
+import ProductImage, { ProductImagePreviewProvider } from "../ProductImage";
+import {
+  catalogApi,
+  jsonBody,
+  useBeforeUnloadGuard,
+  useCatalogUser,
+  useFactoryProductEditor,
+  useFactorySelectionStorage,
+} from "../catalog-client-helpers";
+
+const labelOf = (list: Array<{ key: string; zh: string }>, key: string) =>
+  list.find((x) => x.key === key)?.zh || key;
+
+function safeUsd(value: number, rate: number) {
+  try {
+    return usd(value, rate);
+  } catch {
+    return "汇率无效";
+  }
+}
+
+function PriceCell({ p, rate, search, registry }: { p: any; rate: number; search: string; registry: any }) {
+  const selected = requestedFactoryVariant(p, search, registry);
+  const price = selected ? Number(selected.priceCny) : minimumPrice(p);
+  const from = !selected && p.variants.length === 2;
+  if (!Number.isFinite(price) || price <= 0) return <span className="text-slate-400">价格待填写</span>;
+  return (
+    <div>
+      <strong>
+        CNY {price.toFixed(2)}
+        {from ? " 起" : ""}
+      </strong>
+      <small className="block text-slate-500">
+        USD {safeUsd(price, rate)}
+        {from ? " 起 · 双规格" : " / pc"}
+        {selected && ` · ${selected.name}`}
+      </small>
+    </div>
+  );
+}
+
+export function FactoryProductsClient({
+  userId,
+  initialProducts,
+  initialRawSettings,
+  initialTaxonomy,
+  initialOrder,
+  initialPicking = false,
+}: {
+  userId: string;
+  initialProducts: any[];
+  initialRawSettings: any;
+  initialTaxonomy: any;
+  initialOrder: any;
+  initialPicking?: boolean;
+}) {
+  useCatalogUser(userId);
+  const router = useRouter();
+  const initialSettings = useMemo(
+    () => (initialRawSettings && initialTaxonomy ? normalizeAppearance({ ...initialRawSettings, registry: initialTaxonomy.registry }) : null),
+    [initialRawSettings, initialTaxonomy],
+  );
+  const [products, setProducts] = useState<any[]>(initialProducts);
+  const [settings] = useState<any>(initialSettings);
+  const [orderConfig] = useState<any>(initialOrder);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [filters, setFilters] = useState<any>(() => ({
+    ...defaultFactoryFilters(initialSettings || undefined),
+    search: "",
+    status: "listed",
+  }));
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<any[] | null>(null);
+  const [deleteProgress, setDeleteProgress] = useState("");
+  const { exportIds, setExportIds, clearExportIds, storageError: selectionStorageError } = useFactorySelectionStorage(userId);
+  const [libraryPicking, setLibraryPicking] = useState(initialPicking);
+  const [selectionOpen, setSelectionOpen] = useState(false);
+
+  const registry = useMemo(() => taxonomyOf(settings), [settings]);
+  const catalogSource = useMemo(() => ({ ...registry, catalogOrder: orderConfig }), [registry, orderConfig]);
+  const { categories: FACTORY_CATEGORIES, materials: MATERIALS } = registry;
+  const exportSet = useMemo(() => new Set(exportIds), [exportIds]);
+
+  const editor = useFactoryProductEditor({
+    registry,
+    busyRef,
+    setBusy,
+    setProducts,
+    setNotice,
+    setError,
+  });
+
+  useBeforeUnloadGuard(editor.dirty || busy);
+
+  function updateFilters(next: any) {
+    setFilters(next);
+    setSelectedIds([]);
+  }
+
+  const factoryProducts = useMemo(() => products.filter(isFactoryProduct), [products]);
+  const orderedProducts = useMemo(() => sortFactoryProductsForCatalog(factoryProducts, catalogSource), [factoryProducts, catalogSource]);
+
+  const filteredSelection = useMemo(() => {
+    try {
+      const normalized = normalizeFactoryFilters(filters, registry);
+      const candidates = selectCatalogProducts(products, normalized, registry);
+      const groups = FACTORY_CATEGORIES.map((category: any) => ({
+        category,
+        items: candidates.filter((p: any) => p.category === category.key),
+      })).filter((g: any) => g.items.length);
+      return {
+        normalized,
+        candidates,
+        categoryCounts: Object.fromEntries(groups.map((g: any) => [g.category.key, g.items.length])),
+        summary: factoryFilterSummary(normalized, registry),
+        error: "",
+      };
+    } catch (e) {
+      return {
+        normalized: defaultFactoryFilters(registry),
+        candidates: [],
+        categoryCounts: {},
+        summary: "",
+        error: e instanceof Error ? e.message : "筛选条件无效",
+      };
+    }
+  }, [products, registry, FACTORY_CATEGORIES, filters]);
+
+  const visible = useMemo(
+    () =>
+      filteredSelection.error
+        ? []
+        : filterFactoryProducts(
+            orderedProducts,
+            { ...filteredSelection.normalized, businessLine: "factory", search: filters.search, status: filters.status },
+            registry,
+          ),
+    [orderedProducts, registry, filteredSelection, filters.search, filters.status],
+  );
+
+  const pickableVisible = useMemo(() => visible.filter((p: any) => !selectionProblem(p, registry)), [visible, registry]);
+  const allVisiblePicked = pickableVisible.length > 0 && pickableVisible.every((p: any) => exportSet.has(p.id));
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedProducts = useMemo(() => visible.filter((p: any) => selectedSet.has(p.id)), [visible, selectedSet]);
+  const allVisibleSelected = visible.length > 0 && selectedProducts.length === visible.length;
+
+  const manualSelection = useMemo(() => inspectFactorySelection(products, exportIds, registry), [products, exportIds, registry]);
+  const selectionEntries = useMemo(() => {
+    const ranks = new Map(sortFactoryProductsForCatalog(products, catalogSource).map((p: any, i: number) => [p.id, i]));
+    return [...manualSelection.entries].sort(
+      (a: any, b: any) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity),
+    );
+  }, [manualSelection, products, catalogSource]);
+
+  function updateExportIds(ids: string[], add = false) {
+    if (busyRef.current) return;
+    const removing = new Set(ids);
+    const next = add ? [...new Set([...exportIds, ...ids])] : exportIds.filter((id) => !removing.has(id));
+    setExportIds(next);
+    setNotice("");
+    setError("");
+  }
+
+  async function refreshProducts() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      setProducts(await catalogApi("/api/catalog/factory/products"));
+      setNotice("已刷新产品状态。");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "刷新失败");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function toggleListed(p: any) {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await catalogApi(`/api/catalog/factory/products/${p.id}`, jsonBody("PATCH", { action: "status", listed: !p.listed, updatedAt: p.updatedAt }));
+      setProducts((items) => items.map((x) => (x.id === p.id ? updated : x)));
+      setNotice(`${p.sku || p.title || "未完成款式"} 已${updated.listed ? "上架" : "下架"}，资料仍保留。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleBestSeller(p: any) {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await catalogApi(`/api/catalog/factory/products/${p.id}`, jsonBody("PATCH", { action: "bestseller", isBestSeller: !p.isBestSeller, updatedAt: p.updatedAt }));
+      setProducts((items) => items.map((x) => (x.id === p.id ? updated : x)));
+      setNotice(`${factoryProductLabel(p, registry) || p.title || "该款式"} 已${updated.isBestSeller ? "设为 Best Seller" : "取消 Best Seller"}。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function askDelete(items: any[]) {
+    if (busyRef.current || !items.length) return;
+    setError("");
+    setNotice("");
+    setDeleteTargets(items.map((p) => ({ ...p })));
+    setDeleteProgress("");
+  }
+
+  async function confirmDelete() {
+    if (busyRef.current || !deleteTargets?.length) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const deleted: string[] = [];
+    const failed: any[] = [];
+    try {
+      for (let i = 0; i < deleteTargets.length; i += 5) {
+        setDeleteProgress(`正在处理 ${i + 1}–${Math.min(i + 5, deleteTargets.length)} / ${deleteTargets.length} 款…`);
+        const result = await catalogApi(
+          "/api/catalog/factory/products",
+          jsonBody("DELETE", { items: deleteTargets.slice(i, i + 5).map((p) => ({ id: p.id, updatedAt: p.updatedAt })) }),
+        );
+        deleted.push(...result.deleted);
+        failed.push(...result.failed);
+        const done = new Set(result.deleted);
+        setProducts((items) => items.filter((p) => !done.has(p.id)));
+      }
+    } catch (e) {
+      setError(`请求中断：${e instanceof Error ? e.message : "网络错误"} 请刷新列表核对，仍保留的款式可重试删除。`);
+    } finally {
+      try {
+        setProducts(await catalogApi("/api/catalog/factory/products"));
+      } catch {
+        setError((prev) => `${prev ? prev + " " : ""}列表刷新失败，请刷新页面核对删除结果。`);
+      }
+      setSelectedIds(failed.map((p) => p.id));
+      setDeleteTargets(null);
+      setNotice(`已永久删除 ${deleted.length} 款${failed.length ? `；${failed.length} 款未完成，可选中重试` : ""}。`);
+      if (failed.length) {
+        setError((prev) => `${prev ? prev + " " : ""}${failed.map((p) => `${factoryProductLabel(p, registry)}：${p.message}`).join("；")}`);
+      }
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (!settings) {
+    return (
+      <div className="factory-app">
+        <p role="alert" className="f-alert">
+          暂时无法加载工厂产品库配置，请刷新重试。
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <ProductImagePreviewProvider enabled={!busy && !editor.draft && !deleteTargets && !selectionOpen} scope="library">
+      <div className="factory-app">
+        {error && (
+          <div role="alert" className="f-alert">
+            {error}
+            <button aria-label="关闭错误" onClick={() => setError("")}>
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="f-notice">
+            {notice}
+          </div>
+        )}
+        {selectionStorageError && (
+          <p className="f-alert" role="alert">
+            浏览器暂时无法保存自选清单，本次选款仍可导出；刷新页面可能丢失。
+          </p>
+        )}
+        {busy && (
+          <div role="status" className="f-progress">
+            <Loader2 size={16} className="animate-spin" />
+            正在保存／处理图片…
+          </div>
+        )}
+
+        <div className="f-title">
+          <div>
+            <p>FACTORY COLLECTION</p>
+            <h1>工厂产品库</h1>
+            <span>一款一个固定货号，长期维护规格与报价。</span>
+          </div>
+          <div className="f-actions">
+            <button
+              className="f-button"
+              aria-pressed={libraryPicking}
+              onClick={() => {
+                if (libraryPicking) setLibraryPicking(false);
+                else {
+                  setLibraryPicking(true);
+                  setSelectedIds([]);
+                }
+              }}
+              disabled={busy}
+            >
+              {libraryPicking ? "返回产品管理" : "自选出册"}
+            </button>
+            <button className="f-button primary" onClick={() => editor.openEditor()} disabled={busy}>
+              <Plus size={17} />
+              新增产品
+            </button>
+          </div>
+        </div>
+
+        {(libraryPicking || exportIds.length > 0) && (
+          <div className="f-panel f-selection-bar" aria-label="自选出册操作栏">
+            <div aria-live="polite">
+              <strong>已选 {exportIds.length} 款</strong>
+              <span>
+                涉及 {new Set(manualSelection.items.map((p: any) => p.category)).size} 个品类、
+                {new Set(manualSelection.items.map((p: any) => p.material)).size} 种材质
+                {manualSelection.invalid.length > 0 && ` · ${manualSelection.invalid.length} 款失效`}
+              </span>
+            </div>
+            <div className="f-actions">
+              <button className="f-button" disabled={busy} onClick={() => setSelectionOpen(true)}>
+                查看已选清单
+              </button>
+              <button
+                className="f-button primary"
+                disabled={busy || !exportIds.length}
+                onClick={() => router.push("/catalog/shares?source=selected")}
+              >
+                去生成手册
+              </button>
+            </div>
+            {libraryPicking && <p className="f-help">逐款勾选加入出册清单；切换筛选或搜索会保留已选产品，数量不限。</p>}
+          </div>
+        )}
+
+        <div className="f-panel f-section f-library-filters">
+          <FactoryFilters
+            registry={registry}
+            value={filters}
+            onChange={(next: any) => {
+              if (!busyRef.current) {
+                updateFilters(next);
+                setNotice("");
+                setError("");
+              }
+            }}
+            disabled={busy}
+            error={filteredSelection.error}
+            summary={filteredSelection.summary}
+            categoryCounts={filteredSelection.categoryCounts}
+          />
+          <div className="f-filters f-management-filters">
+            <label className="f-search">
+              <Search size={17} />
+              <input
+                aria-label="搜索货号或名称"
+                disabled={busy}
+                placeholder="搜索货号 / 产品名称"
+                value={filters.search}
+                onChange={(e) => updateFilters({ ...filters, search: e.target.value })}
+              />
+            </label>
+            <label className="f-field">
+              目录状态
+              <select
+                disabled={busy}
+                value={filters.status}
+                onChange={(e) => updateFilters({ ...filters, status: e.target.value })}
+              >
+                <option value="listed">已上架</option>
+                <option value="unlisted">未上架</option>
+                <option value="all">全部状态</option>
+              </select>
+            </label>
+            <button
+              className="f-button"
+              disabled={busy}
+              onClick={() => updateFilters({ ...filters, search: "", status: "all" })}
+            >
+              清除搜索和状态
+            </button>
+          </div>
+          <div className="f-library-results">
+            <p className="f-result">
+              工厂产品总数 <strong>{factoryProducts.length}</strong> 款 · 已上架{" "}
+              {factoryProducts.filter((p) => p.listed && !p.deletionPending).length} · 未上架{" "}
+              {factoryProducts.filter((p) => !p.listed && !p.deletionPending).length}
+              {factoryProducts.some((p) => p.deletionPending) &&
+                ` · 待完成删除 ${factoryProducts.filter((p) => p.deletionPending).length}`}
+              ；管理查询找到 <strong>{visible.length}</strong> 款；当前组合筛选匹配已上架{" "}
+              <strong>{filteredSelection.candidates.length}</strong> 款。
+            </p>
+            {!libraryPicking && (
+              <button
+                className="f-button"
+                disabled={busy || !!filteredSelection.error}
+                onClick={() => router.push("/catalog/shares")}
+              >
+                前往在线画册与分享（{filteredSelection.candidates.length} 款已上架）
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="f-panel">
+          {libraryPicking ? (
+            <div className="f-bulk-actions" aria-label="自选出册选款操作">
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label="将当前结果全部加入出册清单"
+                  checked={allVisiblePicked}
+                  disabled={busy || !pickableVisible.length}
+                  onChange={(e) => updateExportIds(pickableVisible.map((p: any) => p.id), e.target.checked)}
+                />
+                当前结果全部加入
+              </label>
+              <span>
+                本次可选 {pickableVisible.length} 款 · 已选清单共 {exportIds.length} 款
+              </span>
+              <button
+                className="f-button"
+                disabled={busy || !visible.some((p: any) => exportSet.has(p.id))}
+                onClick={() => updateExportIds(visible.map((p: any) => p.id))}
+              >
+                移除当前结果
+              </button>
+              <button className="f-button" disabled={busy || !exportIds.length} onClick={clearExportIds}>
+                清空出册清单
+              </button>
+            </div>
+          ) : (
+            <div className="f-bulk-actions">
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label="全选当前筛选结果"
+                  checked={allVisibleSelected}
+                  ref={(node) => {
+                    if (node) node.indeterminate = selectedProducts.length > 0 && !allVisibleSelected;
+                  }}
+                  disabled={busy || !visible.length}
+                  onChange={(e) => setSelectedIds(e.target.checked ? visible.map((p: any) => p.id) : [])}
+                />
+                全选当前筛选结果
+              </label>
+              <span>已选 {selectedProducts.length} 款</span>
+              <button className="f-button danger" disabled={busy || !selectedProducts.length} onClick={() => askDelete(selectedProducts)}>
+                <Trash2 size={15} />
+                批量删除
+              </button>
+              <button className="f-button" disabled={busy || !selectedProducts.length} onClick={() => setSelectedIds([])}>
+                取消选择
+              </button>
+            </div>
+          )}
+
+          <div className="f-table-wrap">
+            <table className="f-table">
+              <thead>
+                <tr>
+                  <th>{libraryPicking ? "加入出册" : "选择"}</th>
+                  <th>主图 / 真实货号</th>
+                  <th>品类</th>
+                  <th>材质</th>
+                  <th>款式适用</th>
+                  <th>人民币 / 美元</th>
+                  <th>目录状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((p: any) => (
+                  <tr key={p.id}>
+                    <td>
+                      {libraryPicking ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`加入出册清单 ${p.numbered ? factoryProductLabel(p, registry) : p.sku || p.id}`}
+                          title={selectionProblem(p, registry) || "加入自选出册清单"}
+                          checked={exportSet.has(p.id)}
+                          disabled={busy || (!exportSet.has(p.id) && !!selectionProblem(p, registry))}
+                          onChange={(e) => updateExportIds([p.id], e.target.checked)}
+                        />
+                      ) : (
+                        <input
+                          type="checkbox"
+                          aria-label={`选择产品 ${p.numbered ? factoryProductLabel(p, registry) : p.sku || p.id}`}
+                          checked={selectedSet.has(p.id)}
+                          disabled={busy}
+                          onChange={(e) =>
+                            setSelectedIds((ids) => (e.target.checked ? [...ids, p.id] : ids.filter((id) => id !== p.id)))
+                          }
+                        />
+                      )}
+                    </td>
+                    <td>
+                      <div className="f-product">
+                        {!p.deletionPending && <ProductImage src={p.mainImage} label={factoryProductLabel(p, registry)} />}
+                        <div>
+                          <strong>
+                            {factoryProductLabel(p, registry)}
+                            {p.isBestSeller && (
+                              <span className="ml-1.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold tracking-wide text-amber-900">
+                                Best Seller
+                              </span>
+                            )}
+                          </strong>
+                          <small>
+                            {p.numbered
+                              ? p.title || (p.variants.length === 2 ? "双规格" : "单规格")
+                              : [p.sku && p.title, "待发号"].filter(Boolean).join(" · ")}
+                          </small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>{labelOf(FACTORY_CATEGORIES, p.category)}</td>
+                    <td>{labelOf(MATERIALS, p.material)}</td>
+                    <td>{labelOf(FACTORY_GENDERS, factoryGender(p))}</td>
+                    <td>
+                      <PriceCell p={p} rate={settings.exchangeRate} search={filters.search} registry={registry} />
+                    </td>
+                    <td>
+                      <span className={p.listed && !p.deletionPending ? "f-badge" : "f-badge off"}>
+                        {p.deletionPending ? "待完成删除" : p.listed ? "已上架" : "未上架"}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="f-actions">
+                        <button className="f-button" onClick={() => editor.openEditor(p)} disabled={busy || p.deletionPending}>
+                          <Pencil size={14} />
+                          编辑
+                        </button>
+                        <button className="f-button" onClick={() => toggleListed(p)} disabled={busy || p.deletionPending}>
+                          {p.listed ? "下架" : "上架"}
+                        </button>
+                        <button className="f-button" onClick={() => toggleBestSeller(p)} disabled={busy || p.deletionPending}>
+                          {p.isBestSeller ? "取消主推" : "设为主推"}
+                        </button>
+                        {!libraryPicking && (
+                          <button className="f-button danger" onClick={() => askDelete([p])} disabled={busy}>
+                            <Trash2 size={14} />
+                            {p.deletionPending ? "重试删除" : "删除"}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!visible.length && (
+              <div className="f-empty">
+                <Package size={30} />
+                <h3>当前筛选没有产品</h3>
+                <p>新增真实款式，或切换状态查看未上架产品。</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {editor.draft && (
+          <FactoryProductEditor
+            draft={editor.draft}
+            creatingProduct={editor.creatingProduct}
+            settings={settings}
+            dirty={editor.dirty}
+            busy={busy}
+            error={error}
+            editorRef={editor.editorRef}
+            closeEditor={editor.closeEditor}
+            change={editor.change}
+            variant={editor.variant}
+            upload={editor.uploadProductImages}
+            save={editor.save}
+            moveColor={editor.moveColor}
+          />
+        )}
+        {selectionOpen && (
+          <FactorySelectionDialog
+            entries={selectionEntries}
+            registry={registry}
+            busy={busy}
+            error={error}
+            onRemove={updateExportIds}
+            onClear={clearExportIds}
+            onRefresh={refreshProducts}
+            onClose={() => setSelectionOpen(false)}
+            onContinue={() => {
+              setSelectionOpen(false);
+              setLibraryPicking(true);
+            }}
+            onCatalog={() => {
+              setSelectionOpen(false);
+              router.push("/catalog/shares?source=selected");
+            }}
+          />
+        )}
+        {deleteTargets && (
+          <FactoryDeleteDialog
+            products={deleteTargets}
+            registry={registry}
+            busy={busy}
+            progress={deleteProgress}
+            cancel={() => setDeleteTargets(null)}
+            confirm={confirmDelete}
+          />
+        )}
+      </div>
+    </ProductImagePreviewProvider>
+  );
+}

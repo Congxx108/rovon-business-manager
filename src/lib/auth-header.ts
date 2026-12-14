@@ -10,7 +10,7 @@ export type VerifiedAuthUser = {
 };
 
 function signingSecret(): string | null {
-  return process.env.SUPABASE_SERVICE_ROLE_KEY || null;
+  return process.env.AUTH_HEADER_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || null;
 }
 
 export function signVerifiedAuthHeader(user: VerifiedAuthUser): string | null {
