@@ -32,5 +32,5 @@ PI、CI 和装箱单按客户需要制作：单据可关联订单也可独立存
 - `trade_documents`：单据头、关联订单/来源、状态、修订号与资料快照。
 - `trade_document_versions`：不可变出具历史快照、PDF 路径与 SHA-256（无更新/删除权限）。
 - `trade_document_settings`：默认卖方、币种、共用银行账户、常用条款与常用箱规模板（乐观锁防覆盖）。
-- 草稿 PDF 在预览或下载时即时生成，通过登录后的接口直接传输。私有存储桶 `trade-document-files` 留存单据商品图、正式出具的 PDF 和订单附件，正式版下载由服务端签发 300 秒访问链接。
+- 草稿 PDF 在预览或下载时即时生成，通过登录后的接口直接传输。私有存储桶 `trade-document-files` 留存单据商品图、正式出具的 PDF 和订单附件。新增单据图片按文件内容复用同一对象，旧版单据的图片路径继续有效；正式版下载由服务端签发 300 秒访问链接。
 - 写接口校验 Supabase Auth 与同源请求；三表启用 RLS，仅服务端 `service_role` 访问。回归测试：`npm run test:trade-documents`。

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { requireAuthorizedUser } from "@/lib/catalog/auth";
@@ -8,6 +8,22 @@ import { tradeApi } from "@/lib/trade-documents/http";
 import { managedImagePath } from "@/lib/trade-documents/model";
 import { TRADE_BUCKET } from "@/lib/trade-documents/server";
 export const runtime = "nodejs";
+
+async function saveDocumentImage(bytes: Uint8Array, extension: "jpg" | "png") {
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const path = `images/${hash}.${extension}`;
+  const { error } = await getSupabaseAdminClient().storage.from(TRADE_BUCKET)
+    .upload(path, bytes, {
+      contentType: extension === "png" ? "image/png" : "image/jpeg",
+      upsert: false,
+    });
+  if (error && error.status !== 409 &&
+      !["409", "Duplicate", "ResourceAlreadyExists", "KeyAlreadyExists", "already_exists"].includes(error.statusCode ?? "")) {
+    throw new Error(`图片保存失败：${error.message}`);
+  }
+  return NextResponse.json({ path });
+}
+
 export async function POST(request: Request) {
   return tradeApi(request, async () => {
     if (request.headers.get("content-type")?.startsWith("application/json")) {
@@ -22,15 +38,7 @@ export async function POST(request: Request) {
         .resize(1200, 1200, { fit: "inside", withoutEnlargement: true })
         .jpeg({ quality: 88 })
         .toBuffer();
-      const path = `images/${randomUUID()}.jpg`;
-      const { error } = await getSupabaseAdminClient()
-        .storage.from(TRADE_BUCKET)
-        .upload(path, normalized, {
-          contentType: "image/jpeg",
-          upsert: false,
-        });
-      if (error) throw new Error(`产品图导入失败：${error.message}`);
-      return NextResponse.json({ path });
+      return saveDocumentImage(normalized, "jpg");
     }
     if (Number(request.headers.get("content-length") ?? 0) > 2200000)
       throw new Error("图片最大 2 MB");
@@ -43,15 +51,7 @@ export async function POST(request: Request) {
       bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
     const jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
     if (!png && !jpg) throw new Error("图片内容须为 PNG 或 JPEG");
-    const path = `images/${randomUUID()}.${png ? "png" : "jpg"}`;
-    const { error } = await getSupabaseAdminClient()
-      .storage.from(TRADE_BUCKET)
-      .upload(path, bytes, {
-        contentType: png ? "image/png" : "image/jpeg",
-        upsert: false,
-      });
-    if (error) throw new Error(`图片保存失败：${error.message}`);
-    return NextResponse.json({ path });
+    return saveDocumentImage(bytes, png ? "png" : "jpg");
   });
 }
 export async function GET(request: Request) {

@@ -297,6 +297,7 @@ for (const name of [
   "src/lib/catalog/sales-selection-server.ts", "src/lib/catalog/factorySku.js",
   "src/app/api/trade-documents/route.ts", "src/lib/trade-documents/http.ts",
   "src/app/api/trade-documents/[id]/pdf/route.ts",
+  "src/app/api/trade-documents/assets/route.ts",
 ]) requests.set(name, await fs.readFile(path.join(root, name), "utf8"));
 const skuFunctions = readFixtureModule("src/lib/catalog/factorySku.js");
 const selection = readFixtureModule("src/lib/catalog/sales-selection-server.ts", {
@@ -333,6 +334,63 @@ const http = readFixtureModule("src/lib/trade-documents/http.ts",{
   "server-only": {}, "next/server": require("next/server"),
   "@/lib/auth": { getCurrentUser: async () => ({ id: "fixture" }) },
 });
+const assetOrigin = "http://localhost";
+const assetEndpoint = `${assetOrigin}/api/trade-documents/assets`;
+const storedAssets = new Map();
+const assetSignings = [];
+const sharp = require("sharp");
+const assetSample = await sharp({ create: { width: 12, height: 12, channels: 3, background: "blue" } }).png().toBuffer();
+const assetRoute = readFixtureModule("src/app/api/trade-documents/assets/route.ts", {
+  "node:crypto": require("node:crypto"), "next/server": require("next/server"), sharp: { default: sharp },
+  "@/lib/catalog/auth": { requireAuthorizedUser: async () => ({ id: "fixture" }) },
+  "@/lib/catalog/factoryRepository": { readFactoryImage: async () => assetSample },
+  "@/lib/supabase/admin": { getSupabaseAdminClient: () => ({ storage: { from: (bucket) => {
+    assert.equal(bucket, "trade-document-files");
+    return {
+      upload: async (objectPath, bytes, options) => {
+        assert.equal(options.upsert, false);
+        if (storedAssets.has(objectPath)) return { error: { status: 400, statusCode: "409" } };
+        storedAssets.set(objectPath, Buffer.from(bytes));
+        return { error: null };
+      },
+      createSignedUrl: async (objectPath) => {
+        assetSignings.push(objectPath);
+        return { data: { signedUrl: "https://storage.example/private-image" } };
+      },
+    };
+  } } }) },
+  "@/lib/trade-documents/http": http,
+  "@/lib/trade-documents/model": m,
+  "@/lib/trade-documents/server": { TRADE_BUCKET: "trade-document-files" },
+});
+async function uploadAsset(body, contentType) {
+  const headers = { origin: assetOrigin };
+  if (contentType) headers["content-type"] = contentType;
+  const response = await assetRoute.POST(new Request(assetEndpoint, { method: "POST", headers, body }));
+  assert.equal(response.status, 200);
+  return (await response.json()).path;
+}
+const assetForm = (bytes) => {
+  const form = new FormData();
+  form.set("file", new File([bytes], "test.png", { type: "image/png" }));
+  return form;
+};
+const firstAsset = await uploadAsset(assetForm(assetSample));
+assert.equal(await uploadAsset(assetForm(assetSample)), firstAsset);
+assert.match(firstAsset, /^images\/[a-f0-9]{64}\.png$/);
+const productAsset = await uploadAsset('{"factoryImageUrl":"fixture"}', "application/json");
+assert.equal(await uploadAsset('{"factoryImageUrl":"fixture"}', "application/json"), productAsset);
+assert.match(productAsset, /^images\/[a-f0-9]{64}\.jpg$/);
+const differentAsset = await sharp({ create: { width: 12, height: 12, channels: 3, background: "green" } }).png().toBuffer();
+assert.notEqual(await uploadAsset(assetForm(differentAsset)), firstAsset);
+assert.equal(storedAssets.size, 3);
+const legacyAsset = `images/${randomUUID()}.jpg`;
+for (const objectPath of [legacyAsset, firstAsset, productAsset]) {
+  const request = new Request(`${assetEndpoint}?path=${encodeURIComponent(objectPath)}`);
+  assert.equal((await assetRoute.GET(request)).status, 307);
+  assert.equal(m.managedImagePath(objectPath), objectPath);
+}
+assert.deepEqual(assetSignings, [legacyAsset, firstAsset, productAsset]);
 const actualPost = readFixtureModule("src/app/api/trade-documents/route.ts",{
   "next/server": require("next/server"),
   "@/lib/supabase/admin": adminModule,

@@ -343,7 +343,7 @@ export function validDate(value: unknown, label: string, optional = false) {
 }
 export function managedImagePath(value: unknown) {
   const p = str(value, "图片路径", 160);
-  if (p && !/^images\/[a-f0-9-]{36}\.(png|jpg)$/.test(p))
+  if (p && !/^images\/(?:[a-f0-9-]{36}|[a-f0-9]{64})\.(png|jpg)$/.test(p))
     throw new Error("只能使用本模块上传的图片");
   return p;
 }
