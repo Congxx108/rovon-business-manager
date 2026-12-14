@@ -373,7 +373,9 @@ export async function publishPresetCatalog(preset, title, settings, userId, read
       const row = Array.isArray(result) ? result[0] : result;
       return sanitizeAdminShare(fromShareRow(row));
     } catch (error) {
-      if (/40001/.test(error.message)) throw Object.assign(new Error('预设已更新或删除，请重新预览。'), { status: 409 });
+      if (/"code"\s*:\s*"(?:PT409|40001)"/.test(error.message)) {
+        throw Object.assign(new Error('预设已更新或删除，请重新预览。'), { status: 409 });
+      }
       if (/PGRST202/.test(error.message)) throw Object.assign(new Error('长期手册发布功能尚未启用，请同步数据库迁移。'), { status: 503 });
       throw error;
     }

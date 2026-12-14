@@ -516,6 +516,18 @@ try {
       body: { view_count: 4, last_viewed_at: view.createdAt },
     },
   ]);
+
+  for (const [code, status] of [['40001', 500], ['PT409', 409]]) {
+    globalThis.fetch = async (url, { method }) => {
+      assert.equal(new URL(url).pathname, '/rest/v1/rpc/publish_catalog_preset_link');
+      assert.equal(method, 'POST');
+      return Response.json({ code, message: '预设已更新或删除，请重新预览。' }, { status });
+    };
+    await assert.rejects(
+      shareRepo.publishPresetCatalog({ id: fixed.id, updatedAt: fixed.updatedAt }, 'Stale preview'),
+      { status: 409, message: '预设已更新或删除，请重新预览。' },
+    );
+  }
 } finally {
   globalThis.fetch = originalFetch;
   process.env.CATALOG_DATA_SOURCE = 'local';
@@ -541,13 +553,16 @@ try {
   const sqlPublish = 'select token, title, view_count, revoked_at from public.publish_catalog_preset_link($1, $2, $3, $4, $5, $6)';
   const first = (await database.query(sqlPublish, [row.id, row.updated_at, 'Original title', 'a'.repeat(43), 'FIRST1', null])).rows[0];
   await database.query('update public.catalog_share_links set revoked_at = now(), view_count = 5 where published_preset_id = $1', [row.id]);
+  await database.exec(await loadMigration('20261214160100_catalog_publication_conflict_status.sql'));
   const second = (await database.query(sqlPublish, [row.id, row.updated_at, 'Updated public title', 'b'.repeat(43), 'UPDATE', null])).rows[0];
   assert.equal(first.token, second.token);
   assert.equal(second.title, 'Updated public title');
   assert.equal(second.view_count, 5);
   assert.ok(second.revoked_at);
   await database.query("update public.catalog_presets set name = 'Changed' where id = $1", [row.id]);
-  await assert.rejects(database.query(sqlPublish, [row.id, row.updated_at, 'Stale', 'c'.repeat(43), 'STALE1', null]), error => error.code === '40001');
+  await assert.rejects(database.query(sqlPublish, [row.id, row.updated_at, 'Stale', 'c'.repeat(43), 'STALE1', null]), { code: 'PT409' });
+  const current = (await database.query('select token, title, view_count, revoked_at from public.catalog_share_links where published_preset_id = $1', [row.id])).rows[0];
+  assert.deepEqual(current, second, 'a rejected publication cannot change the live link');
   await assert.rejects(database.query('delete from public.catalog_presets where id = $1', [row.id]));
   const grants = (await database.query(`
     select has_function_privilege('service_role', 'public.publish_catalog_preset_link(uuid,timestamptz,text,text,text,uuid)', 'EXECUTE') as service,
