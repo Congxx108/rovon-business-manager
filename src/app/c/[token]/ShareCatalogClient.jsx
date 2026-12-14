@@ -549,59 +549,50 @@ export default function ShareCatalogClient({ data }) {
     }
   }
 
-  // Always produce crisp English inquiry text so Cason can quote immediately.
+  // Always produce crisp, WhatsApp-scannable English inquiry text so Cason can quote immediately.
   function buildInquiryText() {
     const modeLabel = inquiryMeta.orderMode === "oem" ? "Custom Logo (OEM)" : "Ready Stock";
-    const lines = [
-      `Hi Cason, I am interested in these styles from ${share.title} (#${share.shortCode}):`,
-      `Order Mode: ${modeLabel}`,
-    ];
-    if (inquiryMeta.destination.trim()) {
-      lines.push(`Destination / Cargo: ${inquiryMeta.destination.trim()}`);
-    }
-    lines.push("");
+    const lines = [`Hi Cason, wholesale inquiry (*${modeLabel}*):`, ""];
 
-    cartEntries.forEach((item, idx) => {
-      const price = item.primaryPrice
-        ? ` (${currency.primary.code} ${item.primaryPrice}${
-            currency.secondary && item.secondaryPrice
-              ? ` / ${currency.secondary.code} ${item.secondaryPrice}`
-              : ""
-          })`
-        : "";
+    cartEntries.forEach((item) => {
+      const variantPart =
+        item.variantLabel && item.variantLabel !== "Standard" ? ` (${item.variantLabel})` : "";
       const colorPart =
-        item.colors && item.colors.length ? ` · Colors: ${formatColorNames(item)}` : "";
-      lines.push(
-        `${idx + 1}. #${item.orderCode}${
-          item.variantLabel && item.variantLabel !== "Standard" ? ` [${item.variantLabel}]` : ""
-        } x ${item.qty} pcs${price}${colorPart}`
-      );
+        item.colors && item.colors.length ? ` · ${formatColorNames(item)}` : "";
+      const pricePart = item.primaryPrice
+        ? ` · ${currency.primary.code} ${item.primaryPrice}`
+        : "";
+      lines.push(`• *#${item.orderCode}*${variantPart} × ${item.qty} pcs${colorPart}${pricePart}`);
     });
 
     lines.push("");
-    lines.push(`Total styles: ${cartEntries.length} | Total qty: ${totalPcs} pcs`);
-
-    if (packingEstimate.weightKg > 0 || packingEstimate.cbm > 0) {
-      const packParts = [];
-      if (packingEstimate.weightKg > 0) {
-        packParts.push(`Est. Net Weight ~${packingEstimate.weightKg.toFixed(1)} kg`);
-      }
-      if (packingEstimate.cbm > 0) {
-        packParts.push(`Est. Folded Vol ~${packingEstimate.cbm.toFixed(2)} CBM`);
-      }
-      lines.push(`Packing Ref.: ${packParts.join(" | ")}`);
-    }
+    lines.push(
+      `*Total: ${cartEntries.length} ${cartEntries.length === 1 ? "style" : "styles"} · ${totalPcs.toLocaleString("en-US")} pcs*`
+    );
 
     if (cartTotals.hasPrimary) {
       const secondaryPart =
         currency.secondary && cartTotals.hasSecondary
-          ? ` / ${currency.secondary.code} ${cartTotals.secondaryFormatted}`
+          ? ` (${currency.secondary.code} ${cartTotals.secondaryFormatted})`
           : "";
       const unpricedPart =
-        cartTotals.unpricedCount > 0 ? ` (+ ${cartTotals.unpricedCount} unpriced)` : "";
+        cartTotals.unpricedCount > 0 ? ` + ${cartTotals.unpricedCount} unpriced` : "";
       lines.push(
-        `Est. Goods Value: ${currency.primary.code} ${cartTotals.primaryFormatted}${secondaryPart}${unpricedPart} (Shipping excluded)`
+        `*Est. ${currency.primary.code} ${cartTotals.primaryFormatted}*${secondaryPart}${unpricedPart}`
       );
+    }
+
+    const packingParts = [];
+    if (packingEstimate.weightKg > 0) packingParts.push(`~${packingEstimate.weightKg.toFixed(1)} kg`);
+    if (packingEstimate.cbm > 0) packingParts.push(`~${packingEstimate.cbm.toFixed(2)} CBM`);
+    packingParts.push("Excl. shipping");
+    lines.push(packingParts.join(" · "));
+
+    if (inquiryMeta.destination.trim()) {
+      lines.push(`Dest: ${inquiryMeta.destination.trim()}`);
+    }
+    if (share.shortCode) {
+      lines.push(`Ref: #${share.shortCode}`);
     }
 
     return lines.join("\n");

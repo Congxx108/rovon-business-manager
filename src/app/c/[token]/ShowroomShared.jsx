@@ -175,7 +175,6 @@ export function ColorPreferencePills({
   compact = false,
 }) {
   const pillClass = compact ? "px-2.5 py-0.5 text-[10px]" : "px-3 py-1 text-xs";
-  const dotClass = compact ? "size-2 border-black/25" : "size-2.5 border-black/25";
   return (
     <div className={`flex flex-wrap items-center ${compact ? "gap-1.5 border-t border-black/8 pt-2" : "mt-2 gap-1.5"}`}>
       <button
@@ -210,7 +209,12 @@ export function ColorPreferencePills({
                   : "border-black/20 bg-white text-[#0B0D10] hover:border-[#0B0D10]"
             }`}
           >
-            <span className={`rounded-full border ${dotClass}`} style={{ backgroundColor: c.hex }} />
+            <span
+              className={`rounded-full border ${
+                compact ? "size-2" : "size-2.5"
+              } ${active ? "border-white/55" : "border-black/25"}`}
+              style={{ backgroundColor: c.hex }}
+            />
             <span>{c.en}</span>
           </button>
         );

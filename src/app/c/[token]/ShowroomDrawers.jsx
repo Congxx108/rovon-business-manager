@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Check,
   ChevronLeft,
@@ -7,6 +8,7 @@ import {
   Copy,
   ImageDown,
   Package,
+  Plus,
   ShoppingBag,
   Trash2,
   X,
@@ -383,7 +385,11 @@ export function SelectionCartDrawer({
   onExportPng,
   onCopyInquiry,
 }) {
+  const [destOpen, setDestOpen] = useState(false);
+
   if (!open) return null;
+
+  const showDestInput = destOpen || inquiryMeta.destination.trim().length > 0;
 
   return (
     <div
@@ -397,23 +403,25 @@ export function SelectionCartDrawer({
         className="showroom-drawer-enter flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-black/12 bg-[#F4F2ED] text-[#0B0D10] sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-t-none sm:rounded-s-2xl sm:border-t-0 sm:border-s"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 border-b border-black/10 bg-[#F4F2ED] px-5 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="showroom-serif text-2xl leading-[1.1] text-[#0B0D10]">
-                {t.inquiryList}
-              </h2>
-              <p className="showroom-mono mt-1 text-[11px] text-[#525A66] tabular-nums">
-                {cartEntries.length}{" "}
-                {cartEntries.length === 1 ? t.styleSingular : t.stylePlural} ·{" "}
-                {totalPcs.toLocaleString("en-US")} {t.pcs} · #{share.shortCode}
-              </p>
+        <div className="shrink-0 border-b border-black/10 bg-[#F4F2ED] px-4 pt-3.5 pb-3 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="showroom-serif text-xl leading-none text-[#0B0D10] sm:text-2xl">
+                  {t.inquiryList}
+                </h2>
+                <span className="showroom-mono text-[11px] text-[#525A66] tabular-nums">
+                  {cartEntries.length}{" "}
+                  {cartEntries.length === 1 ? t.styleSingular : t.stylePlural} ·{" "}
+                  {totalPcs.toLocaleString("en-US")} {t.pcs}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 onClick={onClearCart}
-                className="showroom-press rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#525A66] hover:bg-black/5 hover:text-rose-700"
+                className="showroom-press rounded-lg px-2 py-1.5 text-xs font-medium text-[#525A66] hover:bg-black/5 hover:text-rose-700"
               >
                 {t.clear}
               </button>
@@ -421,15 +429,15 @@ export function SelectionCartDrawer({
                 type="button"
                 aria-label="Close inquiry list"
                 onClick={onClose}
-                className="showroom-press inline-flex size-9 items-center justify-center rounded-lg border border-black/20 bg-white/70 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
+                className="showroom-press inline-flex size-8 items-center justify-center rounded-lg border border-black/20 bg-white/75 text-[#0B0D10] hover:border-[#0B0D10] hover:bg-[#0B0D10] hover:text-[#F5F7FA]"
               >
                 <X className="size-4" strokeWidth={1.75} />
               </button>
             </div>
           </div>
 
-          <div className="mt-3">
-            <div className="showroom-mono flex items-center justify-between text-[11px] tabular-nums">
+          <div className="mt-2.5">
+            <div className="showroom-mono flex items-center justify-between text-[10.5px] tabular-nums">
               <span className="text-[#525A66]">
                 {fmtTemplate(t.moqProgress, { cur: totalPcs, target: moqTarget })}
               </span>
@@ -437,7 +445,7 @@ export function SelectionCartDrawer({
                 {moqReached ? t.moqReached : fmtTemplate(t.moqRemaining, { rem: moqRemaining })}
               </span>
             </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/10">
               <div
                 className="h-full rounded-full bg-[#0B0D10] transition-[width] duration-300"
                 style={{ width: `${moqProgressPct}%` }}
@@ -446,7 +454,7 @@ export function SelectionCartDrawer({
           </div>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">
+        <div className="flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5 sm:py-3.5">
           {cartEntries.map((item) => {
             const pUnit = parseFormattedPrice(item.primaryPrice);
             const linePrimary =
@@ -458,66 +466,74 @@ export function SelectionCartDrawer({
                     src={imgSrc(share.token, item.productId, 0, "thumb")}
                     alt={item.label}
                     draggable={false}
-                    className="size-13 shrink-0 rounded-lg border border-black/10 bg-[#FAF9F7] object-contain"
+                    className="size-14 shrink-0 rounded-lg border border-black/8 bg-[#FAF9F7] object-contain"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="showroom-mono truncate text-sm font-medium text-[#0B0D10]">
-                      #{item.orderCode}
-                      {item.variantLabel && item.variantLabel !== "Standard"
-                        ? ` · ${item.variantLabel}`
-                        : ""}
-                    </div>
-                    <div className="showroom-mono text-[11px] text-[#525A66] tabular-nums">
-                      {item.primaryPrice ? `${currency.primary.code} ${item.primaryPrice}` : t.askPrice}
-                      {currency.secondary && item.secondaryPrice
-                        ? ` / ${currency.secondary.code} ${item.secondaryPrice}`
-                        : ""}
-                    </div>
-                    {linePrimary ? (
-                      <div className="showroom-mono mt-0.5 text-[11px] font-medium text-[#0B0D10] tabular-nums">
-                        {currency.primary.code} {linePrimary}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="showroom-mono truncate text-sm font-semibold text-[#0B0D10]">
+                        #{item.orderCode}
+                        {item.variantLabel && item.variantLabel !== "Standard" ? (
+                          <span className="font-sans text-xs font-medium text-[#525A66]">
+                            {" "}
+                            · {item.variantLabel}
+                          </span>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={1}
-                      aria-label={`Quantity for ${item.orderCode}`}
-                      value={item.qty}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        onSetCart((prev) => {
-                          if (!Number.isFinite(val) || val <= 0) {
-                            const copy = { ...prev };
-                            delete copy[item.key];
-                            return copy;
+                      {linePrimary ? (
+                        <div className="showroom-mono shrink-0 text-sm font-semibold text-[#0B0D10] tabular-nums">
+                          {currency.primary.code} {linePrimary}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="showroom-mono truncate text-[11px] text-[#666B73] tabular-nums">
+                        {item.primaryPrice
+                          ? `${currency.primary.code} ${item.primaryPrice} / pc`
+                          : t.askPrice}
+                      </span>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <input
+                          type="number"
+                          min={1}
+                          aria-label={`Quantity for ${item.orderCode}`}
+                          value={item.qty}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            onSetCart((prev) => {
+                              if (!Number.isFinite(val) || val <= 0) {
+                                const copy = { ...prev };
+                                delete copy[item.key];
+                                return copy;
+                              }
+                              return {
+                                ...prev,
+                                [item.key]: {
+                                  ...prev[item.key],
+                                  qty: Math.min(999999, Math.round(val)),
+                                },
+                              };
+                            });
+                          }}
+                          className="showroom-mono h-8 w-16 rounded-lg border border-black/20 bg-[#F4F2ED] px-2 text-center text-xs font-semibold text-[#0B0D10] tabular-nums outline-none focus:border-[#0B0D10] focus:bg-white"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove item"
+                          onClick={() =>
+                            onSetCart((prev) => {
+                              const copy = { ...prev };
+                              delete copy[item.key];
+                              return copy;
+                            })
                           }
-                          return {
-                            ...prev,
-                            [item.key]: {
-                              ...prev[item.key],
-                              qty: Math.min(999999, Math.round(val)),
-                            },
-                          };
-                        });
-                      }}
-                      className="showroom-mono h-8 w-18 rounded-lg border border-black/25 bg-[#F4F2ED] px-2 text-center text-sm font-medium text-[#0B0D10] tabular-nums outline-none focus:border-[#0B0D10] focus:bg-white"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Remove item"
-                      onClick={() =>
-                        onSetCart((prev) => {
-                          const copy = { ...prev };
-                          delete copy[item.key];
-                          return copy;
-                        })
-                      }
-                      className="showroom-press rounded-lg p-1.5 text-[#666B73] hover:bg-black/5 hover:text-rose-700"
-                    >
-                      <Trash2 className="size-4" strokeWidth={1.6} />
-                    </button>
+                          className="showroom-press rounded-lg p-1.5 text-[#666B73] hover:bg-black/5 hover:text-rose-700"
+                        >
+                          <Trash2 className="size-3.5" strokeWidth={1.6} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -535,135 +551,171 @@ export function SelectionCartDrawer({
             );
           })}
 
-          <div className="space-y-3 rounded-xl border border-black/10 bg-white p-3.5">
-            <div>
-              <p className="showroom-mono text-[10.5px] tracking-[0.1em] text-[#525A66] uppercase">
-                {t.orderTypeLabel}
-              </p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                {[
-                  ["ready_stock", t.modeReadyStock],
-                  ["oem", t.modeOem],
-                ].map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={inquiryMeta.orderMode === mode}
-                    onClick={() => onUpdateMeta({ orderMode: mode })}
-                    className={`showroom-press h-9 rounded-lg border px-2.5 text-xs font-medium ${
-                      inquiryMeta.orderMode === mode
-                        ? "border-[#0B0D10] bg-[#0B0D10] text-[#E8D6B0]"
-                        : "border-black/20 bg-[#F4F2ED] text-[#0B0D10] hover:border-[#0B0D10]"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+          <div className="space-y-2 rounded-xl border border-black/8 bg-white/80 p-2.5">
+            <div
+              role="group"
+              aria-label={t.orderTypeLabel}
+              className="grid grid-cols-2 gap-1 rounded-full border border-black/10 bg-[#F4F2ED] p-0.5"
+            >
+              {[
+                ["ready_stock", t.modeReadyStock],
+                ["oem", t.modeOem],
+              ].map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={inquiryMeta.orderMode === mode}
+                  onClick={() => onUpdateMeta({ orderMode: mode })}
+                  className={`showroom-press h-8 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                    inquiryMeta.orderMode === mode
+                      ? "bg-[#0B0D10] text-[#E8D6B0] shadow-xs"
+                      : "text-[#525A66] hover:text-[#0B0D10]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            <label className="block">
-              <span className="showroom-mono text-[10.5px] tracking-[0.1em] text-[#525A66] uppercase">
-                {t.destinationLabel}
-              </span>
+            {showDestInput ? (
               <input
                 type="text"
+                aria-label={t.destinationLabel}
                 value={inquiryMeta.destination}
                 onChange={(e) => onUpdateMeta({ destination: e.target.value })}
                 placeholder={t.destinationPlaceholder}
-                className="mt-1.5 h-9 w-full rounded-lg border border-black/20 bg-[#F4F2ED] px-2.5 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10] focus:bg-white"
+                className="h-9 w-full rounded-lg border border-black/18 bg-white px-2.5 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10]"
               />
-            </label>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDestOpen(true)}
+                className="showroom-press inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[#525A66] hover:text-[#0B0D10]"
+              >
+                <Plus className="size-3" strokeWidth={1.75} />
+                <span>{t.destinationLabel}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="shrink-0 border-t border-black/10 bg-[#EAE6DE]/80 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="mb-3 space-y-1.5 rounded-xl border border-black/10 bg-white px-3.5 py-3">
-            {cartTotals.hasPrimary && (
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-[#525A66]">{t.estTotalValue}</span>
-                <span className="showroom-mono text-base font-medium text-[#0B0D10] tabular-nums">
+        <div className="shrink-0 border-t border-black/10 bg-[#EAE6DE]/90 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[#0B0D10]">{t.estTotalValue}</div>
+              <p className="mt-0.5 text-[10.5px] text-[#666B73]">
+                {t.wholesaleDisclaimer}
+                {cartTotals.unpricedCount > 0 ? ` · +${cartTotals.unpricedCount} unpriced` : ""}
+              </p>
+            </div>
+            <div className="shrink-0 text-end tabular-nums">
+              {cartTotals.hasPrimary && (
+                <div className="showroom-mono text-lg leading-tight font-semibold text-[#0B0D10]">
                   {currency.primary.code} {cartTotals.primaryFormatted}
-                </span>
-              </div>
-            )}
-            {currency.secondary && cartTotals.hasSecondary ? (
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[11px] text-[#666B73]">{t.secondaryRef}</span>
-                <span className="showroom-mono text-xs font-medium text-[#525A66] tabular-nums">
-                  {currency.secondary.code} {cartTotals.secondaryFormatted}
-                </span>
-              </div>
-            ) : null}
-
-            {packingEstimate.hasAny && (
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-black/8 pt-1.5 text-[11px] text-[#525A66]">
-                <span className="inline-flex items-center gap-1">
-                  <Package className="size-3 text-[#666B73]" strokeWidth={1.75} />
-                  <span>{t.shippingRefLabel}</span>
-                </span>
-                <span className="showroom-mono tabular-nums text-[#0B0D10]">
-                  {packingEstimate.weightKg > 0 ? `~${packingEstimate.weightKg.toFixed(1)} kg` : ""}
-                  {packingEstimate.weightKg > 0 && packingEstimate.cbm > 0 ? " · " : ""}
-                  {packingEstimate.cbm > 0 ? `~${packingEstimate.cbm.toFixed(2)} CBM` : ""}
-                </span>
-              </div>
-            )}
-
-            <p className="border-t border-black/8 pt-1.5 text-[10.5px] text-[#666B73]">
-              {t.wholesaleDisclaimer}
-              {cartTotals.unpricedCount > 0 ? ` · +${cartTotals.unpricedCount} unpriced` : ""}
-            </p>
+                </div>
+              )}
+              {currency.secondary && cartTotals.hasSecondary ? (
+                <div className="showroom-mono mt-0.5 text-[11px] text-[#525A66]">
+                  ≈ {currency.secondary.code} {cartTotals.secondaryFormatted}
+                </div>
+              ) : null}
+            </div>
           </div>
 
-          <div className="space-y-2">
-            {inquiryHref && (
-              <a
-                href={inquiryHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onTrackWhatsApp()}
-                className="showroom-press showroom-lift flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0B0D10] px-4 text-sm font-semibold text-[#E8D6B0] hover:bg-[#191E27]"
-              >
-                <WhatsAppIcon className="size-4 shrink-0" />
-                <span>{t.sendWhatsApp}</span>
-              </a>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={pngStatus === "exporting"}
-                onClick={onExportPng}
-                className="showroom-press inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-black/25 bg-white px-3 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10] disabled:opacity-60"
-              >
-                {pngStatus === "done" ? (
-                  <Check className="size-3.5 text-emerald-700" />
-                ) : (
-                  <ImageDown className="size-3.5" strokeWidth={1.75} />
-                )}
-                <span>
-                  {pngStatus === "exporting"
-                    ? t.savingImage
-                    : pngStatus === "done"
-                      ? t.savedImage
-                      : t.saveImage}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onCopyInquiry}
-                className="showroom-press inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-black/25 bg-white px-3 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10]"
-              >
-                {copied ? (
-                  <Check className="size-3.5 text-emerald-700" />
-                ) : (
-                  <Copy className="size-3.5" strokeWidth={1.75} />
-                )}
-                <span aria-live="polite">{copied ? t.copied : t.copyList}</span>
-              </button>
+          {packingEstimate.hasAny && (
+            <div className="mt-2 flex items-center gap-1.5 border-t border-black/8 pt-1.5 text-[11px] text-[#525A66]">
+              <Package className="size-3 shrink-0 text-[#666B73]" strokeWidth={1.75} />
+              <span className="showroom-mono tabular-nums">
+                {packingEstimate.weightKg > 0 ? `~${packingEstimate.weightKg.toFixed(1)} kg` : ""}
+                {packingEstimate.weightKg > 0 && packingEstimate.cbm > 0 ? " · " : ""}
+                {packingEstimate.cbm > 0 ? `~${packingEstimate.cbm.toFixed(2)} CBM` : ""}
+              </span>
             </div>
+          )}
+
+          <div className="mt-3 space-y-2">
+            {inquiryHref ? (
+              <>
+                <a
+                  href={inquiryHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onTrackWhatsApp()}
+                  className="showroom-press showroom-lift flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0B0D10] px-4 text-sm font-semibold text-[#E8D6B0] hover:bg-[#191E27]"
+                >
+                  <WhatsAppIcon className="size-4 shrink-0" />
+                  <span>{t.sendWhatsApp}</span>
+                </a>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={pngStatus === "exporting"}
+                    onClick={onExportPng}
+                    className="showroom-press inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-black/20 bg-white/90 px-3 text-xs font-medium text-[#0B0D10] hover:border-[#0B0D10] hover:bg-white disabled:opacity-60"
+                  >
+                    {pngStatus === "done" ? (
+                      <Check className="size-3.5 text-emerald-700" />
+                    ) : (
+                      <ImageDown className="size-3.5" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      {pngStatus === "exporting"
+                        ? t.savingImage
+                        : pngStatus === "done"
+                          ? t.savedImage
+                          : t.saveImage}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCopyInquiry}
+                    className="showroom-press inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-black/20 bg-white/90 px-3 text-xs font-medium text-[#0B0D10] hover:border-[#0B0D10] hover:bg-white"
+                  >
+                    {copied ? (
+                      <Check className="size-3.5 text-emerald-700" />
+                    ) : (
+                      <Copy className="size-3.5" strokeWidth={1.75} />
+                    )}
+                    <span aria-live="polite">{copied ? t.copied : t.copyList}</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={pngStatus === "exporting"}
+                  onClick={onExportPng}
+                  className="showroom-press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-black/20 bg-white px-3 text-xs font-semibold text-[#0B0D10] hover:border-[#0B0D10] disabled:opacity-60"
+                >
+                  {pngStatus === "done" ? (
+                    <Check className="size-3.5 text-emerald-700" />
+                  ) : (
+                    <ImageDown className="size-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    {pngStatus === "exporting"
+                      ? t.savingImage
+                      : pngStatus === "done"
+                        ? t.savedImage
+                        : t.saveImage}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onCopyInquiry}
+                  className="showroom-press showroom-lift inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#0B0D10] px-3 text-xs font-semibold text-[#E8D6B0] hover:bg-[#191E27]"
+                >
+                  {copied ? (
+                    <Check className="size-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="size-3.5" strokeWidth={1.75} />
+                  )}
+                  <span aria-live="polite">{copied ? t.copied : t.copyList}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {copyManually && (

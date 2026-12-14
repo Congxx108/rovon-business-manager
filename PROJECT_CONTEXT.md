@@ -134,8 +134,8 @@
 
 - `catalog_presets` 保存工作台草稿。长期画册的已发布内容存在 `catalog_share_links`，用 `published_preset_id` 和 `published_preset_updated_at` 识别预设及已发布版本。按筛选发布的链接会按发布条件读取当前上架货品及参考价，自选刊载范围由发布时的名单决定。已发布预设保留供暂停和恢复。
 - 长期画册免客户登录，无到期时间、查看次数上限或密码，使用品牌水印并关闭 PDF 下载。专属画册可关联客户，独立管理口令、有效期、查看次数和 PDF；固定款号且有有效期的专属画册可以锁定报价。
-- 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsapp` 与 `showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
-- 选品清单与偏好设置以浏览器本地存储保留，按站点与画册区分。对客画册 `/c/[token]` 耦合官网 `rovonglobal.com` 视觉体系（曜石黑/暖石白/香槟金、`Instrument Serif` + `Archivo` + `IBM Plex Mono`），提供 `EN/FR/ES/AR` 界面切换（含阿语 RTL）、首屏工厂实证弹窗、排序/价格段/只看已选、双列与单列大图切换、混批 MOQ 进度条、单款直询、单品颜色偏好与现货/OEM 勾选、基于规格重量的预估净重/折叠体积参考，以及前端 Canvas 选品报价长图 PNG 导出。WhatsApp 入口始终生成英文货号询盘（含供应模式、目的地、颜色偏好、数量与预估金额），顾客确认发送；无可用号码时提供复制清单。
+- 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsappChannels`（多业务 WhatsApp 号码白名单，含默认主号、默认取后 4 位的 `?wa=` 尾标与换号自动保留的旧尾标别名；自动同步默认主号至 `whatsapp` 兼容 PDF 与旧读取）、`showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。公开画册按 URL `?wa=尾标` 仅下发命中的单个号码，未带参数或非法参数统一回退默认主号，不泄露其余号码。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
+- 对外画册严禁暴露内部「产品名称」（`title`），服务端 `buildPublicSharePayload` 剔除该字段且公开 `label` 不回退 `title`，全页统一展示货号。选品清单与偏好设置以浏览器本地存储保留，按站点与画册区分。对客画册 `/c/[token]` 耦合官网 `rovonglobal.com` 视觉体系（曜石黑/暖石白/香槟金、柔和分层圆角与胶囊筛选、`Instrument Serif` + `Archivo` + `IBM Plex Mono`），提供 `EN/FR/ES/AR` 界面切换（含阿语 RTL）、首屏工厂实证弹窗、排序/价格段/只看已选、双列（货号独占单行 + 双规格卡内切换器）与单列大图切换、混批 MOQ 进度条、单款直询、单品颜色偏好与现货/OEM/可折叠目的地勾选、基于规格重量的预估净重/折叠体积参考，以及前端 Canvas 选品报价长图 PNG 导出。WhatsApp 入口始终生成带原生加粗的精简英文货号询盘（默认混色省略、仅在指定颜色时列明，末尾附参考重量/体积、目的地与 `#shortCode`），并在事件 `meta.waCode` 记录命中尾标；无可用号码时提供复制清单。
 - 工厂产品库支持在列表一键「设为主推 / 取消主推」或编辑页勾选 `isBestSeller`（持久化于 `factory_products.data` JSONB，无需数据库迁移），对客画册按该手动标记展示 `Best Seller` 角标。
 - 画册 Open Graph 元数据使用公开品牌文案与照片，绝对地址沿生产品牌域名配置。识别到的 WhatsApp 和 Meta 预览客户端只得到品牌页面，不读画册数据、不写浏览事件。`HEAD` 在代理层返回无正文响应。普通浏览仍沿用访问校验和成功渲染后的计数。该改动无需数据库迁移。
 
@@ -147,7 +147,7 @@
 - `test:batch3` — 跟进到期分级、意向客户匹配键、WhatsApp 直链、PI 工厂定制字段
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
-- `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、WhatsApp 号码校验、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
+- `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
 - `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出
