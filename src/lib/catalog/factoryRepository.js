@@ -13,6 +13,16 @@ import { factoryNumberingCategory, factoryNumberingEnabled, factorySkuReserved, 
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
 import { validateFactoryTemplateImage } from '@/lib/catalog/factoryTemplateImage';
 import { defaultWhatsAppCode, normalizeWhatsAppChannels, normalizeWhatsAppDigits, validateWhatsAppChannels } from '@/lib/catalog/whatsappChannels';
+import {
+  deleteR2Object,
+  deriveR2VariantPath,
+  extractR2ObjectKey,
+  getR2PublicBaseUrl,
+  isManagedR2ImageUrl,
+  isR2Configured,
+  r2PublicUrl,
+  uploadR2Object,
+} from '@/lib/catalog/r2Storage';
 
 const root = () => catalogLocalRoot();
 const fromRow = r => ({ ...r.data, id: r.id, businessLine: r.business_line || r.data?.businessLine || 'factory', sku: r.sku || '', category: r.category, material: r.material, listed: r.listed, createdAt: r.created_at, updatedAt: r.updated_at });
@@ -64,8 +74,10 @@ export async function readFactoryProductsByIds(ids) {
   return rows.map(fromRow);
 }
 function validImage(url) {
+  if (typeof url !== 'string' || !url) return false;
   if (/^\/uploads\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp)$/i.test(url)) return !isSupabaseMode();
   if (!isSupabaseMode()) return false;
+  if (isManagedR2ImageUrl(url)) return true;
   const c = getSupabaseConfig();
   const prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
   if (!url.startsWith(prefix)) return false;
@@ -89,9 +101,12 @@ function nextClearanceSku(products) {
 }
 
 function validShowroomPhoto(url) {
+  if (typeof url !== 'string' || !url) return false;
   const name = url.split('/').at(-1);
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/.test(name)) return false;
   if (!isSupabaseMode()) return url === `/uploads/${name}`;
+  const r2Base = getR2PublicBaseUrl();
+  if (r2Base && url === `${r2Base}/factory/${name}`) return true;
   const { url: origin, productsBucket } = getSupabaseConfig();
   return url === `${origin}/storage/v1/object/public/${productsBucket}/factory/${name}`;
 }
@@ -256,6 +271,23 @@ async function eraseFactoryImage(url) {
     if (path.dirname(target) !== base) throw new Error('图片路径超出产品目录。');
     try { await unlink(target); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   } else {
+    const r2Key = extractR2ObjectKey(url);
+    if (r2Key) {
+      if (!/^factory\/[0-9a-f-]{36}\.(jpg|png)$/.test(r2Key)) {
+        // Legacy migrated clearance images stay untouched in storage to preserve rollback safety.
+        if (/^(?:products|handbag)\/[A-Za-z0-9._/%-]+\.(?:jpe?g|png|webp)$/i.test(r2Key)) return;
+        throw new Error('图片路径不属于工厂图片，未删除。');
+      }
+      await deleteR2Object(r2Key);
+      if (r2Key.endsWith('.jpg')) {
+        const stem = r2Key.slice(0, -4);
+        await Promise.allSettled([
+          deleteR2Object(`${stem}_t.jpg`),
+          deleteR2Object(`${stem}_f.jpg`),
+        ]);
+      }
+      return;
+    }
     const c = getSupabaseConfig(), prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
     if (!url.startsWith(prefix)) throw new Error('图片路径不属于产品存储桶，未删除。');
     const objectPath = url.slice(prefix.length);
@@ -333,12 +365,20 @@ export async function uploadFactoryImage(file) {
   const id = randomUUID();
   const name = `${id}.jpg`;
   if (isSupabaseMode()) {
-    const bucket = getSupabaseConfig().productsBucket;
     const [canonical, thumb, full] = await Promise.all([
       base.clone().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer(),
       base.clone().resize(520, 520, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg: true }).toBuffer(),
       base.clone().resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 84, mozjpeg: true }).toBuffer(),
     ]);
+    if (isR2Configured()) {
+      const [publicUrl] = await Promise.all([
+        uploadR2Object(`factory/${name}`, canonical, { contentType: 'image/jpeg' }),
+        uploadR2Object(`factory/${id}_t.jpg`, thumb, { contentType: 'image/jpeg' }),
+        uploadR2Object(`factory/${id}_f.jpg`, full, { contentType: 'image/jpeg' }),
+      ]);
+      return publicUrl;
+    }
+    const bucket = getSupabaseConfig().productsBucket;
     const [publicUrl] = await Promise.all([
       uploadStorageObject(bucket, `factory/${name}`, new File([canonical], name, { type: 'image/jpeg' })),
       uploadStorageObject(bucket, `factory/${id}_t.jpg`, new File([thumb], `${id}_t.jpg`, { type: 'image/jpeg' })).catch(() => null),
@@ -469,7 +509,11 @@ export async function saveFactoryTemplate(category, slot, file, expectedUpdatedA
   const { data: bytes, info } = await (png ? pipeline.png({ compressionLevel: 9 }) : pipeline.jpeg({ quality: 95, chromaSubsampling: '4:4:4' })).toBuffer({ resolveWithObject: true });
   const name = `${randomUUID()}.${png ? 'png' : 'jpg'}`;
   let url;
-  if (isSupabaseMode()) url = await uploadStorageObject(getSupabaseConfig().productsBucket, `factory/${name}`, new File([bytes], name, { type: png ? 'image/png' : 'image/jpeg' }));
+  if (isSupabaseMode()) {
+    url = isR2Configured()
+      ? await uploadR2Object(`factory/${name}`, bytes, { contentType: png ? 'image/png' : 'image/jpeg' })
+      : await uploadStorageObject(getSupabaseConfig().productsBucket, `factory/${name}`, new File([bytes], name, { type: png ? 'image/png' : 'image/jpeg' }));
+  }
   else { await mkdir(path.join(root(), 'public/uploads'), { recursive: true }); await writeFile(path.join(root(), 'public/uploads', name), bytes); url = `/uploads/${name}`; }
   try { return await locked(async () => {
     const settings = await readFactorySettings();
@@ -533,6 +577,12 @@ function setCachedVariant(key, buffer) {
 
 function variantStorageInfo(url, size) {
   if (!isSupabaseMode() || typeof url !== 'string') return null;
+  const r2Key = extractR2ObjectKey(url);
+  if (r2Key) {
+    const variantPath = deriveR2VariantPath(r2Key, size);
+    if (!variantPath) return null;
+    return { storage: 'r2', variantPath, variantUrl: r2PublicUrl(variantPath) };
+  }
   const c = getSupabaseConfig();
   const prefix = `${c.url}/storage/v1/object/public/${c.productsBucket}/`;
   if (!url.startsWith(prefix)) return null;
@@ -540,7 +590,7 @@ function variantStorageInfo(url, size) {
   if (!/^factory\/[0-9a-f-]{36}\.jpg$/i.test(objectPath)) return null;
   const suffix = size === 'full' ? '_f.jpg' : '_t.jpg';
   const variantPath = `${objectPath.slice(0, -4)}${suffix}`;
-  return { bucket: c.productsBucket, variantPath, variantUrl: `${prefix}${variantPath}` };
+  return { storage: 'supabase', bucket: c.productsBucket, variantPath, variantUrl: `${prefix}${variantPath}` };
 }
 
 export async function readFactoryImageVariant(url, size = 'thumb') {
@@ -578,11 +628,15 @@ export async function readFactoryImageVariant(url, size = 'thumb') {
   setCachedVariant(cacheKey, output);
   if (variant) {
     // Lazy self-healing backfill for legacy images uploaded before variant pre-generation.
-    uploadStorageObject(
-      variant.bucket,
-      variant.variantPath,
-      new File([output], path.basename(variant.variantPath), { type: 'image/jpeg' })
-    ).catch(() => {});
+    if (variant.storage === 'r2' && isR2Configured()) {
+      uploadR2Object(variant.variantPath, output, { contentType: 'image/jpeg' }).catch(() => {});
+    } else if (variant.storage === 'supabase') {
+      uploadStorageObject(
+        variant.bucket,
+        variant.variantPath,
+        new File([output], path.basename(variant.variantPath), { type: 'image/jpeg' })
+      ).catch(() => {});
+    }
   }
   return output;
 }

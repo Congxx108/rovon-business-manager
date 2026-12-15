@@ -147,7 +147,7 @@ function CatalogDialog({ onClose, onPick }: {
                     {option.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={factoryImageSrc(option.imageUrl)}
+                        src={factoryImageSrc(option.imageUrl, 0, "thumb")}
                         alt={option.catalogSku}
                         loading="lazy"
                         className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-white object-contain"

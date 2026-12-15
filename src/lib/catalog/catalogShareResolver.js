@@ -21,6 +21,7 @@ import {
   shareCookieMatches,
 } from '@/lib/catalog/shareSecurity';
 import { resolveWhatsAppChannel } from '@/lib/catalog/whatsappChannels';
+import { deriveR2ImageStem, getR2PublicBaseUrl } from '@/lib/catalog/r2Storage';
 
 export function checkShareAccess(share, cookieValue = '', now = new Date()) {
   const blocked = shareBlockReason(share, now);
@@ -186,6 +187,7 @@ export async function buildPublicSharePayload(share, options = {}) {
 
   const usedCategoryKeys = new Set();
   const usedMaterialKeys = new Set();
+  let hasR2Media = false;
 
   const publicProducts = products.map(p => {
     usedCategoryKeys.add(p.category);
@@ -199,6 +201,8 @@ export async function buildPublicSharePayload(share, options = {}) {
     const orderedImages = mainIndex > 0
       ? [images[mainIndex], ...images.filter((_, idx) => idx !== mainIndex)]
       : images;
+    const imageKeys = orderedImages.map(url => deriveR2ImageStem(url));
+    if (imageKeys.some(Boolean)) hasR2Media = true;
 
     const variants = (p.variants || []).map((v, idx) => {
       const priceCny = Number(v.priceCny);
@@ -242,6 +246,7 @@ export async function buildPublicSharePayload(share, options = {}) {
       featureText: typeof p.feature === 'string' ? p.feature.trim() : typeof p.feature?.text === 'string' ? p.feature.text.trim() : '',
       colors,
       imageCount: orderedImages.length,
+      ...(imageKeys.some(Boolean) ? { imageKeys } : {}),
       isBestSeller: p.isBestSeller === true,
       businessLine: p.businessLine || 'factory',
       stockQty: Number.isInteger(p.stockQty) ? p.stockQty : null,
@@ -250,6 +255,7 @@ export async function buildPublicSharePayload(share, options = {}) {
   });
 
   return {
+    ...(hasR2Media ? { mediaBaseUrl: getR2PublicBaseUrl() } : {}),
     share: {
       token: share.token,
       shortCode: share.shortCode,

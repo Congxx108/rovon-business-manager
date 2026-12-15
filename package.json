@@ -23,6 +23,7 @@
     "test:factory-textures": "node scripts/catalog/test-factory-textures.mjs",
     "test:factory-settings": "node scripts/catalog/test-factory-settings.mjs",
     "test:factory-shares": "node scripts/catalog/test-factory-shares.mjs",
+    "test:r2-storage": "node scripts/catalog/test-r2-storage.mjs",
     "test:share-preview": "node scripts/catalog/test-share-preview.mjs",
     "test:batch2": "node scripts/test-batch2-payments-and-pricing.mjs",
     "test:batch3": "node scripts/test-batch3-followups.mjs",

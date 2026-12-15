@@ -144,7 +144,15 @@ export function buildPriceTiers(products, currencySymbolOrCode) {
   ];
 }
 
-export function imgSrc(token, productId, index = 0, size = "thumb") {
+export function imgSrc(token, productOrId, index = 0, size = "thumb", mediaBaseUrl = "") {
+  const isObj = productOrId && typeof productOrId === "object";
+  const productId = isObj ? productOrId.id || productOrId.productId : productOrId;
+  const stem = isObj
+    ? (Array.isArray(productOrId.imageKeys) ? productOrId.imageKeys[index] : (index === 0 ? productOrId.imageKey : null))
+    : null;
+  if (mediaBaseUrl && stem) {
+    return `${mediaBaseUrl}/${stem}${size === "full" ? "_f.jpg" : "_t.jpg"}`;
+  }
   return `/api/share/${encodeURIComponent(token)}/image?pid=${encodeURIComponent(productId)}&i=${index}&size=${size}`;
 }
 
@@ -158,6 +166,7 @@ export function buildCartItem(product, variant, qty, colors = []) {
   return {
     key: variantKey(product, variant),
     productId: product.id,
+    imageKey: Array.isArray(product.imageKeys) ? product.imageKeys[0] || "" : "",
     suffix: Number(variant.suffix || 0),
     variantIndex: Number(variant.index || 0),
     label: product.label,

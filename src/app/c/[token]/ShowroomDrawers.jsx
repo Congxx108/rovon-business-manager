@@ -27,6 +27,7 @@ import {
 export function ProductDetailDrawer({
   detail,
   share,
+  mediaBaseUrl = "",
   currency,
   t,
   detailImgIndex,
@@ -96,7 +97,7 @@ export function ProductDetailDrawer({
               }
             >
               <img
-                src={imgSrc(share.token, detail.id, detailImgIndex, "full")}
+                src={imgSrc(share.token, detail, detailImgIndex, "full", mediaBaseUrl)}
                 alt={`${detail.label} (${detailImgIndex + 1}/${detail.imageCount})`}
                 draggable={false}
                 className="mx-auto max-h-[42dvh] w-full object-contain select-none"
@@ -152,7 +153,7 @@ export function ProductDetailDrawer({
                     }`}
                   >
                     <img
-                      src={imgSrc(share.token, detail.id, idx, "thumb")}
+                      src={imgSrc(share.token, detail, idx, "thumb", mediaBaseUrl)}
                       alt={`${detail.label} #${idx + 1}`}
                       draggable={false}
                       className="h-full w-full object-contain"
@@ -359,6 +360,7 @@ export function ProductDetailDrawer({
 export function SelectionCartDrawer({
   open,
   share,
+  mediaBaseUrl = "",
   currency,
   t,
   cartEntries,
@@ -463,7 +465,7 @@ export function SelectionCartDrawer({
               <div key={item.key} className="space-y-2 rounded-xl border border-black/10 bg-white p-3">
                 <div className="flex items-center gap-3">
                   <img
-                    src={imgSrc(share.token, item.productId, 0, "thumb")}
+                    src={imgSrc(share.token, item, 0, "thumb", mediaBaseUrl)}
                     alt={item.label}
                     draggable={false}
                     className="size-14 shrink-0 rounded-lg border border-black/8 bg-[#FAF9F7] object-contain"

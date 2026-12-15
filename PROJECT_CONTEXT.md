@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-14
+> 最后同步 2026-12-15
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -38,7 +38,7 @@
 | 功能 | 路由 / 入口 | 关键文件 |
 | --- | --- | --- |
 | 独立子路由工作台 | `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings`（`/catalog?module=*` 自动服务端重定向兼容旧书签） | `src/app/(admin)/catalog/layout.tsx`、`page.tsx`、`catalog-client-helpers.ts` 及各子路由 `page.tsx` + `*Client.tsx`（按页按需服务端预取，原生浏览器历史栈） |
-| 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js` |
+| 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js`、`r2Storage.js` |
 | 目录预设、客户分享与展厅询盘 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*`、`/api/catalog/factory/inquiries*` | `src/app/(admin)/catalog/CatalogPresetsShares.jsx`、`CatalogInquiriesPanel.tsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogInquiryRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
 | 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`inquiry`、`pdf` |
@@ -67,9 +67,10 @@
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
 - `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线与画册分享归并至目标主档案，合并备注与默认单据字段，删除重复档案并增量重算目标客户统计。
 
-### 3.3 Supabase Storage 私有/公有桶
+### 3.3 媒体与存储（Cloudflare R2 + Supabase Storage）
 
-- `catalog-product-images` 存放工厂与尾货商品图，以及展厅头像和工厂现场照。展厅公开页面通过画册链接验证后取得当前配置的照片。
+- **Cloudflare R2（`R2_BUCKET=rovon-media`，`media.rovonglobal.com`，可选启用）**：托管公开商品图（原图 + `_t.jpg` + `_f.jpg`，带 `public, max-age=31536000, immutable` 缓存头与 CORS）。代码层采用双读单写策略：配置 `R2_*` 变量后新上传直写 R2、存量通过 `scripts/catalog/migrate-images-to-r2.mjs` 幂等迁移；未配置时无缝回退 Supabase `catalog-product-images`。
+- `catalog-product-images`（Supabase Storage）：历史商品图与未启用 R2 时的回退桶。
 - `catalog-template-assets` / `catalog-template-staging`：手册整页模板及 >4 MiB 大图限时中转桶（处理后清理，上限 20 MiB）。
 - `trade-document-files`（私有，服务端签发 300s 链接）：外贸单据商品图 (`images/`)、PDF 版本，以及订单凭证附件 (`order-attachments/<order_id>/`)。
 - `order-attachment-staging`（私有，单文件上限 8 MiB）。订单附件超过 4 MiB 时直传暂存桶。服务端复核文件类型和大小，保存附件记录后移除暂存对象。底单 OCR 读取已留档图片。
@@ -131,7 +132,7 @@
 
 ### 4.4 工厂产品、图像管线与动销
 
-- **图像与字体打包**：商品上传在浏览器由 `src/lib/catalog/browserImage.js` 压缩至最长边 ≤1600 px JPEG，服务端入库时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）规格图（读取侧带 LRU 缓存与旧图懒回填，存量批量回填脚本见 `scripts/catalog/backfill-thumbnails.mjs`）；经营后台通过 `catalogAssetUrl.js` 直连 Supabase 公共 CDN，对客公开常驻画册的图片与品牌素材启用 Edge 缓存。整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用，字体/纹理/底板均带模块级 Buffer 缓存）。
+- **图像与字体打包**：商品上传在浏览器由 `src/lib/catalog/browserImage.js` 压缩至最长边 ≤1600 px JPEG，服务端入库时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）规格图（配置 Cloudflare R2 后直写 R2 并附带永久不可变缓存头，读取侧保留 Supabase 双读兼容与旧图懒回填，存量迁移脚本见 `scripts/catalog/migrate-images-to-r2.mjs`，存量缩略图回填脚本见 `scripts/catalog/backfill-thumbnails.mjs`）；经营后台列表通过 `catalogAssetUrl.js` 直连 CDN `_t.jpg` 缩略图，对客画册 `/c/[token]` 在完成访问校验后对已迁至 R2 的入选款直连 `media.rovonglobal.com` `_t.jpg`/`_f.jpg`（未迁旧图与本地测试自动回退 `/api/share/[token]/image`），列表采用 48 款分批渐进渲染。整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用，字体/纹理/底板均带模块级 Buffer 缓存）。
 - **尾货业务线 (`businessLine = 'clearance'`)**：与常规工厂款共用 `factory_products` 表、图像预生成 `_t/_f` CDN、预设/分享展厅 `/c/[token]` 与 `CatalogPicker` 选款；业务层按 `businessLine` 隔离：尾货走极速批量传图 + 轻量 `ROVON-NNN` 流水号（不占用工厂永久 `factory_sku_ledger` 与品类材质校验），常规工厂产品库、工厂出册默认筛选与结构统计均默认仅统计 `factory`，发布尾货画册时可在「在线画册与分享」一键切换至「尾货专区」。
 - **款号动销**：统一库通过 `factory_sales_insights_summary()` 与 `get_showroom_sku_demand()` 双单 RTT SQL RPC 汇总未取消订单的货号快照、展厅询盘与点击需求（均保留降级分支）；隔离数据源沿用本地聚合。已彻底移除原旧版尾货独立后端（`pdfCatalog.js`、`productsRepository.js`、`settingsRepository.js`、`templateRepository.js`、`localProducts.js`、`localSettings.js`、`catalogThemes.js` 及 `/api/catalog/{products,settings,templates,session}`）。
 - **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
@@ -155,6 +156,7 @@
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
 - `test:p0-p1` — 用 PGlite 真实执行全部迁移验证 `business_line` 尾货迁入、工厂品类触发器隔离与 `merge_customers` 事务归并，以及应用层 `ROVON-NNN` 自动发号、统计隔离与尾货展厅解析
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
+- `test:r2-storage` — Cloudflare R2 AWS SigV4 上传/HEAD/删除、双读校验、画册直连 CDN stem 映射、后台 `_t.jpg` 缩略图改写与删除联动。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
 - `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出

@@ -321,7 +321,7 @@ export function CatalogInquiriesPanel({
                     >
                       {item.imageUrl ? (
                         <img
-                          src={factoryImageSrc(item.imageUrl)}
+                          src={factoryImageSrc(item.imageUrl, 0, "thumb")}
                           alt={item.orderCode}
                           loading="lazy"
                           className="size-8 shrink-0 rounded border border-slate-200 bg-white object-contain"

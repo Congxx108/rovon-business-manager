@@ -61,7 +61,7 @@ import {
 export { ShareBlockedView, SharePasswordGate };
 
 export default function ShareCatalogClient({ data }) {
-  const { share, brand, currency, categories, materials, products } = data;
+  const { share, brand, currency, categories, materials, products, mediaBaseUrl = "" } = data;
   const storageKey = useMemo(
     () => cartStorageKey(share.shortCode, share.token),
     [share.shortCode, share.token]
@@ -81,6 +81,8 @@ export default function ShareCatalogClient({ data }) {
   const [viewMode, setViewMode] = useState("grid");
   const [activeVariants, setActiveVariants] = useState({});
   const [hasFiltered, setHasFiltered] = useState(false);
+  const [renderBatch, setRenderBatch] = useState({ key: "", count: 48 });
+  const loadMoreRef = useRef(null);
 
   const [detail, setDetail] = useState(null);
   const [detailImgIndex, setDetailImgIndex] = useState(0);
@@ -672,6 +674,7 @@ export default function ShareCatalogClient({ data }) {
         orderMode: inquiryMeta.orderMode,
         destination: inquiryMeta.destination,
         token: share.token,
+        mediaBaseUrl,
         inquiryCode,
       });
       setPngStatus(res === "cancelled" ? "idle" : "done");
@@ -710,6 +713,33 @@ export default function ShareCatalogClient({ data }) {
     { value: "400+", label: t.metricWorkers },
     { value: "~5,000", label: t.metricShipments },
   ];
+
+  const filterSignature = `${search}|${activeCategory}|${activeMaterial}|${activePriceTier}|${selectedOnly}|${sortBy}|${viewMode}`;
+  const visibleCount = renderBatch.key === filterSignature ? renderBatch.count : 48;
+  const visibleProducts = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+  const hasMoreProducts = visibleProducts.length < filtered.length;
+
+  useEffect(() => {
+    if (!hasMoreProducts) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderBatch((prev) => {
+            const current = prev.key === filterSignature ? prev.count : 48;
+            return { key: filterSignature, count: current + 48 };
+          });
+        }
+      },
+      { rootMargin: "600px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreProducts, filterSignature]);
 
   return (
     <div
@@ -1196,7 +1226,7 @@ export default function ShareCatalogClient({ data }) {
             ) : viewMode === "large" ? (
               /* Editorial Large Single-Column / 2-Col Wide View */
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
-                {filtered.map((product) => {
+                {visibleProducts.map((product) => {
                   const totalSelectedForProduct = product.variants.reduce(
                     (sum, v) => sum + Number(cart[variantKey(product, v)]?.qty || 0),
                     0
@@ -1211,6 +1241,7 @@ export default function ShareCatalogClient({ data }) {
                       <CatalogCardPhotos
                         product={product}
                         token={share.token}
+                        mediaBaseUrl={mediaBaseUrl}
                         selected={totalSelectedForProduct}
                         onOpen={openDetail}
                         bestSellerLabel={t.bestSeller}
@@ -1351,7 +1382,7 @@ export default function ShareCatalogClient({ data }) {
             ) : (
               /* Compact Decluttered 2-Col Mobile / 3-Col Tablet / 4-Col Desktop Lookbook Grid */
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
-                {filtered.map((product) => {
+                {visibleProducts.map((product) => {
                   const rawActiveIdx = activeVariants[product.id] ?? 0;
                   const activeVariantIdx =
                     rawActiveIdx >= 0 && rawActiveIdx < product.variants.length ? rawActiveIdx : 0;
@@ -1372,6 +1403,7 @@ export default function ShareCatalogClient({ data }) {
                       <CatalogCardPhotos
                         product={product}
                         token={share.token}
+                        mediaBaseUrl={mediaBaseUrl}
                         selected={totalSelectedForProduct}
                         onOpen={openDetail}
                         bestSellerLabel={t.bestSeller}
@@ -1511,6 +1543,26 @@ export default function ShareCatalogClient({ data }) {
                     </article>
                   );
                 })}
+              </div>
+            )}
+            {hasMoreProducts && (
+              <div ref={loadMoreRef} className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRenderBatch((prev) => {
+                      const current = prev.key === filterSignature ? prev.count : 48;
+                      return { key: filterSignature, count: current + 48 };
+                    })
+                  }
+                  className="showroom-press showroom-mono inline-flex h-10 items-center gap-2 rounded-full border border-black/20 bg-white px-5 text-xs font-medium text-[#0B0D10] hover:border-[#0B0D10]"
+                >
+                  <span>
+                    {visibleProducts.length} / {filtered.length}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>+48</span>
+                </button>
               </div>
             )}
           </main>
@@ -1714,6 +1766,7 @@ export default function ShareCatalogClient({ data }) {
       <ProductDetailDrawer
         detail={detail}
         share={share}
+        mediaBaseUrl={mediaBaseUrl}
         currency={currency}
         t={t}
         detailImgIndex={detailImgIndex}
@@ -1743,6 +1796,7 @@ export default function ShareCatalogClient({ data }) {
       <SelectionCartDrawer
         open={cartOpen}
         share={share}
+        mediaBaseUrl={mediaBaseUrl}
         currency={currency}
         t={t}
         cartEntries={cartEntries}

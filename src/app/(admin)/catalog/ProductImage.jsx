@@ -110,7 +110,7 @@ export default function ProductImage({ src, label = '产品' }) {
   const anchor = useRef(null), id = useId();
   const controls = useContext(PreviewContext);
   const closeFor = controls?.closeFor;
-  const url = src ? factoryImageSrc(src, retry) : '';
+  const url = src ? factoryImageSrc(src, retry, 'thumb') : '';
   useEffect(() => { setFailed(false); setRetry(0); }, [src]);
   useEffect(() => {
     const image = anchor.current;

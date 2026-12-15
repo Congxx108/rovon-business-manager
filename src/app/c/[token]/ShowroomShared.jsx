@@ -33,7 +33,7 @@ export function BrandWordmark({ linked = true }) {
   );
 }
 
-export function CatalogCardPhotos({ product, token, selected, onOpen, bestSellerLabel, large = false }) {
+export function CatalogCardPhotos({ product, token, mediaBaseUrl = "", selected, onOpen, bestSellerLabel, large = false }) {
   const [index, setIndex] = useState(0);
   const touchStart = useRef(null);
   const suppressClick = useRef(false);
@@ -84,7 +84,7 @@ export function CatalogCardPhotos({ product, token, selected, onOpen, bestSeller
         }}
       >
         <img
-          src={imgSrc(token, product.id, index, large ? "full" : "thumb")}
+          src={imgSrc(token, product, index, large ? "full" : "thumb", mediaBaseUrl)}
           alt={product.label}
           loading="lazy"
           decoding="async"

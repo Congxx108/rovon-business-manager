@@ -45,6 +45,7 @@ export async function exportShortlistPng({
   orderMode,
   destination,
   token,
+  mediaBaseUrl = "",
   inquiryCode = "",
 }) {
   const width = 1080;
@@ -62,11 +63,15 @@ export async function exportShortlistPng({
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  // Load thumbnails concurrently
+  // Load thumbnails concurrently (prefer direct R2 CDN with CORS; fall back to share proxy)
   const itemsToRender = cartEntries.slice(0, maxRows);
   const thumbnails = await Promise.all(
     itemsToRender.map((item) =>
-      loadImage(`/api/share/${encodeURIComponent(token)}/image?pid=${encodeURIComponent(item.productId)}&i=0&size=thumb`)
+      loadImage(
+        mediaBaseUrl && item.imageKey
+          ? `${mediaBaseUrl}/${item.imageKey}_t.jpg`
+          : `/api/share/${encodeURIComponent(token)}/image?pid=${encodeURIComponent(item.productId)}&i=0&size=thumb`
+      )
     )
   );
 

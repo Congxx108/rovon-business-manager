@@ -82,7 +82,7 @@ function ClearanceCard({ item, rate, busy, onSave, onDelete, onToggleListed, onT
       <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
         {item.mainImage ? (
           <img
-            src={factoryImageSrc(item.mainImage)}
+            src={factoryImageSrc(item.mainImage, 0, 'thumb')}
             alt={item.sku || '尾货商品'}
             loading="lazy"
             className="h-full w-full object-cover"
