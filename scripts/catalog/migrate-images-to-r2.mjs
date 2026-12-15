@@ -258,6 +258,21 @@ function rewriteDeepUrls(value, sbPrefix, r2Base, keys = new Set()) {
   return { changed: false, value, keys };
 }
 
+async function withRetry(fn, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i + 1 < attempts) {
+        await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function runPool(items, concurrency, fn) {
   let cursor = 0;
   const workers = Array.from({ length: Math.min(concurrency, Math.max(1, items.length)) }, async () => {
@@ -450,7 +465,7 @@ async function main() {
   const uniqueVerify = [...new Set(keysToVerify)];
   const missingInR2 = [];
   await runPool(uniqueVerify, args.concurrency, async (key) => {
-    const head = await headR2Object(key);
+    const head = await withRetry(() => headR2Object(key));
     if (!head.exists) missingInR2.push(key);
   });
 
@@ -480,7 +495,7 @@ async function main() {
 
   let updatedProducts = 0;
   await runPool(productRewrites, Math.min(args.concurrency, 6), async (row) => {
-    await patchTableRow(sb, 'factory_products', row.id, { data: row.data });
+    await withRetry(() => patchTableRow(sb, 'factory_products', row.id, { data: row.data }));
     updatedProducts += 1;
   });
 
