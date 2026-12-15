@@ -32,6 +32,7 @@ CATALOG_DATA_SOURCE=unified
 ```
 
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` 负责登录会话；服务端统一使用 `SUPABASE_SERVICE_ROLE_KEY` 读写 RLS 表，密钥禁止暴露到客户端或提交 Git。
+- Cloudflare R2 公开商品图床（可选，生产已启用；留空则自动回退 Supabase Storage）：`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET=rovon-media`、`R2_PUBLIC_BASE_URL=https://media.rovonglobal.com`、`NEXT_PUBLIC_R2_PUBLIC_BASE_URL=https://media.rovonglobal.com`。
 - 本地调试产品手册时可改用 `CATALOG_DATA_SOURCE=local` 并设置 `CATALOG_LOCAL_ROOT=<工作区外目录>`。
 - 可选 AI 增强（未配置时核心业务按确定性规则运行）：`AI_OCR_API_KEY`、`AI_OCR_API_URL`、`AI_OCR_MODEL`。
 
@@ -66,11 +67,12 @@ npm run build
 npm run test:share-preview
 ```
 
-专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`）见 `package.json`。
+专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:r2-storage`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`）见 `package.json`。
 
 ## 生产部署与账号
 
-- 推送 `main` 触发 Vercel 项目 `rovon-business-manager` 自动构建部署；需在 Vercel 配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CATALOG_DATA_SOURCE=unified`（及可选 AI 变量）。
+- 推送 `main` 触发 Vercel 项目 `rovon-business-manager` 自动构建部署；需在 Vercel 配置 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`SUPABASE_SERVICE_ROLE_KEY`、`CATALOG_DATA_SOURCE=unified`、Cloudflare R2 变量（`R2_*` 与 `NEXT_PUBLIC_R2_PUBLIC_BASE_URL`）及可选 AI 变量。
+- 公开商品图托管在 Cloudflare R2（`rovon-media` 桶，自定义域名 `https://media.rovonglobal.com`，已配置 CORS 与 `immutable` 缓存头），`rovonglobal.com` DNS 托管在 Cloudflare 免费版（Vercel 相关 A/CNAME 保持灰云仅 DNS）；私有单据 PDF 与订单水单留在 Supabase `trade-document-files` 私有桶。
 - 正式对客画册使用 `https://catalog.rovonglobal.com/c/<token>`。Vercel 项目已绑定该子域，Production 配置为 `CATALOG_PUBLIC_ORIGIN=https://catalog.rovonglobal.com`。重建环境时先绑定并验证 DNS、HTTPS，再设置变量并部署。旧域名下相同的 `/c/…` 路径继续由同一应用处理。在本地留空该变量，分享链接使用打开后台时的站点地址。[上线记录](CHANGELOG.md#2026-12-12--工厂展厅和预设长期手册)
 - 生产发布先完成 Supabase 迁移，再推送 `main`。部署完成后核对正式域名、登录保护、看板汇总和产品手册入口，确认无效对客画册链接显示失效提示。收款、发货、附件和外贸单据的写入回归用隔离数据验证。
 - 首次发客前，在「品牌与模板设置」保存带国家区号的业务 WhatsApp 号码，按需上传 Cason 头像和工厂现场照。在「常用手册预设」预览并发布一份手册，复制正式链接，在手机上核对选品清单和 WhatsApp 对话是否正确带入货号与数量。[画册操作与验收](docs/PRODUCT_CATALOG.md#配置展厅与验证询价)

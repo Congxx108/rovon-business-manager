@@ -2,6 +2,15 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-15 — Phase 1A：公开商品图床迁至 Cloudflare R2 CDN、画册直连加速与渐进渲染
+
+- **Cloudflare R2 公开图床与零依赖 S3v4 管线**（`8f6d296`、`9434589`）：
+  - 新增 `src/lib/catalog/r2Storage.js`（零第三方依赖 AWS SigV4 上传/HEAD/删除，默认写入 `Cache-Control: public, max-age=31536000, immutable`）；`factoryRepository.js` 升级为 Supabase 与 R2 **双读单写**，配置 `R2_*` 环境变量后新图自动并行写入原图 + `_t.jpg`（520px）+ `_f.jpg`（1200px）至 R2，删款同步清理三规格；私有单据 PDF 与订单水单（`trade-document-files`）保留在 Supabase 私有桶。
+  - 新增幂等迁移脚本 `scripts/catalog/migrate-images-to-r2.mjs` 与契约回归 `npm run test:r2-storage`；线上已开通 Cloudflare R2 桶 `rovon-media`（APAC + CORS）、将 `rovonglobal.com` DNS 平滑迁至 Cloudflare 免费版并绑定自定义域名 `https://media.rovonglobal.com`，完成全部 **849 个存量文件 + 78 张尾货补齐 156 个 `_t/_f` 规格图**（共 1,005 对象）同步与 **304 / 304 款** `factory_products` 无停机切流（保留 Supabase 历史桶以便随时回滚）。
+- **对客画册直连 R2 CDN 与 1,000 款规模提速**：
+  - `catalogShareResolver.js` 与 `/c/[token]` 前端在通过访问校验后直接下发入选款式的 `mediaBaseUrl` + `imageKeys`，产品卡片、详情抽屉、选品车与 Canvas 长图导出直连 `media.rovonglobal.com` 边缘缓存（消除 Vercel 函数代理与 DB 查图开销；未迁旧图与本地测试自动回退 `/api/share/[token]/image`）；画册网格新增 48 款分批渐进渲染（`IntersectionObserver` 自动加载）。
+  - `catalogAssetUrl.js` 及后台列表组件（产品库、尾货专区、选款器、动销分析、排序与询盘面板）直连 CDN 并默认加载 24 KB `_t.jpg` 缩略图。
+
 ## 2026-12-14 — P3 生产迁移上线、SQL 需求聚合下推与旧版尾货后端彻底清理
 
 - **生产库迁移落地**：生产库已应用迁移 #30（`20261214150000_catalog_inquiries.sql`）与迁移 #31（`20261214160000_showroom_sku_demand_rpc.sql`），展厅 `#INQ-XXXX` 选品单正式落库并启用数据库级需求聚合。
