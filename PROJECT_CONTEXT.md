@@ -61,7 +61,7 @@
 - `public.refresh_customers_from_orders()`：汇总有效订单更新客户统计，保留零订单意向客户并在首单时按 `customer_key` 原地转正。
 - `public.customer_match_key(contact, name, country)`：统一匹配键（优先 `contact`，否则 `name + country`）。
 - `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力与跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`）。
-- `public.save_order_with_catalog_items(...)`：事务内原子保存订单头、月度编号与货号明细。
+- `public.save_order_workspace(...)` 是新建和编辑订单的入口。底层调用 `save_order_with_catalog_items()` 保存订单头、月度编号与货号明细，按需通过 `save_order_with_business_links()` 关联客户或 PI。客户统计和来源询盘关联在同一事务内提交。同一新增表单的 `submission_id` 只生成一张订单。
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
@@ -134,9 +134,11 @@
 
 ### 4.4 工厂产品、图像管线与动销
 
+- 后台产品表每批渲染 40 款。分类读取在 React 服务端渲染期间按请求复用，写入前直接读最新版本。选款接口在单次请求内共享分类读取，保存时只批量核对新增或变更的规格。
+
 - **图像与字体打包**：商品上传在浏览器由 `src/lib/catalog/browserImage.js` 压缩至最长边 ≤1600 px JPEG，服务端入库时并行预生成 `_t.jpg`（520px）与 `_f.jpg`（1200px）规格图（配置 Cloudflare R2 后直写 R2 并附带永久不可变缓存头，读取侧保留 Supabase 双读兼容与旧图懒回填，存量迁移脚本见 `scripts/catalog/migrate-images-to-r2.mjs`，存量缩略图回填脚本见 `scripts/catalog/backfill-thumbnails.mjs`）；经营后台列表通过 `catalogAssetUrl.js` 直连 CDN `_t.jpg` 缩略图，对客画册 `/c/[token]` 在完成访问校验后对已迁至 R2 的入选款直连 `media.rovonglobal.com` `_t.jpg`/`_f.jpg`（未迁旧图与本地测试自动回退 `/api/share/[token]/image`），列表采用 48 款分批渐进渲染。整页模板服务端缩放至 1800 × 2400 px；材质纹理生成 810 × 160 px PNG。`next.config.ts` 显式追踪 `assets/fonts`、`assets/textures`、`assets/trade-documents` 与 sharp 运行时文件（供工厂 PDF、分享水印 PDF、单据 PDF 使用，字体/纹理/底板均带模块级 Buffer 缓存）。
 - **尾货业务线 (`businessLine = 'clearance'`)**：与常规工厂款共用 `factory_products` 表、图像预生成 `_t/_f` CDN、预设/分享展厅 `/c/[token]` 与 `CatalogPicker` 选款；业务层按 `businessLine` 隔离：尾货走极速批量传图 + 轻量 `ROVON-NNN` 流水号（不占用工厂永久 `factory_sku_ledger` 与品类材质校验），常规工厂产品库、工厂出册默认筛选与结构统计均默认仅统计 `factory`，发布尾货画册时可在「在线画册与分享」一键切换至「尾货专区」。
-- **款号动销**：统一库通过 `factory_sales_insights_summary()` 与 `get_showroom_sku_demand()` 双单 RTT SQL RPC 汇总未取消订单的货号快照、展厅询盘与点击需求（均保留降级分支）；隔离数据源沿用本地聚合。已彻底移除原旧版尾货独立后端（`pdfCatalog.js`、`productsRepository.js`、`settingsRepository.js`、`templateRepository.js`、`localProducts.js`、`localSettings.js`、`catalogThemes.js` 及 `/api/catalog/{products,settings,templates,session}`）。
+- **款号动销**：统一库调用一次 `catalog_sales_dashboard()`，内部复用 `factory_sales_insights_summary()` 和 `get_showroom_sku_demand()`。销售榜展示前 30 个规格，预警单独匹配有需求的商品并按订单去重。缺少新函数和隔离数据源时使用备用聚合逻辑。已彻底移除原旧版尾货独立后端（`pdfCatalog.js`、`productsRepository.js`、`settingsRepository.js`、`templateRepository.js`、`localProducts.js`、`localSettings.js`、`catalogThemes.js` 及 `/api/catalog/{products,settings,templates,session}`）。
 - **批量导入脚本提示**：`scripts/catalog/import-factory-table.mjs` 仅适配旧独立源模式，统一库日常录入请直接通过「工厂产品库」完成。
 
 ### 4.5 在线画册、展厅与询价
@@ -146,7 +148,7 @@
 - 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsappChannels`（多业务 WhatsApp 号码白名单，含默认主号、默认取后 4 位的 `?wa=` 尾标与换号自动保留的旧尾标别名；自动同步默认主号至 `whatsapp` 兼容 PDF 与旧读取）、`showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。公开画册按 URL `?wa=尾标` 仅下发命中的单个号码，未带参数或非法参数统一回退默认主号，不泄露其余号码。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
 - 对外画册严禁暴露内部「产品名称」（`title`），服务端 `buildPublicSharePayload` 剔除该字段且公开 `label` 不回退 `title`，全页统一展示货号。选品清单与偏好设置以浏览器本地存储保留，按站点与画册区分。对客画册 `/c/[token]` 耦合官网 `rovonglobal.com` 视觉体系（曜石黑/暖石白/香槟金、柔和分层圆角与胶囊筛选、`Instrument Serif` + `Archivo` + `IBM Plex Mono`），提供 `EN/FR/ES/AR` 界面切换（含阿语 RTL）、首屏工厂实证弹窗、排序/价格段/只看已选、双列（货号独占单行 + 双规格卡内切换器）与单列大图切换、混批 MOQ 进度条、单款直询、单品颜色偏好与现货/OEM/可折叠目的地勾选、基于规格重量的预估净重/折叠体积参考，以及前端 Canvas 选品报价长图 PNG 导出。WhatsApp 入口始终生成带原生加粗的精简英文货号询盘（默认混色省略、仅在指定颜色时列明，末尾附参考重量/体积、目的地与 `#shortCode`），并在事件 `meta.waCode` 记录命中尾标；无可用号码时提供复制清单。
 - 工厂产品库支持在列表一键「设为主推 / 取消主推」或编辑页勾选 `isBestSeller`（持久化于 `factory_products.data` JSONB，无需数据库迁移），对客画册按该手动标记展示 `Best Seller` 角标。
-- 画册 Open Graph 元数据使用公开品牌文案与照片，绝对地址沿生产品牌域名配置。识别到的 WhatsApp 和 Meta 预览客户端只得到品牌页面，不读画册数据、不写浏览事件。`HEAD` 在代理层返回无正文响应。普通浏览仍沿用访问校验和成功渲染后的计数。该改动无需数据库迁移。
+- 画册 Open Graph 元数据使用公开品牌文案与照片，绝对地址沿生产品牌域名配置。识别到的 WhatsApp 和 Meta 预览客户端只得到品牌页面，不读画册数据、不写浏览事件。`HEAD` 在代理层返回无正文响应。通过访问校验且已生成画册内容后，`record_catalog_view()` 在同一事务内更新计数和写入浏览事件。限次链接必须先成功核销名额才返回画册，不限次链接可在响应后记录。
 
 ## 5. 回归测试索引
 
@@ -157,6 +159,7 @@
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算
 - `test:business-integrity` — 用隔离数据库验证收款重试、减免、发货、补录跟进、客户转正、重复转单、CSV 回滚和汇总
 - `test:p0-p1` — 用 PGlite 真实执行全部迁移验证 `business_line` 尾货迁入、工厂品类触发器隔离与 `merge_customers` 事务归并，以及应用层 `ROVON-NNN` 自动发号、统计隔离与尾货展厅解析
+- `test:p3-loop` — 访问限次、批量建款与重试、订单防重复提交与事务回滚、客户全景、销售榜外商品、多规格去重及函数权限。
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:r2-storage` — Cloudflare R2 AWS SigV4 上传/HEAD/删除、双读校验、画册直连 CDN stem 映射、后台 `_t.jpg` 缩略图改写与删除联动。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。

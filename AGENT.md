@@ -19,7 +19,7 @@
    - `order_items.catalog_snapshot` 与 `trade_documents.data.items[].catalog_snapshot` 固化成交/报价时的货号、规格与参考价；产品后续改价、下架或删除时历史单据与订单不受影响。
    - 外贸单据的创建、出具、修订、作废独立于订单统计。PI 转单在确认保存时建立订单与来源快照的关联，重复提交返回已有订单。
 4. **客户自动统计与人工字段分离**：
-   - 订单变更后由 `refresh_customers_from_orders()` 刷新统计；修改客户人工跟进字段时不要顺带调用全量刷新。
+   - 新建和编辑订单由 `save_order_workspace()` 在同一事务内调用 `refresh_customer_stats_for_keys()`，只更新受影响的客户。全量重算使用 `refresh_customers_from_orders()`。修改客户人工跟进字段时不要顺带调用全量刷新。
    - 意向未成单客户（`total_orders = 0`）与成交客户共用 `customers` 表，按 `customer_key`（优先联系方式，次选姓名+国家）在首单时原地合并转正。
 5. **纯增量数据库迁移**：
    - 所有库结构改动必须新增 `supabase/migrations/*.sql`，启用 RLS 且仅授予 `service_role`；说明对存量数据的影响。
