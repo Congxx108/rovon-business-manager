@@ -28,10 +28,6 @@ function numberValue(formData: FormData, key: string) {
   return value ? Number(value) : 0;
 }
 
-function redirectWithOrderError(message: string): never {
-  redirect(`/orders/new?error=${encodeURIComponent(message)}`);
-}
-
 function redirectWithEditOrderError(id: string, message: string): never {
   redirect(`/orders/${id}/edit?error=${encodeURIComponent(message)}`);
 }
@@ -99,23 +95,6 @@ function orderItemsSummary(items: ParsedOrderItem[]) {
   };
 }
 
-async function replaceOrderItems(orderId: string, items: ParsedOrderItem[]) {
-  const supabase = getSupabaseAdminClient();
-  const { error: deleteError } = await supabase.from("order_items").delete().eq("order_id", orderId);
-  if (deleteError) throw new Error(deleteError.message);
-
-  const { error: insertError } = await supabase.from("order_items").insert(
-    items.map((item) => ({
-      order_id: orderId,
-      product_line: item.product_line,
-      quantity: item.quantity,
-      sales_amount_rmb: item.sales_amount_rmb,
-      sort_order: item.sort_order,
-    })),
-  );
-  if (insertError) throw new Error(insertError.message);
-}
-
 async function saveCatalogOrder(
   id: string | null,
   values: Record<string, unknown>,
@@ -168,14 +147,16 @@ async function saveCatalogOrder(
     p_order: values,
     p_items: items.map((item, index) => ({ ...item, id: existingIds[index], catalog_snapshot: snapshots[index] ?? null })),
   };
-  const { data, error } = sourceId || customerId || formData.has("customer_id")
-    ? await supabase.rpc("save_order_with_business_links", {
-      ...argumentsToSave,
-      p_customer_id: customerId,
-      p_source_pi_id: sourceId,
-      p_source_pi_revision: sourceId ? Number(textValue(formData, "source_pi_revision")) : null,
-    })
-    : await supabase.rpc("save_order_with_catalog_items", argumentsToSave);
+  const inquiryId = !id ? textValue(formData, "source_inquiry_id") : null;
+  const { data, error } = await supabase.rpc("save_order_workspace", {
+    ...argumentsToSave,
+    p_set_links: Boolean(sourceId || formData.has("customer_id")),
+    p_customer_id: customerId,
+    p_source_pi_id: sourceId,
+    p_source_pi_revision: sourceId ? Number(textValue(formData, "source_pi_revision")) : null,
+    p_inquiry_id: inquiryId,
+    p_submission_id: id ? null : textValue(formData, "submission_id"),
+  });
   if (error) throw new Error(error.message);
   if (!data?.id) throw new Error("未返回订单 ID");
   return data as { id: string; order_no: string; alreadyConverted?: boolean };
@@ -213,12 +194,6 @@ function parseOrderSubmission(
   return {
     items,
     shipping,
-    customerTarget: {
-      customerId: textValue(formData, "customer_id"),
-      contact,
-      customerName: customerName ?? contact,
-      country,
-    },
     payload: {
       order_no: textValue(formData, "order_no"),
       order_date: orderDate,
@@ -247,43 +222,22 @@ function failOrderValidation(message: string): never {
 
 export async function createOrderAction(_prevState: OrderFormState, formData: FormData): Promise<OrderFormState> {
   await requireUser();
-  const supabase = getSupabaseAdminClient();
   let parsed: ReturnType<typeof parseOrderSubmission>;
   try {
     parsed = parseOrderSubmission(formData, failOrderValidation, true);
   } catch (error) {
     return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
   }
-  const { items, shipping, customerTarget, payload } = parsed;
+  const { items, shipping, payload } = parsed;
 
   let insertedOrder: { id: string; order_no: string; alreadyConverted?: boolean };
   try {
-    if (formData.has("item_catalog_choice") || formData.has("source_pi_id") || formData.has("customer_id")) {
-      insertedOrder = await saveCatalogOrder(null, payload, items, formData);
-    } else {
-      const { data, error } = await supabase.from("orders").insert(payload).select("id,order_no").single();
-      if (error) throw new Error(error.message);
-      if (!data?.id) throw new Error("未返回订单 ID");
-      insertedOrder = data;
-      await replaceOrderItems(insertedOrder.id, items);
-    }
+    insertedOrder = await saveCatalogOrder(null, payload, items, formData);
   } catch (error) {
     return { error: "订单保存失败：" + (error instanceof Error ? error.message : "未知错误") };
   }
 
   if (insertedOrder.alreadyConverted) redirect(`/orders/${insertedOrder.id}/edit`);
-  await refreshCustomersFromOrders([customerTarget]);
-
-  const sourceInquiryId = textValue(formData, "source_inquiry_id");
-  if (sourceInquiryId && isItemId(sourceInquiryId)) {
-    try {
-      const { updateCatalogInquiry } = await import("@/lib/catalog/catalogInquiryRepository");
-      await updateCatalogInquiry(sourceInquiryId, { status: "ordered", linkedOrderId: insertedOrder.id });
-    } catch {
-      // Non-blocking: inquiry status update should never fail saving an order.
-    }
-  }
-
   invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");
@@ -304,123 +258,19 @@ export async function createOrderAction(_prevState: OrderFormState, formData: Fo
 
 export async function updateOrderAction(id: string, _prevState: OrderFormState, formData: FormData): Promise<OrderFormState> {
   await requireUser();
-  const supabase = getSupabaseAdminClient();
   let parsed: ReturnType<typeof parseOrderSubmission>;
   try {
     parsed = parseOrderSubmission(formData, failOrderValidation);
   } catch (error) {
     return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
   }
-  const { items, shipping, customerTarget, payload } = parsed;
-  const { data: previousOrder } = await supabase
-    .from("orders")
-    .select("customer_id,contact,customer_name,country")
-    .eq("id", id)
-    .maybeSingle();
-
+  const { items, shipping, payload } = parsed;
   try {
-    if (formData.has("item_catalog_choice") || formData.has("customer_id")) {
-      await saveCatalogOrder(id, payload, items, formData);
-    } else {
-      const { error } = await supabase.from("orders").update(payload).eq("id", id);
-      if (error) throw new Error(error.message);
-      await replaceOrderItems(id, items);
-    }
+    await saveCatalogOrder(id, payload, items, formData);
   } catch (error) {
     return { error: "订单更新失败：" + (error instanceof Error ? error.message : "未知错误") };
   }
 
-  await refreshCustomersFromOrders([
-    ...(previousOrder ? [{
-      customerId: previousOrder.customer_id,
-      contact: previousOrder.contact,
-      customerName: previousOrder.customer_name,
-      country: previousOrder.country,
-    }] : []),
-    { ...customerTarget, customerId: customerTarget.customerId ?? previousOrder?.customer_id },
-  ]);
-  invalidateDataTags("orders", "customers");
-  revalidatePath("/orders");
-  revalidatePath("/customers");
-  revalidatePath("/dashboard");
-  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
-  redirect(`/orders/${id}/edit?saved=1${warning}`);
-}
-
-export async function createOrder(formData: FormData) {
-  await requireUser();
-  const supabase = getSupabaseAdminClient();
-  const { items, shipping, customerTarget, payload } = parseOrderSubmission(formData, redirectWithOrderError, true);
-
-  let insertedOrder: { id: string; order_no: string; alreadyConverted?: boolean };
-  try {
-    if (formData.has("item_catalog_choice") || formData.has("source_pi_id") || formData.has("customer_id")) {
-      insertedOrder = await saveCatalogOrder(null, payload, items, formData);
-    } else {
-      const { data, error } = await supabase.from("orders").insert(payload).select("id,order_no").single();
-      if (error) throw new Error(error.message);
-      if (!data?.id) throw new Error("未返回订单 ID");
-      insertedOrder = data;
-      await replaceOrderItems(insertedOrder.id, items);
-    }
-  } catch (error) {
-    redirectWithOrderError("订单保存失败：" + (error instanceof Error ? error.message : "未知错误"));
-  }
-
-  if (insertedOrder.alreadyConverted) redirect(`/orders/${insertedOrder.id}/edit`);
-  await refreshCustomersFromOrders([customerTarget]);
-
-  invalidateDataTags("orders", "customers");
-  revalidatePath("/orders");
-  revalidatePath("/customers");
-  revalidatePath("/dashboard");
-  const sourceId = textValue(formData, "source_pi_id");
-  if (sourceId) {
-    revalidatePath(`/trade-documents/${sourceId}`);
-    redirect(`/orders/${insertedOrder.id}/edit?saved=1`);
-  }
-  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
-  const savedOrderNo = `&savedOrderNo=${encodeURIComponent(insertedOrder.order_no)}`;
-  if (textValue(formData, "after_save") === "orders") {
-    redirect(`/orders?saved=1${savedOrderNo}${warning}`);
-  }
-  redirect(`/orders/new?saved=1${savedOrderNo}${warning}`);
-}
-
-export async function updateOrder(id: string, formData: FormData) {
-  await requireUser();
-  const supabase = getSupabaseAdminClient();
-  const { items, shipping, customerTarget, payload } = parseOrderSubmission(
-    formData,
-    (message) => redirectWithEditOrderError(id, message),
-  );
-  const { data: previousOrder } = await supabase
-    .from("orders")
-    .select("customer_id,contact,customer_name,country")
-    .eq("id", id)
-    .maybeSingle();
-
-  try {
-    if (formData.has("item_catalog_choice") || formData.has("customer_id")) {
-      await saveCatalogOrder(id, payload, items, formData);
-    } else {
-      const { error } = await supabase.from("orders").update(payload).eq("id", id);
-      if (error) throw new Error(error.message);
-      await replaceOrderItems(id, items);
-    }
-  } catch (error) {
-    redirectWithEditOrderError(id, "订单更新失败：" + (error instanceof Error ? error.message : "未知错误"));
-  }
-
-  await refreshCustomersFromOrders([
-    ...(previousOrder ? [{
-      customerId: previousOrder.customer_id,
-      contact: previousOrder.contact,
-      customerName: previousOrder.customer_name,
-      country: previousOrder.country,
-    }] : []),
-    { ...customerTarget, customerId: customerTarget.customerId ?? previousOrder?.customer_id },
-  ]);
   invalidateDataTags("orders", "customers");
   revalidatePath("/orders");
   revalidatePath("/customers");

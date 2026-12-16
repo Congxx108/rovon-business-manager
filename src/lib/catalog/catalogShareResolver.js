@@ -50,11 +50,15 @@ export async function resolveShareProducts(share) {
     readFactoryOrder(),
   ]);
   const settings = { ...rawSettings, catalogOrder };
+  return resolveCandidates(share, allProducts, settings, share.productIds || [], true);
+}
+
+function resolveCandidates(share, allProducts, settings, selectedIds, orderedCatalog) {
   const registry = taxonomyOf(settings);
 
   let matched = [];
   if (share.source === 'selected') {
-    const inspected = inspectFactorySelection(allProducts, share.productIds || [], registry);
+    const inspected = inspectFactorySelection(allProducts, selectedIds, registry);
     matched = inspected.items;
   } else {
     let filters;
@@ -83,7 +87,7 @@ export async function resolveShareProducts(share) {
     });
   }
 
-  const ordered = sortFactoryProductsForCatalog(matched, settings).filter(
+  const ordered = (orderedCatalog ? sortFactoryProductsForCatalog(matched, settings) : matched).filter(
     p => p.listed && !p.deletionPending && p.mainImage
   );
 
@@ -130,49 +134,7 @@ export async function resolveShareProductsByIds(share, requestedIds = []) {
     candidateIds.length ? readFactoryProductsByIds(candidateIds) : Promise.resolve([]),
     readFactorySettings(),
   ]);
-  const settings = { ...rawSettings };
-  const registry = taxonomyOf(settings);
-
-  let matched = [];
-  if (share.source === 'selected') {
-    const inspected = inspectFactorySelection(fetched, candidateIds, registry);
-    matched = inspected.items;
-  } else {
-    let filters;
-    try {
-      filters = normalizeFactoryFilters(share.filters ?? false, registry);
-    } catch {
-      throw Object.assign(new Error('分享范围已失效，请重新创建链接。'), { status: 422, code: 'SHARE_SCOPE_UNAVAILABLE' });
-    }
-    matched = selectCatalogProducts(fetched, filters, registry);
-  }
-
-  if (share.quoteSnapshot) {
-    const { prices, plan } = share.quoteSnapshot;
-    settings.currencies = [plan.primary, plan.secondary];
-    matched = matched.flatMap(product => {
-      if (!Object.hasOwn(prices, product.id)) return [];
-      const stored = prices[product.id];
-      const variants = product.variants.flatMap((variant, index) => {
-        const key = quoteVariantKey(variant, index);
-        return Object.hasOwn(stored, key) ? [{ ...variant, priceCny: stored[key] }] : [];
-      });
-      return variants.length ? [{ ...product, variants }] : [];
-    });
-  }
-
-  const valid = matched.filter(p => p.listed && !p.deletionPending && p.mainImage);
-  const selection = share.currencies && share.currencies.primary && share.currencies.secondary
-    ? share.currencies
-    : DEFAULT_CURRENCY_SELECTION;
-  let currencyPlan;
-  try {
-    currencyPlan = share.quoteSnapshot?.plan || resolveCurrencyPlan(settings, selection, valid);
-  } catch {
-    currencyPlan = resolveCurrencyPlan(settings, DEFAULT_CURRENCY_SELECTION, valid);
-  }
-
-  return { products: valid, settings, registry, currencyPlan };
+  return resolveCandidates(share, fetched, { ...rawSettings }, candidateIds, false);
 }
 
 export async function buildPublicSharePayload(share, options = {}) {

@@ -8,7 +8,7 @@ import {
   buildFactorySalesInsights,
   buildShowroomConversionInsights,
   type SkuOrderItemInput,
-  type TopSkuInsight,
+  salesByProduct,
 } from "@/lib/sku-analytics";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
@@ -29,31 +29,26 @@ export async function GET(request: Request) {
   const slowDaysThreshold = Number.isFinite(daysRaw) && daysRaw >= 7 && daysRaw <= 365 ? daysRaw : 60;
 
   try {
-    const [products, demand] = await Promise.all([
-      readFactoryProducts().catch(() => []),
-      readShowroomSkuDemand().catch(() => ({ totalInquiries: 0, totalProductClicks: 0, items: [] })),
-    ]);
-
     if (getDataSource() === "unified" && isSupabaseConfigured()) {
-      const result = await getSupabaseAdminClient().rpc("factory_sales_insights_summary", {
+      const result = await getSupabaseAdminClient().rpc("catalog_sales_dashboard", {
         p_today: hongKongToday(),
         p_slow_days: slowDaysThreshold,
       });
       if (!result.error && result.data) {
-        const base = result.data as { topSkus?: TopSkuInsight[] };
+        const { products, demand, summary, sales } = result.data;
         const showroom = buildShowroomConversionInsights({
-          products,
-          topSkus: Array.isArray(base.topSkus) ? base.topSkus : [],
+          products, sales,
           demandItems: demand.items,
           totalInquiries: demand.totalInquiries,
           totalProductClicks: demand.totalProductClicks,
         });
-        return NextResponse.json({ ok: true, insights: { ...result.data, ...showroom } });
+        return NextResponse.json({ ok: true, insights: { ...summary, ...showroom } });
       }
       if (result.error && result.error.code !== "PGRST202" && result.error.code !== "42883") {
         throw new Error(result.error.message);
       }
     }
+    const [products, demand] = await Promise.all([readFactoryProducts(), readShowroomSkuDemand()]);
     const orderItemsInput: SkuOrderItemInput[] = [];
 
     let eligibleItems = 0;
@@ -92,7 +87,7 @@ export async function GET(request: Request) {
     });
     const showroom = buildShowroomConversionInsights({
       products,
-      topSkus: insights.topSkus,
+      sales: salesByProduct(orderItemsInput),
       demandItems: demand.items,
       totalInquiries: demand.totalInquiries,
       totalProductClicks: demand.totalProductClicks,

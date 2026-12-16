@@ -42,15 +42,32 @@ export async function readLocalSkuLedger(products) {
   }
   return ledger;
 }
-export async function readFactoryProducts() {
-  if (!isSupabaseMode()) return readJson('factory-products.json', []);
+async function productRows(select, where = '') {
   const rows = [];
   for (let offset = 0; ; offset += 500) {
-    const page = await readTable('factory_products', `select=*&order=created_at.desc,id.desc&limit=500&offset=${offset}`);
+    const page = await readTable('factory_products', `select=${select}${where}&order=created_at.desc,id.desc&limit=500&offset=${offset}`);
     rows.push(...page);
-    if (page.length < 500) return rows.map(fromRow);
+    if (page.length < 500) return rows;
   }
 }
+export async function readFactoryProducts(line = 'all') {
+  if (!['factory', 'clearance', 'all'].includes(line)) throw new Error('业务线无效。');
+  if (isSupabaseMode()) {
+    try {
+      return (await productRows('*', line === 'all' ? '' : '&business_line=eq.' + line)).map(fromRow);
+    } catch (err) {
+      if (line === 'all' || !isMissingBusinessLineCol(err)) throw err;
+    }
+  }
+  const all = isSupabaseMode() ? (await productRows('*')).map(fromRow) : await readJson('factory-products.json', []);
+  return line === 'all' ? all : all.filter(p => (p.businessLine || 'factory') === line);
+}
+
+export async function readProductCategories() {
+  if (isSupabaseMode()) return productRows('category,material');
+  return (await readFactoryProducts()).map(({ category, material }) => ({ category, material }));
+}
+
 export async function readFactoryProductById(id) {
   if (!id || typeof id !== 'string') return null;
   if (!isSupabaseMode()) {
@@ -110,14 +127,54 @@ function validShowroomPhoto(url) {
   const { url: origin, productsBucket } = getSupabaseConfig();
   return url === `${origin}/storage/v1/object/public/${productsBucket}/factory/${name}`;
 }
-export async function saveFactoryProduct(input, id = '') {
+export async function saveClearanceBatch(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 20 || new Set(items.map(x => x.id)).size !== items.length) {
+    throw new Error('每批需要 1 至 20 个不同的录入编号。');
+  }
+  const rows = items.map(({ id, image, priceCny, stockQty }) => {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) || !validImage(image)) throw new Error('录入编号或图片无效。');
+    const data = normalizeFactoryProduct({ businessLine: 'clearance', mainImage: image, images: [image], priceCny, stockQty }, null, null);
+    return { ...data, id, imageHistory: [image] };
+  });
+  if (isSupabaseMode()) {
+    const res = await supabaseFetch('/rest/v1/rpc/insert_clearance_batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_items: rows }),
+    });
+    return (await res.json()).map(fromRow);
+  }
+  return locked(async () => {
+    const products = await readFactoryProducts();
+    const saved = rows.map(row => {
+      const existing = products.find(p => p.id === row.id);
+      if (existing) {
+        if (existing.businessLine !== 'clearance' || existing.mainImage !== row.mainImage) throw new Error('录入编号冲突。');
+        return existing;
+      }
+      const now = nextTimestamp();
+      const product = { ...row, sku: nextClearanceSku(products), createdAt: now, updatedAt: now };
+      products.unshift(product);
+      return product;
+    });
+    await writeJson('factory-products.json', products);
+    return saved;
+  });
+}
+
+export async function saveFactoryProduct(input, id = '', existing) {
   return locked(async () => {
     const issue = input.issueSku === true;
     const issueOnCreate = issue && !id;
     const requestId = issueOnCreate ? String(input.issueRequestId || '').toLowerCase() : '';
     if (issueOnCreate && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId)) throw new Error('发号请求标识无效，请重新打开新增产品。');
-    const products = await readFactoryProducts();
-    const previous = id || requestId ? products.find(p => p.id === (id || requestId)) : null;
+    const remote = isSupabaseMode();
+    const [products, stored, pending, config] = remote ? await Promise.all([
+      input.businessLine === 'clearance' && !input.sku ? productRows('id,sku') : [],
+      existing ?? (id || requestId ? readFactoryProductById(id || requestId) : null),
+      input.businessLine === 'clearance' ? [] : productRows('data', '&data->>deletionPending=eq.true'),
+      input.businessLine === 'clearance' ? null : readFactorySettings(),
+    ]) : [await readFactoryProducts(), null, []];
+    const previous = remote ? stored : products.find(p => p.id === (id || requestId));
+    // The database enforces upper(sku) uniqueness even across concurrent writes.
     if (id && !previous) throw Object.assign(new Error('产品不存在。'), { status: 404 });
     if (previous?.deletionPending) throw Object.assign(new Error('该款正在永久删除，请完成删除后再操作。'), { status: 409 });
     if (issue && previous?.numbered && previous.category === input.category) return previous;
@@ -127,7 +184,7 @@ export async function saveFactoryProduct(input, id = '') {
     if (isClearance) {
       const fields = normalizeFactoryProduct({ ...input, businessLine: 'clearance', sku: input.sku ?? previous?.sku ?? '' }, null, previous);
       if (!fields.sku) fields.sku = nextClearanceSku(products);
-      if (fields.sku && products.some(p => p.id !== id && p.sku.toUpperCase() === fields.sku)) {
+      if (fields.sku && products.some(p => p.id !== id && String(p.sku || "").toUpperCase() === fields.sku)) {
         throw Object.assign(new Error('尾货编号重复（忽略大小写），请核对原款。'), { status: 409 });
       }
       if (fields.images.some(url => !validImage(url))) throw new Error('图片必须通过本系统上传。');
@@ -152,7 +209,7 @@ export async function saveFactoryProduct(input, id = '') {
         throw e;
       }
     }
-    const settings = await readFactorySettings();
+    const settings = config ?? await readFactorySettings();
     const registry = taxonomyOf(settings), numbering = factoryNumberingEnabled(registry);
     const category = factoryNumberingCategory(registry, input.category);
     const fields = normalizeFactoryProduct({ ...input, sku: input.sku ?? previous?.sku ?? '', gender: input.gender ?? previous?.gender ?? 'male' }, settings, previous);
@@ -165,10 +222,10 @@ export async function saveFactoryProduct(input, id = '') {
     const locksSpecs = wasLocked || (fields.listed && (issue || previous?.numbered === true));
     if (wasLocked && (fields.variantType !== previous.variantType || fields.variants.length !== previous.variants.length)) throw new Error('已上架或已确认的规格类型和数量已锁定。');
     if (locksSpecs && !validFactorySpecs(fields)) throw new Error('请先确认规格类型，并将两条规格分别绑定 -1 和 -2。');
-    if (fields.sku && products.some(p => p.id !== id && p.sku.toUpperCase() === fields.sku)) throw Object.assign(new Error('货号重复（忽略大小写），请核对原款。'), { status: 409 });
+    if (fields.sku && products.some(p => p.id !== id && String(p.sku || "").toUpperCase() === fields.sku)) throw Object.assign(new Error('货号重复（忽略大小写），请核对原款。'), { status: 409 });
     if (fields.colors.some(k => !settings.colors.some(c => c.key === k))) throw new Error('请选择颜色库中的有效颜色。');
     if (fields.images.some(url => !validImage(url))) throw new Error('图片必须通过本系统上传。');
-    const reserved = new Set(products.filter(p => p.deletionPending).flatMap(productImages));
+    const reserved = new Set((remote ? pending.map(row => row.data) : products.filter(p => p.deletionPending)).flatMap(productImages));
     const existingImages = new Set(productImages(previous));
     if (fields.images.some(url => reserved.has(url) && !existingImages.has(url))) throw new Error('图片属于正在删除的款式，不能重新关联。');
     if (fields.variants.some(v => v.image && !fields.images.includes(v.image))) throw new Error('规格图片必须属于当前款式。');
@@ -313,8 +370,8 @@ export async function deleteFactoryProducts(items) {
     for (const item of items) {
       let p;
       try {
-        const products = await readFactoryProducts();
-        p = products.find(x => x.id === item.id);
+        const products = isSupabaseMode() ? [] : await readFactoryProducts();
+        p = isSupabaseMode() ? await readFactoryProductById(item.id) : products.find(x => x.id === item.id);
         if (!p) throw new Error('产品不存在，请刷新列表。');
         if (p.updatedAt !== item.updatedAt) throw new Error('该款已被其他窗口更新，请刷新后重新选择。');
         // Keep the original product only while cleanup is incomplete. This is not
@@ -391,18 +448,18 @@ export async function uploadFactoryImage(file) {
   await writeFile(path.join(root(), 'public/uploads', name), bytes);
   return `/uploads/${name}`;
 }
-export async function readFactorySettings() {
+export async function readFactorySettings(taxonomyPromise = readTaxonomySettings()) {
   let registry, saved, updatedAt = null;
   if (isSupabaseMode()) {
     const [taxonomy, rows] = await Promise.all([
-      readTaxonomySettings(),
+      taxonomyPromise,
       readTable('catalog_settings', 'select=settings,updated_at&id=eq.factory%3Aglobal&limit=1'),
     ]);
     registry = taxonomy.registry;
     saved = rows[0]?.settings; updatedAt = rows[0]?.updated_at ?? null;
   } else {
     const [taxonomy, localSaved] = await Promise.all([
-      readTaxonomySettings(),
+      taxonomyPromise,
       readJson('factory-settings.json', null),
     ]);
     registry = taxonomy.registry;
@@ -445,7 +502,7 @@ export async function saveFactorySettings(input) {
       return { key: c.key, zh: String(c.zh).slice(0, 20), en, hex: c.hex };
     });
     if (new Set(colors.map(c => c.key)).size !== colors.length) throw new Error('颜色 key 不能重复。');
-    const products = await readFactoryProducts();
+    const products = isSupabaseMode() ? await productRows('colors:data->colors') : await readFactoryProducts();
     if (products.some(p => p.colors.some(k => !colors.some(c => c.key === k)))) throw new Error('不能移除已被产品使用的颜色。');
     const appearance = validateAppearance({ ...previous, ...input,
       typography: { ...previous.typography, ...input.typography, roles: { ...previous.typography.roles, ...input.typography?.roles } },

@@ -14,7 +14,7 @@ export const PATCH = withCatalogAuth(async (request, context) => {
       const patch = body.action === 'status'
         ? { listed: body.listed === true }
         : { isBestSeller: body.isBestSeller === true };
-      return await saveFactoryProduct({ ...previous, ...patch, updatedAt: body.updatedAt }, id);
+      return await saveFactoryProduct({ ...previous, ...patch, updatedAt: body.updatedAt }, id, previous);
     }
     return await saveFactoryProduct(body, id);
   } catch (e) {

@@ -55,12 +55,14 @@ export async function readConvertedPiOrder(id: string) {
   }
   return data;
 }
-export async function readVersions(id: string): Promise<TradeVersion[]> {
-  const { data, error } = await getSupabaseAdminClient()
+export async function readVersions(id: string, version?: number) {
+  let query = getSupabaseAdminClient()
     .from("trade_document_versions")
-    .select("*")
+    .select("id,version,document_id,document_no,created_at,document_type,pdf_path")
     .eq("document_id", requireUuid(id))
     .order("version", { ascending: false });
+  if (version !== undefined) query = query.eq("version", version).limit(1);
+  const { data, error } = await query;
   if (error) throw new Error(`单据历史读取失败：${error.message}`);
-  return data as TradeVersion[];
+  return data as Pick<TradeVersion, "id" | "version" | "document_id" | "document_no" | "created_at" | "document_type" | "pdf_path">[];
 }

@@ -68,7 +68,7 @@ export async function getPendingShippingCount(): Promise<number | null> {
   return getCachedPendingShippingCount();
 }
 
-export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]> & { count: number }> {
+export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]> & { count: number; repeatIds?: Set<string> }> {
   if (!isSupabaseConfigured()) return { ...emptyResult([]), count: 0 };
 
   const supabase = getSupabaseAdminClient();
@@ -86,6 +86,20 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
   const pendingShipping = cleanFilter(filters.pendingShipping);
   const pendingBalance = cleanFilter(filters.pendingBalance);
   const search = cleanFilter(filters.search);
+
+  const pattern = search ? "%" + search.replace(/[\\%_]/g, match => "\\" + match) + "%" : undefined;
+  const { data: page, error: rpcError } = await supabase.rpc("order_list_page", {
+    p_filters: {
+      country, productLine, shippingStatus, pendingShipping, pendingBalance, pattern,
+      month: month ? month + "-01" : undefined, until: month ? nextMonth(month) : undefined,
+      ready: filters.ready, shippedUnpaid: filters.shippedUnpaid,
+    },
+    p_offset: offset, p_limit: limit, p_pending: [...PENDING_SHIPPING_STATUSES],
+  });
+  if (!rpcError && page) return { ...emptyResult(page.rows), count: page.total, repeatIds: new Set<string>(page.repeatIds) };
+  if (rpcError && !["PGRST202","42883"].includes(rpcError.code)) {
+    return { ...emptyResult([], rpcError.message), count: 0 };
+  }
 
   if (country) query = query.eq("country", country);
   if (productLine) query = query.eq("product_line", productLine);
@@ -122,6 +136,14 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
   if (error) return { ...emptyResult([], error.message), count: 0 };
   const rows = (data ?? []) as Order[];
   return { ...emptyResult(rows), count: count ?? rows.length };
+}
+
+export async function getOrderOptions() {
+  const { data, error } = await getSupabaseAdminClient().from("orders")
+    .select("id,order_no,customer_name")
+    .order("order_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
+  if (error) throw new Error("关联订单加载失败，请重试");
+  return { data: data ?? [] };
 }
 
 export async function getOrderById(id: string): Promise<DataResult<Order | null>> {
@@ -437,7 +459,30 @@ export type CustomerPanoramicData = {
   shareLinks: CustomerShareRecord[];
 };
 
-export async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Promise<CustomerPanoramicData> {
+export async function getCustomerWorkspace(id: string) {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await getSupabaseAdminClient().rpc("customer_workspace", { p_id: id });
+  if (error && !["PGRST202", "42883"].includes(error.code)) throw new Error("读取客户资料失败，请重试");
+  if (!error) {
+    if (!data?.customer) return null;
+    const { customerShareSummaries } = await import("@/lib/catalog/catalogShareRepository");
+    const customerResult = emptyResult<Customer>(data.customer);
+    const ordersResult = emptyResult<Order[]>(data.orders ?? []);
+    const followupsResult: Awaited<ReturnType<typeof getCustomerFollowups>> = emptyResult<CustomerFollowup[]>(data.followups ?? []);
+    const panoramic = formatCustomerHistory(customerResult.data, ordersResult.data, data.documents ?? [],
+      data.items ?? [], customerShareSummaries(data.shares ?? [], data.events ?? []));
+    return { customerResult, ordersResult, followupsResult, panoramic };
+  }
+  const customerResult = await getCustomerById(id);
+  if (!customerResult.data) return null;
+  const [ordersResult, followupsResult] = await Promise.all([
+    getOrdersForCustomer(customerResult.data), getCustomerFollowups(id),
+  ]);
+  const panoramic = await getCustomerPanoramicData(customerResult.data, ordersResult.data);
+  return { customerResult, ordersResult, followupsResult, panoramic };
+}
+
+async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Promise<CustomerPanoramicData> {
   if (!isSupabaseConfigured()) {
     return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [] };
   }
@@ -449,7 +494,8 @@ export async function getCustomerPanoramicData(customer: Customer, orders: Order
   const [matchedDocs, orderItems, sharesRaw] = await Promise.all([
     readAllPages<TradeDocument>((from, to) => supabase.rpc("find_customer_trade_documents", { p_customer_id: customer.id }, { count: "exact" })
       .select("*").order("document_date", { ascending: false }).order("id").range(from, to))
-      .catch(async () => {
+      .catch(async error => {
+        if (!/find_customer_trade_documents.*(does not exist|schema cache)|Could not find the function.*find_customer_trade_documents/i.test(error.message)) throw error;
         const docs = await readAllPages<TradeDocument>((from, to) => supabase.from("trade_documents")
           .select("*", { count: "exact" }).order("document_date", { ascending: false }).order("id").range(from, to)).catch(() => []);
         const piIds = new Set(orders.map(order => order.source_pi_id).filter(Boolean));
@@ -471,6 +517,13 @@ export async function getCustomerPanoramicData(customer: Customer, orders: Order
       .catch(() => []),
   ]);
 
+  return formatCustomerHistory(customer, orders, matchedDocs, orderItems, sharesRaw);
+}
+
+function formatCustomerHistory(customer: Customer, orders: Order[], matchedDocs: TradeDocument[], orderItems: OrderItem[],
+  sharesRaw: Awaited<ReturnType<typeof import("@/lib/catalog/catalogShareRepository").listCatalogSharesForCustomer>>): CustomerPanoramicData {
+  const orderById = new Map(orders.map(o => [o.id, o]));
+  const contactKey = buildCustomerMatchKey(customer.contact);
   const quoteHistory: CustomerQuoteRecord[] = [];
   for (const doc of matchedDocs) {
     if (doc.document_type === "packing" || doc.status === "void") continue;
@@ -812,7 +865,14 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     const supabase = getSupabaseAdminClient();
   const today = hongKongToday();
   const dueCutoff = addDays(today, 7);
-  const [summaryResult, customersResult, dueFollowResult] = await Promise.all([
+  const shipping = () => supabase.from("orders").select("*")
+    .eq("is_refund_or_cancelled", false).in("shipping_status", [...PENDING_SHIPPING_STATUSES])
+    .order("order_date").order("id");
+  const balanceQuery = () => supabase.from("orders").select("*")
+    .eq("is_refund_or_cancelled", false).eq("payment_status", "定金").order("order_date").order("id");
+  const riskStates = ["部分发货", "已发货"];
+
+  const [summaryResult, customersResult, dueFollowResult, shippingRows, riskRows, otherRows] = await Promise.all([
     supabase.rpc("business_dashboard_summary", {
       p_from: period.startDate, p_to: period.endDate, p_grain: period.grain, p_today: today,
     }),
@@ -823,9 +883,12 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     supabase.from("customers")
       .select("id,name,contact,country,total_sales_rmb,repurchase_status,next_follow_date,last_follow_date,last_follow_result,remark")
       .lte("next_follow_date", dueCutoff).order("next_follow_date").order("id").limit(10),
+    shipping().limit(10),
+    balanceQuery().in("shipping_status", riskStates).limit(10),
+    balanceQuery().in("shipping_status", ["未发货", "备货中", "无需发货"]).limit(10),
   ]);
   const missingAggregate = summaryResult.error?.code === "PGRST202" || summaryResult.error?.code === "42883";
-  const error = customersResult.error ?? dueFollowResult.error ?? (missingAggregate ? null : summaryResult.error);
+  const error = shippingRows.error ?? riskRows.error ?? otherRows.error ?? customersResult.error ?? dueFollowResult.error ?? (missingAggregate ? null : summaryResult.error);
   if (error) return emptyResult(fallback, error.message);
 
   type Summary = {
@@ -840,30 +903,13 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
   };
 
   const summary = summaryResult.data as Summary | null;
-  const shipping = () => supabase.from("orders").select("*", { count: "exact" })
-    .eq("is_refund_or_cancelled", false).in("shipping_status", [...PENDING_SHIPPING_STATUSES])
-    .order("order_date").order("id");
-  const balanceQuery = () => supabase.from("orders").select("*", { count: "exact" })
-    .eq("is_refund_or_cancelled", false).eq("payment_status", "定金").order("order_date").order("id");
-  const riskStates = ["部分发货", "已发货"];
-
   try {
     const [pendingOrders, pendingBalances, salesRows] = await Promise.all([
       summary
-        ? shipping().limit(10).then(result => {
-            if (result.error) throw new Error(result.error.message);
-            return (result.data ?? []) as Order[];
-          })
+        ? (shippingRows.data ?? []) as Order[]
         : readAllPages<Order>((from, to) => shipping().range(from, to)),
       summary
-        ? Promise.all([
-            balanceQuery().in("shipping_status", riskStates).limit(10),
-            balanceQuery().in("shipping_status", ["未发货", "备货中", "无需发货"]).limit(10),
-          ]).then(results => {
-            const failed = results.find(result => result.error);
-            if (failed?.error) throw new Error(failed.error.message);
-            return results.flatMap(result => result.data ?? []) as Order[];
-          })
+        ? [...(riskRows.data ?? []), ...(otherRows.data ?? [])] as Order[]
         : readAllPages<Order>((from, to) => balanceQuery().range(from, to)),
       summary ? [] : readAllPages<Pick<Order, "order_date" | "country" | "quantity" | "sales_amount_effective_rmb">>((from, to) =>
         supabase.from("orders").select("order_date,country,quantity,sales_amount_effective_rmb", { count: "exact" })

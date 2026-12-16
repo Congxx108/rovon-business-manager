@@ -490,32 +490,19 @@ process.env.CATALOG_DATA_SOURCE = 'supabase';
 process.env.CATALOG_SUPABASE_URL = 'https://share-count-fixture.invalid';
 process.env.CATALOG_SUPABASE_SERVICE_ROLE_KEY = 'test-key';
 try {
-  globalThis.fetch = async (url, { method, headers, body }) => {
+  globalThis.fetch = async (url, { method, body }) => {
     const endpoint = new URL(url);
     assert.equal(endpoint.origin, 'https://share-count-fixture.invalid');
     shareEventRequests.push({ path: endpoint.pathname + endpoint.search, method, body: JSON.parse(body) });
-    if (endpoint.pathname === '/rest/v1/catalog_share_views') {
-      assert.equal(headers.Prefer, 'return=minimal', 'event inserts require no UPDATE permission');
-      return new Response(null, { status: 201 });
-    }
-    return Response.json([]);
+    return Response.json(true);
   };
   const view = await shareRepo.recordShareEvent({ id: fixed.id, viewCount: 3 }, { eventType: 'view' });
-  assert.deepEqual(shareEventRequests, [
-    {
-      path: '/rest/v1/catalog_share_views',
-      method: 'POST',
-      body: {
-        id: view.id, share_id: fixed.id, event_type: 'view', product_id: null,
-        product_sku: null, meta: {}, created_at: view.createdAt,
-      },
-    },
-    {
-      path: `/rest/v1/catalog_share_links?id=eq.${fixed.id}`,
-      method: 'PATCH',
-      body: { view_count: 4, last_viewed_at: view.createdAt },
-    },
-  ]);
+  assert.deepEqual(shareEventRequests, [{
+    path: '/rest/v1/rpc/record_catalog_view', method: 'POST',
+    body: { p_event_id: view.id, p_share_id: fixed.id, p_password_hash: '', p_meta: {} },
+  }]);
+  globalThis.fetch = async () => Response.json(false);
+  assert.equal(await shareRepo.recordShareEvent({ id: fixed.id }, { eventType: 'view' }), null);
 
   for (const [code, status] of [['40001', 500], ['PT409', 409]]) {
     globalThis.fetch = async (url, { method }) => {
@@ -532,7 +519,7 @@ try {
   globalThis.fetch = originalFetch;
   process.env.CATALOG_DATA_SOURCE = 'local';
 }
-console.log('PASS Supabase share views use an append-only insert and update the visit counter');
+console.log('PASS Supabase share views use one atomic RPC and reject exhausted links');
 
 const database = new PGlite();
 try {

@@ -28,9 +28,8 @@ export async function POST(request: Request) {
       function retain(itemId: string, snapshot?: CatalogLine) {
         if (snapshot) retained.set(itemId, [...(retained.get(itemId) ?? []), snapshot]);
       }
-      if (id) (await readDocument(id)).data.items.forEach(item => retain(item.id, item.catalog_snapshot));
-      if (sourceId && sourceId !== id) (await readDocument(sourceId)).data.items
-        .forEach(item => retain(item.id, item.catalog_snapshot));
+      const sources = await Promise.all([...new Set([id, sourceId])].filter((key): key is string => Boolean(key)).map(readDocument));
+      for (const source of sources) source.data.items.forEach(item => retain(item.id, item.catalog_snapshot));
       if (orderId && draft.items.some(item => item.catalog_snapshot && !retained.has(item.id))) {
         const { data: orderItems, error: orderError } = await getSupabaseAdminClient()
           .from("order_items").select("id,catalog_snapshot").eq("order_id", orderId);
@@ -58,23 +57,17 @@ export async function POST(request: Request) {
         p_data: draft,
     };
     const client = getSupabaseAdminClient();
-    const { data, error } = customerId
-      ? await client.rpc("save_trade_document_for_customer", { ...args, p_customer_id: customerId })
-      : await client.rpc("save_trade_document", args);
+    const { data, error } = sourceInquiryId && body.document_type === "pi"
+      ? await client.rpc("save_inquiry_pi", { ...args, p_customer_id: customerId, p_inquiry_id: sourceInquiryId })
+      : customerId
+        ? await client.rpc("save_trade_document_for_customer", { ...args, p_customer_id: customerId })
+        : await client.rpc("save_trade_document", args);
     if (error)
       throw new Error(
         error.code === "23505"
           ? "该类型的单据编号已存在，请使用其他编号"
           : error.message,
       );
-    if (sourceInquiryId && data?.id && body.document_type === "pi") {
-      try {
-        const { updateCatalogInquiry } = await import("@/lib/catalog/catalogInquiryRepository");
-        await updateCatalogInquiry(sourceInquiryId, { status: "quoted", linkedPiId: data.id });
-      } catch {
-        // Non-blocking: inquiry status update should never fail saving a trade document.
-      }
-    }
     return NextResponse.json({ document: data });
   });
 }

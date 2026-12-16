@@ -10,18 +10,16 @@ import {
 } from "@/lib/catalog/sales-selection";
 import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 
-export function CatalogPicker({ open, onClose, onPick }: {
+export function CatalogPicker({ open, onClose, onPick, max = Infinity }: {
   open: boolean;
   onClose: () => void;
-  onPick: (option: CatalogOption, currencies: CatalogCurrencyRate[]) => void;
+  onPick: (options: CatalogOption[], currencies: CatalogCurrencyRate[]) => void;
+  max?: number;
 }) {
-  return open ? createPortal(<CatalogDialog onClose={onClose} onPick={onPick} />, document.body) : null;
-}
-
-function CatalogDialog({ onClose, onPick }: {
-  onClose: () => void;
-  onPick: (option: CatalogOption, currencies: CatalogCurrencyRate[]) => void;
-}) {
+  const [selected, setSelected] = useState<CatalogOption[]>([]);
+  const [multiple, setMultiple] = useState(false);
+  const [limit, setLimit] = useState(40);
+  const [version, setVersion] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -31,13 +29,21 @@ function CatalogDialog({ onClose, onPick }: {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!open) return;
     const element = dialog.current;
     element?.showModal();
+    return () => element?.close();
+  }, [open]);
+
+  const load = open && options === null;
+  useEffect(() => {
+    if (!load) return;
     const controller = new AbortController();
     fetch("/api/catalog/order-options", { signal: controller.signal, cache: "no-store" })
       .then(async response => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "产品库加载失败。");
+        if (controller.signal.aborted) return;
         setOptions(data.options ?? []);
         setCurrencies(Array.isArray(data.currencies) ? data.currencies : []);
       })
@@ -46,11 +52,20 @@ function CatalogDialog({ onClose, onPick }: {
           setError(problem instanceof Error ? problem.message : "产品库加载失败。");
         }
       });
-    return () => {
-      controller.abort();
-      if (element?.open) element.close();
-    };
-  }, []);
+    return () => controller.abort();
+  }, [load, version]);
+
+  function refresh() {
+    setOptions(null);
+    setError("");
+    setSelected([]);
+    setVersion(v => v + 1);
+  }
+  function close() {
+    setSelected([]);
+    setMultiple(false);
+    onClose();
+  }
 
   const categories = useMemo(
     () => Array.from(new Set((options ?? []).map(o => o.category).filter(Boolean))),
@@ -61,6 +76,7 @@ function CatalogDialog({ onClose, onPick }: {
     [options],
   );
 
+  if (!open) return null;
   const key = query.trim().toLowerCase();
   const matching = (options ?? []).filter(option => {
     if (categoryFilter && option.category !== categoryFilter) return false;
@@ -78,19 +94,28 @@ function CatalogDialog({ onClose, onPick }: {
       .some(value => value.toLowerCase().includes(key));
   });
 
-  return (
+  return createPortal(
     <dialog
       ref={dialog}
       aria-labelledby="catalog-picker-title"
       className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-3xl max-h-[86dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-950 shadow-xl backdrop:bg-slate-950/45 sm:p-6"
-      onCancel={event => { event.preventDefault(); onClose(); }}
+      onCancel={event => { event.preventDefault(); close(); }}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-white py-2">
         <div>
           <h2 id="catalog-picker-title" className="text-base font-semibold">从产品库看图选款</h2>
           <p className="mt-0.5 text-xs text-slate-500">支持按货号、下单号、品名搜索，或按品类和材质快速筛选。</p>
         </div>
-        <Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" disabled={!!selected.length} onClick={refresh}>刷新</Button>
+          {max > 1 && <Button type="button" variant="secondary" onClick={() => { setMultiple(!multiple); setSelected([]); }}>
+            {multiple ? "退出多选" : "多选"}
+          </Button>}
+          {multiple && <Button type="button" disabled={!selected.length} onClick={() => { onPick(selected, currencies); close(); }}>
+            添加 {selected.length} 款
+          </Button>}
+          <Button type="button" variant="secondary" onClick={close}>关闭</Button>
+        </div>
       </div>
       <label className="mt-4 block space-y-1 text-sm font-medium">
         <span>搜索货号、下单号或品名</span>
@@ -133,17 +158,23 @@ function CatalogDialog({ onClose, onPick }: {
         matching.length === 0 ? <p className="mt-4 text-sm" role="status">没有找到符合条件的款式。</p> :
         <>
           <p className="mt-3 text-xs text-slate-600" role="status">
-            找到 <strong>{matching.length}</strong> 个规格{matching.length > 40 ? "，显示前 40 个，可继续筛选或搜索" : ""}
+            找到 <strong>{matching.length}</strong> 个规格{multiple ? "，首款填入当前行，其余追加到末尾" : ""}
           </p>
           <ul className="mt-2 divide-y divide-slate-200 rounded-xl border border-slate-200">
-            {matching.slice(0, 40).map(option => (
+            {matching.slice(0, limit).map(option => (
               <li key={catalogChoiceKey(option)}>
                 <button
                   type="button"
                   className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition hover:bg-blue-50 focus-visible:bg-blue-50"
-                  onClick={() => onPick(option, currencies)}
+                  aria-pressed={multiple ? selected.includes(option) : undefined}
+                  disabled={multiple && selected.length >= max && !selected.includes(option)}
+                  onClick={() => {
+                    if (!multiple) return onPick([option], currencies);
+                    setSelected(rows => rows.includes(option) ? rows.filter(x => x !== option) : [...rows, option]);
+                  }}
                 >
                   <div className="flex min-w-0 items-center gap-3">
+                    {multiple && <span className="w-5 text-blue-700">{selected.includes(option) ? "✓" : "○"}</span>}
                     {option.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -185,8 +216,9 @@ function CatalogDialog({ onClose, onPick }: {
               </li>
             ))}
           </ul>
+          {matching.length > limit && <Button type="button" variant="secondary" onClick={() => setLimit(limit + 40)}>加载更多</Button>}
         </>}
-    </dialog>
+    </dialog>, document.body
   );
 }
 

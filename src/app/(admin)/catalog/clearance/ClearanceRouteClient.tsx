@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import ClearanceCatalog from "../ClearanceCatalog";
-import { catalogApi, useCatalogUser } from "../catalog-client-helpers";
+import { useCatalogUser } from "../catalog-client-helpers";
 
 export function ClearanceRouteClient({
   userId,
@@ -19,19 +19,18 @@ export function ClearanceRouteClient({
   useCatalogUser(userId);
   const router = useRouter();
   const [products, setProducts] = useState<any[]>(initialProducts);
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  async function reloadProducts() {
-    setBusy(true);
-    try {
-      setProducts(await catalogApi("/api/catalog/factory/products"));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "刷新尾货失败");
-    } finally {
-      setBusy(false);
-    }
+  function updateProducts(saved: any[], removedId?: string) {
+    setProducts(current => {
+      const changes = new Map(saved.map(product => [product.id, product]));
+      const existing = new Set(current.map(product => product.id));
+      return [
+        ...saved.filter(product => !existing.has(product.id)),
+        ...current.filter(product => product.id !== removedId).map(product => changes.get(product.id) ?? product),
+      ];
+    });
   }
 
   return (
@@ -52,8 +51,8 @@ export function ClearanceRouteClient({
       <ClearanceCatalog
         products={products}
         settings={initialSettings}
-        busy={busy}
-        onProductsChanged={reloadProducts}
+        busy={false}
+        onProductsChanged={updateProducts}
         onOpenClearanceShare={() => router.push("/catalog/shares?line=clearance")}
         onNotice={setNotice}
         onError={setError}

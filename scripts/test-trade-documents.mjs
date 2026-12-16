@@ -307,7 +307,7 @@ const selection = readFixtureModule("src/lib/catalog/sales-selection-server.ts",
   "@/lib/catalog/auth": { requireAuthorizedUser: async () => {
     if (!authorizedForNewCatalog) throw new Error("No catalog permission");
   } },
-  "@/lib/catalog/factoryRepository": { readFactoryProducts: async () => [linkedProduct] },
+  "@/lib/catalog/factoryRepository": { readFactoryProducts: async () => [linkedProduct], readFactoryProductsByIds: async ids => ids.includes(linkedProduct.id) ? [linkedProduct] : [] },
   "@/lib/catalog/factoryTaxonomyRepository": { readTaxonomySettings: async () => ({
     registry: { categories: [{ key: "chest", skuPrefix: "CW", zh: "胸腰包", en: "Chest Bags" }] },
   }) },

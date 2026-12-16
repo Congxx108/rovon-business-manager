@@ -125,6 +125,54 @@ try {
   assert.equal(rpcPrivs.anon_exec, false);
   assert.equal(rpcPrivs.auth_exec, false);
   assert.equal(rpcPrivs.svc_exec, true);
+
+  // Exercise the production functions with real tables, triggers and grants.
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    id: i ? randomUUID() : prodUuidA, businessLine: 'clearance', category: 'clearance',
+    mainImage: '/uploads/' + i + '.jpg', variants: [{ priceCny: 30 }], listed: true,
+  }));
+  await db.query('update catalog_share_links set max_views=1 where id=$1', [share.id]);
+  await db.exec("set role service_role");
+  const batch = async () => (await db.query("select id,sku from public.insert_clearance_batch($1)",[JSON.stringify(rows)])).rows;
+  const first = await batch();
+  assert.equal(new Set(first.map(row => row.sku)).size,20);
+  assert.deepEqual(await batch(),first);
+  const take = async () => (await db.query("select public.record_catalog_view($1,$2,'{}','') ok",[share.id,randomUUID()])).rows[0].ok;
+  assert.deepEqual(await Promise.all([take(),take()]),[true,false]);
+  assert.equal((await db.query("select count(*)::int n from public.catalog_share_views where share_id=$1 and event_type='view'",[share.id])).rows[0].n,1);
+  const workspace = (await db.query("select public.customer_workspace($1) w",[target.id])).rows[0].w;
+  assert.equal(workspace.customer.id,target.id);
+  assert.equal(workspace.shares[0].view_count,1);
+  const result = (await db.query("select public.catalog_sales_dashboard(current_date,60) d")).rows[0].d;
+  assert.equal(result.products.length,1);
+  assert.equal(result.products[0].id,prodUuidA);
+  const order = {order_no:null,order_date:'2026-12-16',customer_name:'Test',country:'Test',product_line:'其他',
+    quantity:2,sales_amount_rmb:60,order_status:'已成交',payment_status:'已付全款',deposit_amount_rmb:0,
+    payment_currency:'RMB',rmb_payment_method:'微信',shipping_status:'未发货',is_refund_or_cancelled:false};
+  const orderLines = [1,2].map(suffix=>({product_line:'其他',quantity:1,sales_amount_rmb:30,sort_order:suffix,
+    catalog_snapshot:{productId:prodUuidA,catalogSku:'ROVON-001',orderCode:'ROVON-001-'+suffix,suffix,
+      category:'其他',categoryEnglish:'Other',title:'Test',referenceCny:30,specification:'Test'}}));
+  const submission = randomUUID();
+  const save = async inquiry => (await db.query("select public.save_order_workspace(null,null,$1,$2,true,$3,null,null,$4,$5) o",
+    [JSON.stringify(order),JSON.stringify(orderLines),target.id,inquiry,submission])).rows[0].o;
+  await assert.rejects(save(randomUUID()),/来源询盘/);
+  const saved = await save(inq.id);
+  assert.equal((await save(inq.id)).id, saved.id);
+  const refreshed = (await db.query("select public.customer_workspace($1) w",[target.id])).rows[0].w;
+  assert.equal(refreshed.customer.total_orders,1);
+  assert.equal(refreshed.items.length,2);
+  assert.equal(refreshed.orders[0].id,saved.id);
+  const filtered = (await db.query("select public.order_list_page($1,0,50,array['未发货']) x",[JSON.stringify({pattern:'%Test%',pendingShipping:'1'})])).rows[0].x;
+  assert.equal(filtered.total,1);
+  assert.deepEqual(filtered.repeatIds,[]);
+  const after = (await db.query("select public.catalog_sales_dashboard(current_date,60) d")).rows[0].d;
+  assert.equal(after.sales[0].orderCount,1);
+  assert.equal(after.sales[0].totalQty,2);
+  await db.exec("reset role");
+  for (const name of ['order_list_page(jsonb,integer,integer,text[])','save_inquiry_pi(uuid,integer,text,text,date,uuid,uuid,jsonb,uuid,uuid)','save_order_workspace(uuid,timestamptz,jsonb,jsonb,boolean,uuid,uuid,integer,uuid,uuid)','insert_clearance_batch(jsonb)','customer_workspace(uuid)','catalog_sales_dashboard(date,integer)','record_catalog_view(uuid,uuid,jsonb,text)']) {
+    const priv = (await db.query("select has_function_privilege('anon',$1,'execute') or has_function_privilege('authenticated',$1,'execute') as exposed",[name])).rows[0];
+    assert.equal(priv.exposed,false);
+  }
 } finally {
   await db.close();
 }
@@ -136,6 +184,21 @@ process.env.CATALOG_LOCAL_ROOT = sandbox;
 register(new URL("./catalog/alias-loader.mjs", import.meta.url));
 
 try {
+  const { uploadClearanceBatch } = await import("@/lib/catalog/clearanceUpload");
+  const jobs = Array.from({length:20},(_,i)=>({id: randomUUID(), file:{size: i===0 ? 3000000 : 100000, i}}));
+  let batches=0, writes=0;
+  const upload = async files => {
+    assert.ok(files.length <= 5 && files.reduce((sum,f)=>sum+f.size,0) <= 3500000);
+    batches++;
+    return files.map(f=>f.i===7?{error:'retry'}:{url:'image-'+f.i});
+  };
+  const paused = await uploadClearanceBatch(jobs,async f=>f,upload,async rows=>{writes++;return rows;},()=>{});
+  assert.equal(batches,4);
+  assert.equal(writes,1);
+  assert.equal(paused.failed[0].job.file.i,7);
+  assert.deepEqual(paused.saved.map(r=>r.id),jobs.filter(j=>j.file.i!==7).map(j=>j.id));
+  const retry = await uploadClearanceBatch([jobs[1]],async()=>assert.fail(),upload,async rows=>rows,()=>{});
+  assert.equal(retry.saved[0].image,'image-1');
   const { saveFactoryProduct, readFactorySettings, saveFactorySettings } = await import(
     "@/lib/catalog/factoryRepository"
   );
@@ -149,7 +212,7 @@ try {
     deleteCatalogInquiry,
     readShowroomSkuDemand,
   } = await import("@/lib/catalog/catalogInquiryRepository");
-  const { buildShowroomConversionInsights } = await import("../src/lib/sku-analytics.ts");
+  const { buildShowroomConversionInsights, salesByProduct, buildFactorySalesInsights } = await import("../src/lib/sku-analytics.ts");
 
   const initSettings = await readFactorySettings();
   const settings = await saveFactorySettings({ ...initSettings, exchangeRate: 7.2 });
@@ -270,9 +333,20 @@ try {
   assert.equal(demand.items[0].inquiryCount, 1);
   assert.equal(demand.items[0].inquiryPcs, 80);
 
+  const lines = Array.from({length:31},(_,i)=>({
+    order_id:String(i),order_date:'2026-12-01',quantity:1,sales_amount_rmb:100-i,
+    catalog_snapshot:{productId:String(i), catalogSku:'S'+i,orderCode:'S'+i}
+  }));
+  const ranked = buildFactorySalesInsights({items:lines,products:[],todayYmd:'2026-12-16'});
+  assert.equal(ranked.topSkus.some(s=>s.productId==='30'),false);
+  const allSales = salesByProduct([...lines,lines[30]]);
+  const tail = buildShowroomConversionInsights({products:[{id:'30',listed:true}],sales:allSales,
+    demandItems:[{productId:'30',inquiryCount:1}],totalInquiries:1,totalProductClicks:0});
+  assert.equal(tail.highInquiryLowConversionSkus[0].orderCount,1);
+  assert.equal(tail.highInquiryLowConversionSkus[0].soldQty,2);
   const conv = buildShowroomConversionInsights({
     products: [factoryProd, outOfScopeClearance],
-    topSkus: [],
+    sales: [],
     demandItems: [
       { productId: factoryProd.id, inquiryCount: 3, inquiryPcs: 150, productClicks: 9, lastInquiryAt: "2026-12-14T00:00:00Z" },
       { productId: outOfScopeClearance.id, inquiryCount: 0, inquiryPcs: 0, productClicks: 4, lastInquiryAt: "" },

@@ -95,7 +95,8 @@ const sampleCatalog = { productId: 'a0c617ad-c8df-4ae5-bffe-42b05eacae58', suffi
 let latestCatalog = sampleCatalog;
 const client={
  rpc:async(name,args)=>{try {
-   if(name==='save_order_with_catalog_items') {
+   // This isolated schema contains the inner order RPC only. The full wrapper runs in test:p3-loop.
+   if(name==='save_order_with_catalog_items' || name==='save_order_workspace') {
      const result=await db.query('select public.save_order_with_catalog_items($1,$2,$3,$4) as record',[args.p_order_id,args.p_expected_at,args.p_order,args.p_items]);
      return {data:result.rows[0].record,error:null};
    }
@@ -150,14 +151,15 @@ assert.equal((await actions.importOrdersAction(null,form([missingNumber]))).ok,t
 const duplicate=await actions.importOrdersAction(null,form([row,{...row,order_no:old.order_no}]));assert.equal(duplicate.ok,false);assert.match(duplicate.message,/同一订单出现多次/);
 assert.equal(refreshes,3);
 console.log('PASS actual import actions: preview identifies both old/new keys; old CSV updates original ID/items; numberless import generates short number and can be reimported; mixed aliases are rejected before writes.');
+await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211082907_save_catalog_order_lines.sql'),'utf8'));
 const saveActions=load('src/app/(admin)/orders/actions.ts');
 const orderForm=()=>{const f=new FormData();for(const [key,value] of Object.entries({order_no:'',order_date:'2026-10-12',customer_name:'TEST create action',contact:'TEST WhatsApp',country:'TEST country',item_product_line:'女包',item_quantity:'11',item_sales_amount_rmb:'220',payment_status:'定金',deposit_amount_rmb:'50',payment_currency:'RMB',rmb_payment_method:'微信',payment_remark:'TEST payment',shipping_status:'未发货',shipping_method:'快运',shipping_company:'TEST company',tracking_no:'TEST tracking',shipping_date:'2026-10-15',shipping_remark:'TEST ready info',remark:'TEST remark',after_save:'orders'}))f.set(key,value);return f;};
-await assert.rejects(saveActions.createOrder(orderForm()),/REDIRECT:\/orders\?saved=1/);
+await assert.rejects(saveActions.createOrderAction({error:null},orderForm()),/REDIRECT:\/orders\?saved=1/);
 const created=(await db.query("select * from orders where customer_name='TEST create action'")).rows[0];
 assert.match(created.order_no,/^R2610-\d{3}$/);assert.equal(created.shipping_status,'未发货');assert.equal(created.tracking_no,'TEST tracking');assert.equal(Number(created.deposit_amount_rmb),50);
 assert.equal((await db.query('select quantity from order_items where order_id=$1',[created.id])).rows[0].quantity,11);
-const editForm=orderForm();editForm.set('order_date','2026-11-12');
-await assert.rejects(saveActions.updateOrder(created.id,editForm),/REDIRECT:.*saved=1/);
+const editForm=orderForm();editForm.set("order_updated_at",(await db.query("select updated_at::text v from orders where id=$1",[created.id])).rows[0].v);editForm.set('order_date','2026-11-12');
+await assert.rejects(saveActions.updateOrderAction(created.id,{error:null},editForm),/REDIRECT:.*saved=1/);
 const edited=(await db.query('select * from orders where id=$1',[created.id])).rows[0];
 assert.equal(edited.order_no,created.order_no);assert.equal(edited.order_date.toISOString().slice(0,10),'2026-11-12');assert.equal(edited.shipping_status,'未发货');assert.equal(edited.tracking_no,'TEST tracking');
 const previews=load('src/app/(admin)/orders/number-preview-action.ts');
@@ -184,7 +186,7 @@ assert.deepEqual(firstPreview,secondPreview);
 const redirects=[];
 for(let i=0;i<2;i++){
  const f=orderForm();f.set('customer_name','TEST preview tab '+i);f.set('order_date','2026-10-13');f.set('after_save',i?'new':'orders');
- try{await saveActions.createOrder(f);}catch(error){assert.match(error.message,/REDIRECT:.*savedOrderNo=/);redirects.push(error.message);}
+ try{await saveActions.createOrderAction({error:null},f);}catch(error){assert.match(error.message,/REDIRECT:.*savedOrderNo=/);redirects.push(error.message);}
 }
 const tabOrders=(await db.query("select * from orders where customer_name like 'TEST preview tab %' order by customer_name")).rows;
 assert.equal(tabOrders[0].order_no,firstPreview.orderNo);
@@ -193,7 +195,7 @@ tabOrders.forEach((o,i)=>assert.ok(redirects[i].includes('savedOrderNo='+encodeU
 const continuePreview=await previews.getOrderNumberPreviewAction('2026-10-13');
 assert.notEqual(continuePreview.orderNo,tabOrders[1].order_no);
 const manual=orderForm();manual.set('order_no','CUSTOM-PREVIEW-TEST');manual.set('customer_name','TEST manual preview');
-await assert.rejects(saveActions.createOrder(manual),/savedOrderNo=CUSTOM-PREVIEW-TEST/);
+await assert.rejects(saveActions.createOrderAction({error:null},manual),/savedOrderNo=CUSTOM-PREVIEW-TEST/);
 assert.equal((await db.query("select order_no from orders where customer_name='TEST manual preview'")).rows[0].order_no,'CUSTOM-PREVIEW-TEST');
 await db.query("insert into order_number_counters(period,last_value) values('2912',999)");
 assert.equal((await previews.getOrderNumberPreviewAction('2029-12-01')).orderNo,'R2912-1000');
@@ -203,13 +205,13 @@ assert.equal((await previews.getOrderNumberPreviewAction('2029-11-01')).orderNo,
 assert.deepEqual(await snapshot(),reservedBefore);
 console.log('PASS actual create/edit and preview actions: read-only authenticated previews, invalid dates/read failures, month/year/backfill, 999/1000, reserved aliases, two identical estimates save as distinct final numbers, actual-number success messages, manual numbers and save-and-continue; original items/payment/pre-entered shipment data remain intact.');
 
-await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211082907_save_catalog_order_lines.sql'),'utf8'));
+
 const itemSavePrivileges=(await db.query("select has_function_privilege('anon','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') anon,has_function_privilege('authenticated','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') authenticated,has_function_privilege('service_role','public.save_order_with_catalog_items(uuid,timestamptz,jsonb,jsonb)','EXECUTE') service")).rows[0];
 assert.deepEqual(itemSavePrivileges,{anon:false,authenticated:false,service:true});
 const skuForm=orderForm();
 skuForm.set('customer_name','TEST link catalog');
 skuForm.set('item_catalog_choice',JSON.stringify({productId:sampleCatalog.productId,suffix:2}));
-await assert.rejects(saveActions.createOrder(skuForm),/REDIRECT:.*saved=1/);
+await assert.rejects(saveActions.createOrderAction({error:null},skuForm),/REDIRECT:.*saved=1/);
 const linked=(await db.query("select *,updated_at::text as exact_version from orders where customer_name='TEST link catalog'")).rows[0];
 const firstLine=(await db.query('select * from order_items where order_id=$1',[linked.id])).rows[0];
 assert.deepEqual(firstLine.catalog_snapshot,sampleCatalog);
@@ -218,8 +220,8 @@ latestCatalog=null;
 skuForm.set('item_id',firstLine.id);
 skuForm.set('order_updated_at',linked.exact_version);
 skuForm.set('item_sales_amount_rmb','195');
-await assert.rejects(saveActions.updateOrder(linked.id,skuForm),/REDIRECT:.*saved=1/);
-await assert.rejects(saveActions.updateOrder(linked.id,skuForm),error=>decodeURIComponent(error.message).includes('订单已在其他页面更新'));
+await assert.rejects(saveActions.updateOrderAction(linked.id,{error:null},skuForm),/REDIRECT:.*saved=1/);
+assert.match((await saveActions.updateOrderAction(linked.id,{error:null},skuForm)).error,/订单已在其他页面更新/);
 const editedLink=(await db.query('select * from order_items where order_id=$1',[linked.id])).rows[0];
 assert.equal(editedLink.id,firstLine.id);
 assert.deepEqual(editedLink.catalog_snapshot,sampleCatalog,'existing snapshots survive a retired SKU');

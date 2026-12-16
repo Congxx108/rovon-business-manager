@@ -16,7 +16,7 @@ export default async function CatalogProductsPage({
   const [user, query, products, rawSettings, taxonomy, order] = await Promise.all([
     requireUser(),
     searchParams,
-    readFactoryProducts().catch(() => []),
+    readFactoryProducts(),
     readFactorySettings().catch(() => null),
     readTaxonomySettings().catch(() => null),
     readFactoryOrder().catch(() => null),

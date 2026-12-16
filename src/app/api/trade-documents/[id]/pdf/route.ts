@@ -42,7 +42,7 @@ export async function GET(
       });
     }
 
-    const versions = await readVersions(id);
+    const versions = await readVersions(id, version ? Number(version) : doc.current_version);
     const selected = versions.find(
       (v) => v.version === (version ? Number(version) : doc.current_version),
     );

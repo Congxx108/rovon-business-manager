@@ -6,8 +6,6 @@ import { Loader2, Plus, X } from "lucide-react";
 import { factoryImageSrc as imageSrc } from "@/lib/catalog/catalogAssetUrl";
 import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import {
-  catalogIssues,
-  catalogTargets,
   defaultFactoryFilters,
   factoryFiltersForCategory,
   MAX_FACTORY_COLORS,
@@ -63,14 +61,12 @@ function Field({
 export function FactorySettingsClient({
   userId,
   directTemplateUpload,
-  initialProducts,
   initialRawSettings,
   initialTaxonomy,
   initialFonts,
 }: {
   userId: string;
   directTemplateUpload: boolean;
-  initialProducts: any[];
   initialRawSettings: any;
   initialTaxonomy: any;
   initialFonts: any[];
@@ -266,14 +262,7 @@ export function FactorySettingsClient({
     setError("");
     try {
       const fixedFilters = factoryFiltersForCategory(defaultFactoryFilters(saved), category, saved);
-      const targets = catalogTargets(initialProducts, fixedFilters, saved);
-      if (!targets.length) throw new Error("该品类当前没有匹配的已上架产品，无法预览。");
-      for (const c of targets) {
-        const check = catalogIssues(initialProducts, c.key, saved, fixedFilters, DEFAULT_CURRENCY_SELECTION);
-        if (check.errors.length) {
-          throw new Error(`${c.zh}：${check.errors.map((x: any) => `${x.sku}: ${x.message}`).join("\n")}`);
-        }
-      }
+      // prepareFactoryExport validates the latest snapshot on the server.
       const files = await streamFactoryPdfs({
         body: {
           source: "filters",

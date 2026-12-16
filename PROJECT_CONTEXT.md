@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-15
+> 最后同步 2026-12-16
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -108,6 +108,8 @@
 29. `20261214120000_clearance_business_line_and_customer_merge.sql` — 为 `factory_products` 新增 `business_line`（`'factory' | 'clearance'`）与索引、放宽触发器仅约束常规工厂款、幂等复制 `public.products` 活跃尾货至统一引擎，并新增 `service_role` 专用事务函数 `merge_customers(uuid, uuid)`。
 30. `20261214150000_catalog_inquiries.sql` — 新增 `public.catalog_inquiries` 表（启用 RLS 且仅授予 `service_role`）持久化 `/c/[token]` 展厅 `#INQ-XXXX` 选品单快照与 PI/订单转化状态，并扩展 `merge_customers()` 同步改绑客户关联询盘。
 31. `20261214160000_showroom_sku_demand_rpc.sql` — 新增 `catalog_share_views_product_click_idx` 部分索引与 `service_role` 专用聚合 RPC `get_showroom_sku_demand()`，将展厅询盘/点击需求统计下推数据库单 RTT 完成。
+32. `20261214160100_catalog_publication_conflict_status.sql` — 发布冲突使用 PT409，保留 HTTP 409。
+33. `20261216050000_catalog_operations.sql` — 新增订单提交标识和非空唯一索引。七个函数只供服务端调用。订单列表使用 order_list_page，客户详情使用 customer_workspace，动销使用 catalog_sales_dashboard。save_order_workspace 在订单事务内更新客户统计及询盘，save_inquiry_pi 同步 PI 关联。insert_clearance_batch 按图片请求编号去重，record_catalog_view 原子核销查看次数并记事件。部署应用前先完成迁移，旧记录不回填。
 
 ## 4. 核心业务计算口径
 

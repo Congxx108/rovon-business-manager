@@ -1,6 +1,6 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
-import { catalogChoiceKey, normalizeCatalogLine } from "@/lib/catalog/sales-selection";
+import { inquiryMatcher, normalizeCatalogLine } from "@/lib/catalog/sales-selection";
 import { redirect } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
@@ -125,9 +125,9 @@ export default async function NewOrderPage({
         prefillCountry = detectCountryFromContact(prefillContact) ?? "";
       }
 
-      const options = await (await import("@/lib/catalog/sales-selection-server")).catalogSalesOptions().catch(() => []);
-      const optionByKey = new Map(options.map((opt) => [catalogChoiceKey(opt), opt]));
-      const optionByProduct = new Map(options.map((opt) => [opt.productId, opt]));
+      const options = await (await import("@/lib/catalog/sales-selection-server")).catalogSalesOptions(inquiry.items.map((it: { productId: string }) => it.productId)).catch(() => []);
+      const match = inquiryMatcher(options);
+      const unmatched: string[] = [];
 
       const colorNotes: string[] = [];
       prefillItems = (inquiry.items || []).map((it: {
@@ -139,8 +139,8 @@ export default async function NewOrderPage({
         colorNames?: string[];
         referenceCny?: number | null;
       }) => {
-        const suffixNum = it.suffix === 1 || it.suffix === 2 ? it.suffix : 0;
-        const matched = optionByKey.get(`${it.productId}:${suffixNum}`) || optionByProduct.get(it.productId);
+        const matched = match(it);
+        if (!matched) unmatched.push(it.orderCode || it.productId);
         const snap = matched ? normalizeCatalogLine(matched) : null;
         const qty = Math.max(0, Math.round(Number(it.qty || 0)));
         const refCny = snap?.referenceCny ?? it.referenceCny ?? null;
@@ -163,6 +163,7 @@ export default async function NewOrderPage({
       if (colorNotes.length) remarkParts.push(`颜色偏好：${colorNotes.join("；")}`);
       prefillRemark = remarkParts.join("\n");
       prefillBanner = `已从展厅询盘 #${inquiry.shortCode} 自动带入 ${inquiry.totalStyles} 款（共 ${inquiry.totalPcs} 件）及参考人民币金额，请核对最终谈单成交价后保存。`;
+      if (unmatched.length) prefillBanner += " 未能匹配以下规格，请手动核对后保存：" + unmatched.join("、");
     } catch {
       prefillBanner = "无法读取来源展厅询盘，请手动填写订单。";
       sourceInquiryId = null;
@@ -204,6 +205,7 @@ export default async function NewOrderPage({
       ) : null}
 
       <OrderFormShell action={createOrderAction} initialError={error || selected?.error || null} initialCountry={prefillCountry}>
+        <input type="hidden" name="submission_id" value={crypto.randomUUID()} />
         {sourcePi && <>
           <input type="hidden" name="source_pi_id" value={sourcePi.id} />
           <input type="hidden" name="source_pi_revision" value={sourcePi.revision} />

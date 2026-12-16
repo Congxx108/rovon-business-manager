@@ -1,7 +1,7 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
 import {
-  catalogChoiceKey,
+  inquiryMatcher,
   catalogTradeFields,
   normalizeCatalogLine,
   suggestTradeUnitPrice,
@@ -9,7 +9,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
-import { getCustomerById, getOrders, getOrderById, getOrderItemsByOrderId } from "@/lib/data";
+import { getCustomerById, getOrderOptions, getOrderById, getOrderItemsByOrderId } from "@/lib/data";
 import { decodePackingHandoff } from "@/lib/packing-estimator";
 import {
   DOCUMENT_TYPES,
@@ -34,7 +34,7 @@ export default async function NewTradeDocumentPage({
     type = isDocumentType(p.type) ? p.type : "pi";
   const [settings, orderResult] = await Promise.all([
     readSettings(),
-    getOrders({}, 200),
+    getOrderOptions(),
   ]);
   let data = newTradeData(settings.data),
     orderId = p.order ?? "",
@@ -116,11 +116,11 @@ export default async function NewTradeDocumentPage({
 
       const { catalogSalesOptions, catalogSalesCurrencies } = await import("@/lib/catalog/sales-selection-server");
       const [options, currencies] = await Promise.all([
-        catalogSalesOptions().catch(() => []),
+        catalogSalesOptions(inquiry.items.map((it: { productId: string }) => it.productId)).catch(() => []),
         catalogSalesCurrencies().catch(() => []),
       ]);
-      const optionByKey = new Map(options.map((opt) => [catalogChoiceKey(opt), opt]));
-      const optionByProduct = new Map(options.map((opt) => [opt.productId, opt]));
+      const match = inquiryMatcher(options);
+      const unmatched: string[] = [];
 
       const colorNotes: string[] = [];
       data.items = (inquiry.items || []).map((it: {
@@ -136,8 +136,8 @@ export default async function NewTradeDocumentPage({
         unitPricePrimary?: number | null;
         referenceCny?: number | null;
       }, i: number) => {
-        const suffix = it.suffix === 1 || it.suffix === 2 ? it.suffix : 0;
-        const matched = optionByKey.get(`${it.productId}:${suffix}`) || optionByProduct.get(it.productId);
+        const matched = match(it);
+        if (!matched) unmatched.push(it.orderCode || it.productId);
         const snap = matched ? normalizeCatalogLine(matched) : null;
         const suggestedPrice =
           inqCur === data.currency && it.unitPricePrimary && it.unitPricePrimary > 0
@@ -172,6 +172,7 @@ export default async function NewTradeDocumentPage({
       if (inquiry.destination) remarkParts.push(`Destination: ${inquiry.destination}`);
       data.remark = remarkParts.join(" · ");
       inquiryNotice = `已从展厅询盘 #${inquiry.shortCode} 自动带入 ${inquiry.totalStyles} 款（共 ${inquiry.totalPcs} 件）及参考报价，保存后将自动把该询盘标记为「已报 PI」。`;
+      if (unmatched.length) inquiryNotice += " 未能匹配以下规格，请手动核对后保存：" + unmatched.join("、");
     } else {
       inquiryNotice = "未找到对应的展厅询盘记录，已打开空白单据表单。";
     }

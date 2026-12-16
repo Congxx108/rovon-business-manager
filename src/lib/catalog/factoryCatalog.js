@@ -220,6 +220,7 @@ export function factoryFiltersForCategory(input, category, source) {
 }
 export function factoryFiltersFromQuery(params, source) {
   const input = { category: params.get('category') ?? '', priceMode: params.get('priceMode') ?? 'uniform', priceMin: params.get('priceMin'), priceMax: params.get('priceMax') };
+  if (params.has('businessLine')) input.businessLine = params.get('businessLine');
   if (params.has('categoryPrices')) { try { input.categoryPrices = JSON.parse(params.get('categoryPrices')); } catch { throw new Error('各品类价格筛选参数无效。'); } }
   if (params.has('materials')) {
     try { input.materials = JSON.parse(params.get('materials')); } catch { throw new Error('材质筛选参数无效。'); }

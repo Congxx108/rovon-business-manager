@@ -1,13 +1,9 @@
-import { catalogSalesCurrencies, catalogSalesOptions } from "@/lib/catalog/sales-selection-server";
+import { pickerData } from "@/lib/catalog/sales-selection-server";
 import { authErrorResponse } from "@/lib/catalog/auth";
 
 export async function GET() {
   try {
-    const [options, currencies] = await Promise.all([
-      catalogSalesOptions(),
-      catalogSalesCurrencies().catch(() => []),
-    ]);
-    return Response.json({ options, currencies }, {
+    return Response.json(await pickerData(), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

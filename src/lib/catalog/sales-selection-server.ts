@@ -1,5 +1,5 @@
 import "server-only";
-import { readFactoryProducts, readFactorySettings } from "@/lib/catalog/factoryRepository";
+import { readFactoryProducts, readFactoryProductsByIds, readFactorySettings } from "@/lib/catalog/factoryRepository";
 import { readTaxonomySettings } from "@/lib/catalog/factoryTaxonomyRepository";
 import { requireAuthorizedUser } from "@/lib/catalog/auth";
 import {
@@ -19,10 +19,23 @@ import {
   type CatalogOption,
 } from "@/lib/catalog/sales-selection";
 
-export async function catalogSalesOptions(): Promise<CatalogOption[]> {
+async function selectedProducts(ids: string[]) {
+  const unique = Array.from(new Set(ids));
+  const rows = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    rows.push(...await readFactoryProductsByIds(unique.slice(i, i + 100)));
+  }
+  return rows;
+}
+
+export async function catalogSalesOptions(ids?: string[]): Promise<CatalogOption[]> {
   await requireAuthorizedUser();
+  return listOptions(ids, readTaxonomySettings());
+}
+
+async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeof readTaxonomySettings>): Promise<CatalogOption[]> {
   const [products, { registry }] = await Promise.all([
-    readFactoryProducts(), readTaxonomySettings(),
+    ids ? selectedProducts(ids) : readFactoryProducts(), taxonomy,
   ]);
   const { categories, materials } = registry as {
     categories: Array<{ key: string; zh: string; en: string }>;
@@ -83,7 +96,7 @@ export async function catalogSalesOptions(): Promise<CatalogOption[]> {
       });
     }
   }
-  return result.sort((a, b) => a.orderCode.localeCompare(b.orderCode));
+  return ids ? result : result.sort((a, b) => a.orderCode.localeCompare(b.orderCode));
 }
 
 const LEGACY_PRODUCT_LINES = ["女包", "书包", "男包", "混合", "其他"];
@@ -105,7 +118,20 @@ export async function orderProductLineOptions(): Promise<string[]> {
 
 export async function catalogSalesCurrencies(): Promise<CatalogCurrencyRate[]> {
   await requireAuthorizedUser();
-  const settings = await readFactorySettings();
+  return currencyRates(await readFactorySettings());
+}
+
+export async function pickerData() {
+  await requireAuthorizedUser();
+  const taxonomy = readTaxonomySettings();
+  const [options, currencies] = await Promise.all([
+    listOptions(undefined, taxonomy),
+    readFactorySettings(taxonomy).then(currencyRates).catch(() => []),
+  ]);
+  return { options, currencies };
+}
+
+function currencyRates(settings: Awaited<ReturnType<typeof readFactorySettings>>): CatalogCurrencyRate[] {
   const list = Array.isArray(settings?.currencies) ? settings.currencies : [];
   return list
     .filter((item: { code?: unknown; rate?: unknown; enabled?: unknown }) => item && typeof item.code === "string" && Number(item.rate) > 0)
@@ -120,10 +146,10 @@ export async function catalogSnapshots(
   choices: Array<CatalogChoice | null>,
   retained: Array<CatalogLine | null>,
 ): Promise<Array<CatalogLine | null>> {
-  const needed = choices.some((choice, index) => choice &&
-    (!retained[index] || catalogChoiceKey(choice) !== catalogChoiceKey(retained[index])));
-  const current = new Map(needed
-    ? (await catalogSalesOptions()).map(option => [catalogChoiceKey(option), option])
+  const needed = choices.flatMap((choice, index) => choice &&
+    (!retained[index] || catalogChoiceKey(choice) !== catalogChoiceKey(retained[index])) ? [choice.productId] : []);
+  const current = new Map(needed.length
+    ? (await catalogSalesOptions(needed)).map(option => [catalogChoiceKey(option), option])
     : []);
   return choices.map((choice, index) => {
     if (!choice) return null;

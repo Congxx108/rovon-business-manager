@@ -18,10 +18,7 @@ import {
   tableShellClassName,
 } from "@/components/ui";
 import {
-  getCustomerById,
-  getCustomerFollowups,
-  getCustomerPanoramicData,
-  getOrdersForCustomer,
+  getCustomerWorkspace,
 } from "@/lib/data";
 import { classifyFollowDue, whatsAppHrefFromContact } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
@@ -50,15 +47,11 @@ export default async function CustomerDetailPage({
 }) {
   const { id } = await params;
   const { created, exists, followupSaved, error, tab } = await searchParams;
-  const customerResult = await getCustomerById(id);
-  const customer = customerResult.data;
+  const workspace = await getCustomerWorkspace(id);
+  if (!workspace?.customerResult.data) notFound();
+  const { customerResult, ordersResult, followupsResult, panoramic } = workspace;
+  const customer = workspace.customerResult.data;
   if (!customer) notFound();
-
-  const [ordersResult, followupsResult] = await Promise.all([
-    getOrdersForCustomer(customer),
-    getCustomerFollowups(customer.id),
-  ]);
-  const panoramic = await getCustomerPanoramicData(customer, ordersResult.data);
   const waHref = whatsAppHrefFromContact(customer.contact);
   const due = classifyFollowDue(customer.next_follow_date);
   const isProspect = Number(customer.total_orders ?? 0) === 0;

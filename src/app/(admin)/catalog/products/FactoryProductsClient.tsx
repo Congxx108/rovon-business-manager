@@ -129,6 +129,7 @@ export function FactoryProductsClient({
   useBeforeUnloadGuard(editor.dirty || busy);
 
   function updateFilters(next: any) {
+    setShown(40);
     setFilters(next);
     setSelectedIds([]);
   }
@@ -174,6 +175,18 @@ export function FactoryProductsClient({
     [orderedProducts, registry, filteredSelection, filters.search, filters.status],
   );
 
+  const [shown, setShown] = useState(40);
+  const more = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const target = more.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setShown(n => n + 40);
+    }, { rootMargin: "600px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [shown, visible.length]);
+
   const pickableVisible = useMemo(() => visible.filter((p: any) => !selectionProblem(p, registry)), [visible, registry]);
   const allVisiblePicked = pickableVisible.length > 0 && pickableVisible.every((p: any) => exportSet.has(p.id));
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -182,11 +195,12 @@ export function FactoryProductsClient({
 
   const manualSelection = useMemo(() => inspectFactorySelection(products, exportIds, registry), [products, exportIds, registry]);
   const selectionEntries = useMemo(() => {
+    if (!selectionOpen || manualSelection.entries.length < 2) return manualSelection.entries;
     const ranks = new Map(sortFactoryProductsForCatalog(products, catalogSource).map((p: any, i: number) => [p.id, i]));
     return [...manualSelection.entries].sort(
       (a: any, b: any) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity),
     );
-  }, [manualSelection, products, catalogSource]);
+  }, [manualSelection, products, catalogSource, selectionOpen]);
 
   function updateExportIds(ids: string[], add = false) {
     if (busyRef.current) return;
@@ -203,7 +217,7 @@ export function FactoryProductsClient({
     setBusy(true);
     setError("");
     try {
-      setProducts(await catalogApi("/api/catalog/factory/products"));
+      setProducts(await catalogApi("/api/catalog/factory/products?businessLine=all"));
       setNotice("已刷新产品状态。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "刷新失败");
@@ -273,7 +287,7 @@ export function FactoryProductsClient({
       setError(`请求中断：${e instanceof Error ? e.message : "网络错误"} 请刷新列表核对，仍保留的款式可重试删除。`);
     } finally {
       try {
-        setProducts(await catalogApi("/api/catalog/factory/products"));
+        setProducts(await catalogApi("/api/catalog/factory/products?businessLine=all"));
       } catch {
         setError((prev) => `${prev ? prev + " " : ""}列表刷新失败，请刷新页面核对删除结果。`);
       }
@@ -517,7 +531,7 @@ export function FactoryProductsClient({
                 </tr>
               </thead>
               <tbody>
-                {visible.map((p: any) => (
+                {visible.slice(0, shown).map((p: any) => (
                   <tr key={p.id}>
                     <td>
                       {libraryPicking ? (
@@ -596,6 +610,11 @@ export function FactoryProductsClient({
                 ))}
               </tbody>
             </table>
+            {visible.length > shown && (
+              <button type="button" className="f-button my-3" ref={more} onClick={() => setShown(n => n + 40)}>
+                加载更多（已显示 {shown} / {visible.length} 款）
+              </button>
+            )}
             {!visible.length && (
               <div className="f-empty">
                 <Package size={30} />

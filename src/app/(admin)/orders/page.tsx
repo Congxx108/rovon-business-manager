@@ -42,7 +42,7 @@ export default async function OrdersPage({
     getOrders(filters, pageSize, offset),
     getOrderFilterOptions(),
   ]);
-  const repeatOrderIds = await getRepeatOrderIds(result.data);
+  const repeatOrderIds = result.repeatIds ?? await getRepeatOrderIds(result.data);
   const paymentTextUnits = Math.max(8, ...result.data.map((order) => [...paymentLabel(order.payment_status, Number(order.deposit_amount_rmb ?? 0))].reduce((units, character) => units + (character.charCodeAt(0) > 127 ? 2 : 1), 0)));
   const paymentWidth = `max(128px, calc(${paymentTextUnits}ch + 32px))`;
   const paginationHref = (targetPage: number) => {

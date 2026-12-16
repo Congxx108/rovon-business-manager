@@ -93,7 +93,13 @@ export default async function SharedCatalogPage({ params, searchParams }: PagePr
   if (isSupabaseMode() && !share.maxViews) {
     after(() => recordShareEvent(share, viewEvent).catch(() => {}));
   } else {
-    await recordShareEvent(share, viewEvent).catch(() => {});
+    const recorded = await recordShareEvent(share, viewEvent).catch(() => undefined);
+    if (recorded === null) {
+      return <ShareBlockedView title="Catalog Unavailable" en="This link is no longer available." zh="此链接已不可用，请联系销售。" />;
+    }
+    if (!recorded) {
+      return <ShareBlockedView title="Please try again" en="Unable to verify access. Please refresh." zh="暂时无法核实访问权限，请刷新重试。" />;
+    }
   }
 
   return <ShareCatalogClient data={payload} />;

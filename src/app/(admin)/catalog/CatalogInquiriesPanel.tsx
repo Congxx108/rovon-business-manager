@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   CheckCircle2,
@@ -108,7 +108,22 @@ export function CatalogInquiriesPanel({
     return out;
   }, [inquiries]);
 
+  const code = search.trim().toUpperCase().replace(/^#/, "");
+  const exact = /^INQ-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4,6}$/.test(code);
+  const [lookup, setLookup] = useState<{ code: string; rows: CatalogInquiryRecord[]; failed?: boolean }>();
+  useEffect(() => {
+    if (!exact) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      catalogApi("/api/catalog/factory/inquiries?search=" + encodeURIComponent(code), { signal: controller.signal })
+        .then(data => { if (!controller.signal.aborted) setLookup({ code, rows: data.inquiries }); })
+        .catch(() => { if (!controller.signal.aborted) setLookup({ code, rows: [], failed: true }); });
+    }, 180);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [code, exact, inquiries]);
+
   const filtered = useMemo(() => {
+    if (exact) return lookup?.code === code ? lookup.rows.filter(row => statusTab === "all" || row.status === statusTab) : [];
     const q = search.trim().toLowerCase().replace(/^#/, "");
     return inquiries.filter((row) => {
       if (statusTab !== "all" && row.status !== statusTab) return false;
@@ -128,7 +143,7 @@ export function CatalogInquiriesPanel({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [inquiries, statusTab, search]);
+  }, [inquiries, statusTab, search, lookup, exact, code]);
 
   async function handleRefresh() {
     if (refreshing || busy) return;
@@ -240,7 +255,9 @@ export function CatalogInquiriesPanel({
         </label>
       </div>
 
-      {filtered.length === 0 ? (
+      <p className="mt-2 text-xs text-slate-500">状态计数与关键词搜索限最近 {inquiries.length} 条，完整询盘编号可查全部历史。</p>
+      {exact && lookup?.code !== code ? <p role="status">正在查找询盘…</p> :
+        exact && lookup?.failed ? <p role="alert">查询失败，请刷新重试。</p> : filtered.length === 0 ? (
         <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-7 text-center">
           <Inbox className="size-6 text-slate-400" />
           <p className="mt-2 text-sm font-medium text-slate-700">

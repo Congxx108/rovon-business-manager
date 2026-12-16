@@ -24,7 +24,7 @@ export default async function CatalogSharesPage({
 
   const [customerRes, products, rawSettings, taxonomy, order, presets, shares, publications, inquiries] = await Promise.all([
     customerId && isItemId(customerId) ? getCustomerById(customerId) : Promise.resolve({ data: null }),
-    readFactoryProducts().catch(() => []),
+    readFactoryProducts(),
     readFactorySettings().catch(() => null),
     readTaxonomySettings().catch(() => null),
     readFactoryOrder().catch(() => null),

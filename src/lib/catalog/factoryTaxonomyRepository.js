@@ -1,34 +1,31 @@
+import { cache } from 'react';
 import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { defaultTaxonomy, normalizeTaxonomy } from '@/lib/catalog/factoryTaxonomy';
-import { readFactoryProducts, readLocalSkuLedger } from '@/lib/catalog/factoryRepository';
+import { readFactoryProducts, readProductCategories, readLocalSkuLedger } from '@/lib/catalog/factoryRepository';
 import { factoryWriteLock } from '@/lib/catalog/factoryWriteLock';
 import { validateCustomTextureFiles } from '@/lib/catalog/factoryTextureRepository';
 import { readCatalogSettingRow, readLocalJson, writeCatalogSettingRow } from '@/lib/catalog/localStore';
 
 const rowId = 'factory:taxonomy';
 const localFile = 'factory-taxonomy.json';
-let taxonomyCache = null;
-const TAXONOMY_CACHE_TTL_MS = 15_000;
-
-export async function readTaxonomySettings() {
+async function readFreshTaxonomy() {
   if (isSupabaseMode()) {
-    const now = Date.now();
-    if (taxonomyCache && taxonomyCache.expiresAt > now) return taxonomyCache.value;
     const row = await readCatalogSettingRow(rowId, localFile);
     const value = { registry: normalizeTaxonomy(row?.settings?.registry ?? defaultTaxonomy()), updatedAt: row?.updated_at ?? null };
-    taxonomyCache = { value, expiresAt: now + TAXONOMY_CACHE_TTL_MS };
     return value;
   }
   const row = await readLocalJson(localFile, null);
   return { registry: normalizeTaxonomy(row?.settings?.registry ?? defaultTaxonomy()), updatedAt: row?.updated_at ?? null };
 }
 
+export const readTaxonomySettings = cache(readFreshTaxonomy);
+
 export function saveTaxonomySettings(input) {
   return factoryWriteLock(async () => {
-    const registry = normalizeTaxonomy(input.registry), previous = await readTaxonomySettings();
+    const registry = normalizeTaxonomy(input.registry), previous = await readFreshTaxonomy();
     if (input.updatedAt !== previous.updatedAt) throw Object.assign(new Error('品类与材质已在其他窗口更新，请刷新后重试。'), { status: 409 });
     await validateCustomTextureFiles(registry, previous.registry);
-    const products = await readFactoryProducts();
+    const products = isSupabaseMode() ? await readProductCategories() : await readFactoryProducts();
     if (!isSupabaseMode()) {
       const ledger = await readLocalSkuLedger(products);
       for (const [sku, entry] of Object.entries(ledger.occupied)) {
@@ -45,7 +42,6 @@ export function saveTaxonomySettings(input) {
         if (field === 'categories' && Object.values(brand?.templates?.[item.key] || {}).some(Boolean)) throw new Error(`${item.zh}仍有关联模板，请先清除模板或改为停用。`);
       }
     }
-    taxonomyCache = null;
     const updatedAt = await writeCatalogSettingRow({
       rowId,
       localFileName: localFile,
@@ -53,8 +49,6 @@ export function saveTaxonomySettings(input) {
       previousUpdatedAt: previous.updatedAt,
       onConflict: () => Object.assign(new Error('分类配置已更新，请刷新后重试。'), { status: 409 }),
     });
-    const result = { registry, updatedAt };
-    if (isSupabaseMode()) taxonomyCache = { value: result, expiresAt: Date.now() + TAXONOMY_CACHE_TTL_MS };
-    return result;
+    return { registry, updatedAt };
   });
 }

@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "产品结构与动销 — ROVON" };
 export default async function CatalogAnalyticsPage() {
   const [user, products, rawSettings, taxonomy, analytics] = await Promise.all([
     requireUser(),
-    readFactoryProducts().catch(() => []),
+    readFactoryProducts("factory"),
     readFactorySettings().catch(() => null),
     readTaxonomySettings().catch(() => null),
     readAnalyticsSettings().catch(() => null),

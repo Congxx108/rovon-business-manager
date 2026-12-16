@@ -44,6 +44,8 @@ npm run dev
 
 ## 数据库迁移
 
+当前版本依赖 `20261216050000_catalog_operations.sql`。新环境按下面的顺序执行，已有环境核对迁移记录后仅补缺失项。主站发布前先验证 7 个函数可由服务端调用。已有订单的 submission_id 保持为空。
+
 按文件名顺序在目标 Supabase 项目执行 `supabase/migrations/` 下的全部 SQL（Vercel 部署不会自动执行数据库迁移）：
 
 ```bash

@@ -90,7 +90,10 @@ try {
     if (u.pathname === '/rest/v1/products') { const offset = Number(u.searchParams.get('offset') || 0); return Response.json(legacyRows.slice(offset, offset + 500)); }
     if (u.pathname === '/rest/v1/catalog_settings') return Response.json([{ settings: { templates: { travel: { cover: cloudTemplate } } } }]);
     if (u.pathname === '/rest/v1/factory_products') {
-      if (method === 'GET') return Response.json(rows);
+      if (method === 'GET') {
+        const id = u.searchParams.get('id');
+        return Response.json(id ? rows.filter(r => 'eq.' + r.id === id) : rows);
+      }
       const matches = r => `eq.${r.id}` === u.searchParams.get('id') && `eq.${r.updated_at}` === u.searchParams.get('updated_at');
       const found = rows.filter(matches);
       if (method === 'PATCH') { const patch = JSON.parse(options.body); rows = rows.map(r => matches(r) ? patch : r); return Response.json(found.map(() => patch)); }

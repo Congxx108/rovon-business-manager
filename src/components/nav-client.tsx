@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentType } from "react";
 import {
@@ -283,6 +283,16 @@ function MobileRibbon({ items, activeHref, label }: { items: NavItem[]; activeHr
   );
 }
 
+function PendingNavigation() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span role="status" aria-label="正在加载页面" className="flex items-center">
+      <span className="h-3.5 w-3.5 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+      <span className="pointer-events-none fixed inset-x-0 top-0 z-[110] h-0.5 bg-blue-600 motion-safe:animate-pulse" />
+    </span>
+  ) : null;
+}
+
 function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boolean; mobile?: boolean }) {
   const Icon = item.icon;
   const hasBadge = typeof item.badgeCount === "number" && item.badgeCount > 0;
@@ -308,6 +318,7 @@ function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boo
         </span>
       )}
       <span className={mobile ? "" : "min-w-0 flex-1 truncate"}>{item.label}</span>
+      <PendingNavigation />
       {hasBadge ? (
         <span
           className={`tabular-nums rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${

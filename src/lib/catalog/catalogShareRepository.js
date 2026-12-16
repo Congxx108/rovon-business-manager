@@ -276,6 +276,11 @@ export async function listCatalogShares() {
   }
 }
 
+export function customerShareSummaries(rows, events) {
+  const stats = summarizeEventsByShare(events);
+  return rows.map(fromShareRow).map(share => sanitizeAdminShare(share, stats.get(share.id)));
+}
+
 export async function listCatalogSharesForCustomer(customerId, contactKey = '') {
   if (!isSupabaseMode()) {
     const shares = await listCatalogShares();
@@ -542,26 +547,30 @@ export async function recordShareEvent(share, { eventType, productId = null, pro
     createdAt: now,
   };
   if (!isSupabaseMode()) {
-    await locked(async () => {
+    return locked(async () => {
+      if (eventType === 'view') {
+        const shares = await readLocalJson(SHARES_FILE, []);
+        const current = shares.find(item => item.id === share.id);
+        if (shareBlockReason(current) || current.passwordHash !== share.passwordHash) return null;
+        current.viewCount = Number(current.viewCount || 0) + 1;
+        current.lastViewedAt = now;
+        await writeLocalJson(SHARES_FILE, shares);
+      }
       const events = await readLocalJson(VIEWS_FILE, []);
       events.unshift(event);
       await writeLocalJson(VIEWS_FILE, events.slice(0, 5000));
-      if (eventType === 'view') {
-        const shares = await readLocalJson(SHARES_FILE, []);
-        const idx = shares.findIndex(item => item.id === share.id);
-        if (idx >= 0) {
-          shares[idx] = {
-            ...shares[idx],
-            viewCount: Number(shares[idx].viewCount || 0) + 1,
-            lastViewedAt: now,
-          };
-          await writeLocalJson(SHARES_FILE, shares);
-        }
-      }
+      return event;
     });
-    return event;
   }
-  const insertEvent = supabaseFetch('/rest/v1/catalog_share_views', {
+  if (eventType === 'view') {
+    const response = await supabaseFetch('/rest/v1/rpc/record_catalog_view', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_share_id: share.id, p_event_id: event.id, p_meta: event.meta, p_password_hash: share.passwordHash || '' }),
+    });
+    return (await response.json()) === true ? event : null;
+  }
+  await supabaseFetch('/rest/v1/catalog_share_views', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
     body: JSON.stringify({
@@ -574,16 +583,5 @@ export async function recordShareEvent(share, { eventType, productId = null, pro
       created_at: event.createdAt,
     }),
   });
-  if (eventType === 'view') {
-    await Promise.all([
-      insertEvent,
-      patchRows('catalog_share_links', `id=eq.${encodeURIComponent(share.id)}`, {
-        view_count: Number(share.viewCount || 0) + 1,
-        last_viewed_at: now,
-      }),
-    ]);
-  } else {
-    await insertEvent;
-  }
   return event;
 }

@@ -42,6 +42,12 @@ export function isItemId(value: string) {
 export function catalogChoiceKey(choice: CatalogChoice) {
   return choice.productId + ":" + choice.suffix;
 }
+export function inquiryMatcher(options: CatalogOption[]) {
+  const byKey = new Map(options.map(option => [catalogChoiceKey(option), option]));
+  return (item: { productId: string; suffix?: number }) =>
+    byKey.get(item.productId + ":" + (item.suffix ?? 0));
+}
+
 export function normalizeCatalogLine(input: unknown): CatalogLine {
   const choice = normalizeCatalogChoice(input);
   const row = input as Record<string, unknown>;

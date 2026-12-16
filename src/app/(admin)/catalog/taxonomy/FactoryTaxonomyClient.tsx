@@ -34,7 +34,7 @@ export function FactoryTaxonomyClient({
     setError("");
     try {
       const [p, s, t] = await Promise.all([
-        catalogApi("/api/catalog/factory/products"),
+        catalogApi("/api/catalog/factory/products?projection=categories"),
         catalogApi("/api/catalog/factory/settings"),
         catalogApi("/api/catalog/factory/taxonomy"),
       ]);

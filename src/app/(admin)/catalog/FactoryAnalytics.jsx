@@ -18,18 +18,19 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(() => structuredClone(config.priceBands));
   const [editCategory, setEditCategory] = useState('travel');
   const [salesInsights, setSalesInsights] = useState(null);
-  const [salesLoading, setSalesLoading] = useState(true);
+  const [loadedProducts, setLoadedProducts] = useState(null);
+  const salesLoading = loadedProducts !== products;
   const [salesTab, setSalesTab] = useState('top');
   const detailsRef = useRef(null);
   useEffect(() => {
     let active = true;
     catalogFetch('/api/catalog/factory/sales-insights')
       .then(r => r.json())
-      .then(data => { if (active && data?.ok) setSalesInsights(data.insights); })
-      .catch(() => {})
-      .finally(() => { if (active) setSalesLoading(false); });
+      .then(data => { if (active) setSalesInsights(data?.ok ? data.insights : null); })
+      .catch(() => { if (active) setSalesInsights(null); })
+      .finally(() => { if (active) setLoadedProducts(products); });
     return () => { active = false; };
-  }, [products.length]);
+  }, [products]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(config.priceBands);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   useEffect(() => { setDraft(structuredClone(config.priceBands)); }, [config]);
@@ -146,7 +147,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
       <div className="f-section-head">
         <div>
           <h2><span className="f-heading-icon"><TrendingUp size={15} /></span>款号动销与成交价复盘（来自真实订单）</h2>
-          <p className="f-help">基于订单明细中已关联工厂款号的真实成交记录，自动统计畅销款、客户复购数、实际成交折让与 60 天零成交滞销提醒。</p>
+          <p className="f-help">基于订单明细中已关联工厂款号的真实成交记录，自动统计畅销款、客户复购数、实际成交折让与 60 天无关联成交滞销提醒。</p>
         </div>
         <div className="f-analytics-tabs" role="group" aria-label="动销视图切换">
           <button type="button" className={'f-button ' + (salesTab === 'top' ? 'selected' : '')} onClick={() => setSalesTab('top')}>
@@ -156,16 +157,17 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
             高询盘低转化预警（{salesInsights?.highInquiryLowConversionSkus?.length ?? 0}）
           </button>
           <button type="button" className={'f-button ' + (salesTab === 'slow' ? 'selected' : '')} onClick={() => setSalesTab('slow')}>
-            上架超 {salesInsights?.slowDaysThreshold ?? 60} 天零成交（{salesInsights?.slowMovingSkus?.length ?? 0}）
+            上架超 {salesInsights?.slowDaysThreshold ?? 60} 天无关联成交（{salesInsights?.slowMovingSkus?.length ?? 0}）
           </button>
         </div>
       </div>
-      {salesLoading ? <div className="f-empty-inline">正在汇总真实订单款号动销…</div> : !salesInsights ? <div className="f-empty-inline">暂无动销数据。</div> : <>
+      {salesLoading ? <div className="f-empty-inline">正在汇总真实订单款号动销…</div> : !salesInsights ? <div className="f-empty-inline">动销读取失败，请点击刷新重试。</div> : <>
+        {salesInsights.linkedOrderItemCount < salesInsights.eligibleItems && <p role="status" className="my-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">仅 {salesInsights.linkedOrderItemCount} / {salesInsights.eligibleItems} 条有效明细已关联款号。统计仅含关联记录，未记录成交不代表没有销售。订单与询盘未逐笔归因。</p>}
         <div className="f-stat-cards f-stat-cards--4">
           <div className="f-stat-card"><span>已关联款号订单</span><strong>{salesInsights.linkedOrderCount}<small>单</small></strong><small>已关联 {salesInsights.linkedOrderItemCount} / {salesInsights.eligibleItems ?? salesInsights.linkedOrderItemCount} 条有效明细</small></div>
           <div className="f-stat-card"><span>款号累计成交额</span><strong>¥{Math.round(salesInsights.linkedSalesRmb).toLocaleString('en-US')}</strong><small>不含取消与退款单</small></div>
           <div className="f-stat-card"><span>平均成交价实现率</span><strong>{salesInsights.avgRealizationPct !== null ? `${salesInsights.avgRealizationPct}%` : '—'}</strong><small>实际成交均价 ÷ 目录参考价</small></div>
-          <div className="f-stat-card"><span>展厅询盘零成交预警</span><strong>{salesInsights.showroomSummary?.zeroOrderInquiredCount ?? 0}<small>款</small></strong><small>累计 {salesInsights.showroomSummary?.totalInquiries ?? 0} 份询盘 · {salesInsights.showroomSummary?.totalProductClicks ?? 0} 次展厅点击</small></div>
+          <div className="f-stat-card"><span>有询盘、无关联成交</span><strong>{salesInsights.showroomSummary?.zeroOrderInquiredCount ?? 0}<small>款</small></strong><small>累计 {salesInsights.showroomSummary?.totalInquiries ?? 0} 份询盘 · {salesInsights.showroomSummary?.totalProductClicks ?? 0} 次展厅点击</small></div>
         </div>
         {salesTab === 'top' ? (
           salesInsights.topSkus.length === 0 ? (
@@ -260,7 +262,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
                           {row.orderCount > 0 ? (
                             <>
                               <span>{row.orderCount} 单 · {row.soldQty} 件</span>
-                              {row.conversionPct !== null ? <div className="text-xs text-slate-500">转化 {row.conversionPct}%</div> : null}
+                              {row.conversionPct !== null ? <div className="text-xs text-slate-500">订单数 / 询盘数 {row.conversionPct}%</div> : null}
                             </>
                           ) : (
                             <span className="text-rose-600 font-medium">0 单</span>
@@ -286,7 +288,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
           )
         ) : (
           salesInsights.slowMovingSkus.length === 0 ? (
-            <div className="f-empty-inline">当前没有上架超过 {salesInsights.slowDaysThreshold} 天且零成交的在售款式。</div>
+            <div className="f-empty-inline">当前没有上架超过 {salesInsights.slowDaysThreshold} 天且无关联成交的在售款式。</div>
           ) : (
             <div className="f-table-wrap">
               <table className="f-table">

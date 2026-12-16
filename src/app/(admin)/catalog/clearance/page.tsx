@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "尾货专区 — ROVON" };
 export default async function CatalogClearancePage() {
   const [user, products, settings] = await Promise.all([
     requireUser(),
-    readFactoryProducts().catch(() => []),
+    readFactoryProducts("clearance"),
     readFactorySettings().catch(() => null),
   ]);
 

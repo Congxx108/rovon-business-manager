@@ -371,15 +371,17 @@ export function OrderItemsInput({
       <CatalogPicker
         open={pickIndex !== null}
         onClose={() => setPickIndex(null)}
-        onPick={line => {
+        onPick={([line, ...extra]) => {
           if (pickIndex !== null) {
             const current = items[pickIndex];
             const previous = current.catalog_snapshot;
             const nextSnap = previous && catalogChoiceKey(previous) === catalogChoiceKey(line) ? previous : line;
-            updateItem(pickIndex, {
-              catalog_snapshot: nextSnap,
-              ...(nextSnap.category ? { product_line: nextSnap.category } : {}),
-            });
+            setItems(rows => [
+              ...rows.map((row, index) => index === pickIndex ? {
+                ...row, catalog_snapshot: nextSnap, product_line: nextSnap.category || row.product_line,
+              } : row),
+              ...extra.map(option => ({ id: "", product_line: option.category || fallbackLine, quantity: 0, sales_amount_rmb: 0, catalog_snapshot: option })),
+            ]);
           }
           setPickIndex(null);
         }}

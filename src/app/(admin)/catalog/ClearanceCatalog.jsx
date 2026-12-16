@@ -1,5 +1,6 @@
 'use client';
 
+import { uploadClearanceBatch } from '@/lib/catalog/clearanceUpload';
 import { useMemo, useRef, useState } from 'react';
 import { ImagePlus, Link2, Loader2, Package, Search, Star, Trash2, Upload } from 'lucide-react';
 import { compressImageInBrowser } from '@/lib/catalog/browserImage';
@@ -29,9 +30,9 @@ const prepareClearanceImage = file =>
     fileName: 'clearance.jpg',
   });
 
-async function uploadImage(file) {
+async function uploadImages(files) {
   const form = new FormData();
-  form.set('image', await prepareClearanceImage(file));
+  for (const file of files) form.append('batchImage', file);
   return api('/api/catalog/factory/images', { method: 'POST', body: form });
 }
 
@@ -224,6 +225,7 @@ export default function ClearanceCatalog({
   onNotice,
   onError,
 }) {
+  const [retryJobs, setRetryJobs] = useState([]);
   const fileInputRef = useRef(null);
   const [defaultPrice, setDefaultPrice] = useState('');
   const [defaultStockQty, setDefaultStockQty] = useState('');
@@ -259,8 +261,6 @@ export default function ClearanceCatalog({
     onNotice('');
     setUploadState({ running: true, done: 0, total: files.length });
 
-    let succeeded = 0;
-    const failures = [];
     const parsedPrice = defaultPrice.trim() ? Number(defaultPrice) : null;
     const parsedStock = defaultStockQty.trim() ? Number(defaultStockQty) : null;
 
@@ -275,38 +275,26 @@ export default function ClearanceCatalog({
       return;
     }
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      try {
-        const uploaded = await uploadImage(file);
-        await api('/api/catalog/factory/products', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            businessLine: 'clearance',
-            sku: '',
-            title: '',
-            images: [uploaded.url],
-            mainImage: uploaded.url,
-            priceCny: parsedPrice,
-            stockQty: parsedStock,
-            listed: true,
-          }),
-        });
-        succeeded += 1;
-      } catch (err) {
-        failures.push(`${file.name}：${err.message || '上传失败'}`);
-      } finally {
-        setUploadState({ running: true, done: i + 1, total: files.length });
-      }
-    }
+    await runUpload(files.map(file => ({ file, id: crypto.randomUUID(), priceCny: parsedPrice, stockQty: parsedStock })));
+  }
 
-    setUploadState({ running: false, done: 0, total: 0 });
-    await onProductsChanged();
-    if (failures.length) {
-      onError(`成功录入 ${succeeded} 款，${failures.length} 张失败：\n${failures.slice(0, 5).join('\n')}`);
-    } else {
-      onNotice(`已极速录入 ${succeeded} 款尾货现货，已自动分配流水编号并预生成展厅缩略图。`);
+  async function runUpload(jobs) {
+    onError('');
+    onNotice('');
+    const progress = done => setUploadState({ running: true, done, total: jobs.length });
+    progress(0);
+    try {
+      const { saved, failed } = await uploadClearanceBatch(jobs, prepareClearanceImage, uploadImages, clearanceBatch =>
+        api('/api/catalog/factory/products', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clearanceBatch }),
+        }), progress);
+      onProductsChanged(saved.reverse());
+      setRetryJobs(failed.map(f => f.job));
+      if (failed.length) onError('已录入 ' + saved.length + ' 款，失败 ' + failed.length + ' 张。' +
+        failed.slice(0, 5).map(f => f.job.file.name + '：' + f.message).join('，'));
+      else onNotice('已录入 ' + saved.length + ' 款尾货，已自动分配编号。');
+    } finally {
+      setUploadState({ running: false, done: 0, total: 0 });
     }
   }
 
@@ -314,8 +302,8 @@ export default function ClearanceCatalog({
     onError('');
     onNotice('');
     try {
-      await api(`/api/catalog/factory/products/${item.id}`, {
-        method: 'PUT',
+      const saved = await api(`/api/catalog/factory/products/${item.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...item,
@@ -324,7 +312,7 @@ export default function ClearanceCatalog({
           updatedAt: item.updatedAt,
         }),
       });
-      await onProductsChanged();
+      onProductsChanged([saved]);
       onNotice(`尾货 ${patch.sku || item.sku} 已保存。`);
     } catch (err) {
       onError(err.message || '保存尾货失败。');
@@ -352,7 +340,7 @@ export default function ClearanceCatalog({
       if (res.failed?.length) {
         throw new Error(res.failed.map(f => f.message).join('；'));
       }
-      await onProductsChanged();
+      onProductsChanged([], item.id);
       onNotice(`已删除尾货 ${item.sku || ''}。`);
     } catch (err) {
       onError(err.message || '删除尾货失败。');
@@ -417,7 +405,7 @@ export default function ClearanceCatalog({
             multiple
             className="hidden"
             onChange={e => {
-              const files = e.target.files;
+              const files = Array.from(e.target.files || []);
               e.target.value = '';
               void handleBatchUpload(files);
             }}
@@ -425,7 +413,9 @@ export default function ClearanceCatalog({
           <button
             type="button"
             disabled={uploadState.running || busy}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!retryJobs.length || window.confirm('开始新批次后将无法重试上一批失败项，是否继续？')) fileInputRef.current?.click();
+            }}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 text-sm font-semibold text-blue-800 transition hover:bg-blue-100 disabled:opacity-50"
           >
             {uploadState.running ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
@@ -433,6 +423,10 @@ export default function ClearanceCatalog({
               ? `正在批量录入 (${uploadState.done}/${uploadState.total})…`
               : '批量选图快速入库'}
           </button>
+          {retryJobs.length > 0 && <button type="button" disabled={busy || uploadState.running}
+            className="text-sm font-medium text-blue-700" onClick={() => runUpload(retryJobs)}>
+            重试失败的 {retryJobs.length} 张
+          </button>}
           <span className="text-xs text-slate-500">
             <Upload size={13} className="mr-1 inline-block align-text-bottom" />
             支持一次多选图片，自动压缩并生成展厅高清/缩略图，默认不混入常规工厂画册与结构统计。

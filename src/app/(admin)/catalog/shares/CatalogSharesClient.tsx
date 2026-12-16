@@ -365,7 +365,7 @@ export function CatalogSharesClient({
     setBusy(true);
     setError("");
     try {
-      setProducts(await catalogApi("/api/catalog/factory/products"));
+      setProducts(await catalogApi("/api/catalog/factory/products?businessLine=all"));
       clearPdf();
       setOmissions(false);
       setNotice("已刷新产品状态，请核对自选清单。");
@@ -513,7 +513,7 @@ export function CatalogSharesClient({
     try {
       const [order, items, taxonomy] = await Promise.all([
         catalogApi("/api/catalog/factory/catalog-order"),
-        catalogApi("/api/catalog/factory/products"),
+        catalogApi("/api/catalog/factory/products?businessLine=all"),
         catalogApi("/api/catalog/factory/taxonomy"),
       ]);
       setOrderConfig(order);

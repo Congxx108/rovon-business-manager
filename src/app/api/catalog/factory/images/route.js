@@ -37,6 +37,19 @@ export async function POST(request) {
       return Response.json({ error: '模板上传操作无效。' }, { status: 400 });
     }
     const form = await request.formData();
+    const images = form.getAll('batchImage');
+    if (images.length) {
+      if (images.length > 5) return Response.json({ error: '每次最多上传 5 张图片。' }, { status: 400 });
+      const results = [];
+      for (let i = 0; i < images.length; i += 2) {
+        const part = await Promise.all(images.slice(i, i + 2).map(async image => {
+          try { return { url: await uploadFactoryImage(image) }; }
+          catch (error) { return { error: error.message }; }
+        }));
+        results.push(...part);
+      }
+      return Response.json(results);
+    }
     if (form.get('slot')) return Response.json(await saveFactoryTemplate(form.get('category'), form.get('slot'), form.get('image'), form.has('updatedAt') ? JSON.parse(form.get('updatedAt')) : undefined));
     return Response.json({ url: await uploadFactoryImage(form.get('image')) });
   } catch (e) { return Response.json({ error: e.message }, { status: e.status || 400 }); }

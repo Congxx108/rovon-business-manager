@@ -1,5 +1,5 @@
 import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
-import { readFactoryProducts, saveFactoryProduct, deleteFactoryProducts } from '@/lib/catalog/factoryRepository';
+import { readFactoryProducts, readProductCategories, saveClearanceBatch, saveFactoryProduct, deleteFactoryProducts } from '@/lib/catalog/factoryRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import { factoryFiltersFromQuery, filterFactoryProducts } from '@/lib/catalog/factoryCatalog';
 export const dynamic = 'force-dynamic';
@@ -10,17 +10,24 @@ export async function GET(request) {
   let filters;
   let registry;
   try {
-    registry = (await readTaxonomySettings()).registry;
     const params = new URL(request.url).searchParams;
+    if (params.get('projection') === 'categories') {
+      return Response.json(await readProductCategories(), { headers: { 'Cache-Control': 'no-store' } });
+    }
+    registry = (await readTaxonomySettings()).registry;
     filters = { ...factoryFiltersFromQuery(params, registry), search: params.get('search') || '', status: params.get('status') || 'all' };
     // Validate management fields before reading the repository, too.
     filterFactoryProducts([], filters, registry);
   } catch (e) { return Response.json({ error: e.message }, { status: 400 }); }
-  try { return Response.json(filterFactoryProducts(await readFactoryProducts(), filters, registry), { headers: { 'Cache-Control': 'no-store' } }); } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
+  try { return Response.json(filterFactoryProducts(await readFactoryProducts(filters.businessLine || 'factory'), filters, registry), { headers: { 'Cache-Control': 'no-store' } }); } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
 }
 export async function POST(request) {
   try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
-  try { return Response.json(await saveFactoryProduct(await request.json()), { status: 201 }); }
+  try {
+    const body = await request.json();
+    const saved = body.clearanceBatch ? await saveClearanceBatch(body.clearanceBatch) : await saveFactoryProduct(body);
+    return Response.json(saved, { status: 201 });
+  }
   catch (e) { return Response.json({ error: /23505|duplicate key/.test(e.message) ? '货号重复，请核对原款。' : e.message }, { status: e.status || 400 }); }
 }
 export async function DELETE(request) {

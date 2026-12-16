@@ -280,9 +280,25 @@ export function buildFactorySalesInsights(params: {
   };
 }
 
+type ProductSales = Pick<TopSkuInsight, "productId" | "orderCount" | "totalQty"> & Partial<Pick<TopSkuInsight, "catalogSku" | "orderCode">>;
+
+export function salesByProduct(items: SkuOrderItemInput[]): ProductSales[] {
+  const grouped = new Map<string, { productId: string; catalogSku: string; ids: Set<string>; totalQty: number }>();
+  for (const item of items) {
+    const line = item.catalog_snapshot;
+    if (!line || !(item.quantity > 0 || item.sales_amount_rmb > 0)) continue;
+    const key = line.productId || line.catalogSku;
+    const group = grouped.get(key) ?? { productId: line.productId, catalogSku: line.catalogSku, ids: new Set<string>(), totalQty: 0 };
+    group.ids.add(item.order_id);
+    group.totalQty += Number(item.quantity);
+    grouped.set(key, group);
+  }
+  return Array.from(grouped.values(), ({ ids, ...row }) => ({ ...row, orderCount: ids.size }));
+}
+
 export function buildShowroomConversionInsights(params: {
   products: FactoryProductSummaryInput[];
-  topSkus: TopSkuInsight[];
+  sales: ProductSales[];
   demandItems: ShowroomSkuDemandInput[];
   totalInquiries: number;
   totalProductClicks: number;
@@ -290,11 +306,11 @@ export function buildShowroomConversionInsights(params: {
   showroomSummary: ShowroomConversionSummary;
   highInquiryLowConversionSkus: HighInquiryLowConversionInsight[];
 } {
-  const { products, topSkus, demandItems, totalInquiries, totalProductClicks } = params;
+  const { products, sales, demandItems, totalInquiries, totalProductClicks } = params;
   const salesByProductId = new Map<string, { orderCount: number; soldQty: number }>();
   const salesBySku = new Map<string, { orderCount: number; soldQty: number }>();
 
-  for (const row of topSkus || []) {
+  for (const row of sales) {
     if (row.productId) {
       const prev = salesByProductId.get(row.productId) ?? { orderCount: 0, soldQty: 0 };
       prev.orderCount += Number(row.orderCount || 0);
@@ -302,7 +318,7 @@ export function buildShowroomConversionInsights(params: {
       salesByProductId.set(row.productId, prev);
     }
     const skuKey = String(row.catalogSku || row.orderCode || "").trim().toUpperCase();
-    if (skuKey) {
+    if (!row.productId && skuKey) {
       const prev = salesBySku.get(skuKey) ?? { orderCount: 0, soldQty: 0 };
       prev.orderCount += Number(row.orderCount || 0);
       prev.soldQty += Number(row.totalQty || 0);
@@ -338,16 +354,16 @@ export function buildShowroomConversionInsights(params: {
     if (inquiryCount > 0 && sold.orderCount === 0) {
       zeroOrderInquiredCount += 1;
       signal = "high_inquiry_zero_order";
-      signalLabel = "高询盘零成交 · 核查报价/MOQ";
+      signalLabel = "有询盘、无关联成交 · 核查报价/MOQ";
     } else if (inquiryCount >= 2 && sold.orderCount / inquiryCount < 0.35) {
       signal = "low_conversion";
       signalLabel = "询盘转化偏低 · 关注谈单阻力";
     } else if (inquiryCount === 0 && productClicks >= 2 && sold.orderCount === 0) {
       signal = "high_clicks_no_inquiry";
-      signalLabel = "高浏览未加购 · 优化主图/定价";
+      signalLabel = "高浏览未询盘 · 优化主图/定价";
     } else {
       signal = "converting";
-      signalLabel = "有询盘已转化";
+      signalLabel = "有询盘且有成交";
     }
 
     rows.push({

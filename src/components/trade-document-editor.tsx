@@ -83,7 +83,7 @@ export function TradeDocumentEditor({
   type: DocumentType;
   settings: TradeSettings;
   orders: OrderOption[];
-  versions?: TradeVersion[];
+  versions?: Pick<TradeVersion, "id" | "version" | "document_id" | "document_no" | "created_at">[];
   sourceId?: string | null;
   sourceInquiryId?: string | null;
   initialOrderId?: string;
@@ -109,6 +109,7 @@ export function TradeDocumentEditor({
     [bankOpen, setBankOpen] = useState(
       !initialData.bank_profile_id || !!initialData.bank_override,
     );
+  const [copying, setCopying] = useState(0);
   const [catalogIndex, setCatalogIndex] = useState<number | null>(null);
   const locked = saved?.status === "void",
     disabled = !!busy || locked;
@@ -132,7 +133,7 @@ export function TradeDocumentEditor({
       data.items.map((x, i) => (i === index ? { ...x, [key]: value } : x)),
     );
   }
-  async function importFactoryImage(itemId: string, factoryImageUrl: string) {
+  async function importFactoryImage(itemId: string, factoryImageUrl: string, choice: string) {
     try {
       const r = await fetch("/api/trade-documents/assets", {
         method: "POST",
@@ -144,7 +145,7 @@ export function TradeDocumentEditor({
       setData((prev) => ({
         ...prev,
         items: prev.items.map((row) =>
-          row.id === itemId && !row.image_path ? { ...row, image_path: json.path } : row,
+          row.id === itemId && !row.image_path && row.catalog_snapshot && catalogChoiceKey(row.catalog_snapshot) === choice ? { ...row, image_path: json.path } : row,
         ),
       }));
       setDirty(true);
@@ -152,49 +153,60 @@ export function TradeDocumentEditor({
       /* Product data already applied; manual upload remains available if image copy fails. */
     }
   }
-  function pickCatalogLine(option: CatalogOption, currencies: CatalogCurrencyRate[] = []) {
-    if (catalogIndex === null) return;
-    const old = data.items[catalogIndex];
-    const cleanLine: CatalogLine = {
-      productId: option.productId,
-      suffix: option.suffix,
-      catalogSku: option.catalogSku,
-      orderCode: option.orderCode,
-      title: option.title,
-      category: option.category,
-      categoryEnglish: option.categoryEnglish,
-      specification: option.specification,
-      referenceCny: option.referenceCny,
-    };
-    const selected = old.catalog_snapshot && catalogChoiceKey(old.catalog_snapshot) === catalogChoiceKey(cleanLine)
-      ? old.catalog_snapshot : cleanLine;
-    const suggested = catalogTradeFields(selected);
-    const prior = old.catalog_snapshot ? catalogTradeFields(old.catalog_snapshot) : null;
-    const suggestedPrice = type !== "packing"
-      ? suggestTradeUnitPrice(selected.referenceCny, data.currency, currencies)
-      : "";
-    const priorPrice = type !== "packing" && old.catalog_snapshot
-      ? suggestTradeUnitPrice(old.catalog_snapshot.referenceCny, data.currency, currencies)
-      : "";
-    const suggestedMaterial = option.materialEnglish || option.material || "";
-    const nextPrice = suggestedPrice && (!old.unit_price || old.unit_price === priorPrice)
-      ? suggestedPrice
-      : old.unit_price;
-    patch("items", data.items.map((item, index) => index === catalogIndex ? {
-      ...item,
-      description: !item.description || item.description === prior?.description ? suggested.description : item.description,
-      chinese_name: !item.chinese_name || item.chinese_name === prior?.chinese_name ? suggested.chinese_name : item.chinese_name,
-      model: !item.model || item.model === prior?.model ? suggested.model : item.model,
-      material: type === "packing" && suggestedMaterial && !item.material ? suggestedMaterial : item.material,
-      unit_price: type !== "packing" ? nextPrice : item.unit_price,
-      catalog_snapshot: selected,
-    } : item));
-    if (suggestedPrice && nextPrice === suggestedPrice) {
-      setMessage(`已带入款号 ${selected.orderCode} 资料及参考单价（${data.currency} ${suggestedPrice}），可按谈单优惠调整。`);
+  function pickCatalogLine(options: CatalogOption[], currencies: CatalogCurrencyRate[] = []) {
+    if (catalogIndex === null || data.items.length + options.length - 1 > 100) return;
+    const rows = options.map((option, i) => {
+      const old = i ? emptyItem(crypto.randomUUID()) : data.items[catalogIndex];
+      const cleanLine: CatalogLine = {
+        productId: option.productId,
+        suffix: option.suffix,
+        catalogSku: option.catalogSku,
+        orderCode: option.orderCode,
+        title: option.title,
+        category: option.category,
+        categoryEnglish: option.categoryEnglish,
+        specification: option.specification,
+        referenceCny: option.referenceCny,
+      };
+      const selected = old.catalog_snapshot && catalogChoiceKey(old.catalog_snapshot) === catalogChoiceKey(cleanLine)
+        ? old.catalog_snapshot : cleanLine;
+      const suggested = catalogTradeFields(selected);
+      const prior = old.catalog_snapshot ? catalogTradeFields(old.catalog_snapshot) : null;
+      const suggestedPrice = type !== "packing"
+        ? suggestTradeUnitPrice(selected.referenceCny, data.currency, currencies)
+        : "";
+      const priorPrice = type !== "packing" && old.catalog_snapshot
+        ? suggestTradeUnitPrice(old.catalog_snapshot.referenceCny, data.currency, currencies)
+        : "";
+      const suggestedMaterial = option.materialEnglish || option.material || "";
+      const nextPrice = suggestedPrice && (!old.unit_price || old.unit_price === priorPrice)
+        ? suggestedPrice
+        : old.unit_price;
+      return {
+        ...old,
+        description: !old.description || old.description === prior?.description ? suggested.description : old.description,
+        chinese_name: !old.chinese_name || old.chinese_name === prior?.chinese_name ? suggested.chinese_name : old.chinese_name,
+        model: !old.model || old.model === prior?.model ? suggested.model : old.model,
+        material: type === "packing" && suggestedMaterial && !old.material ? suggestedMaterial : old.material,
+        unit_price: type !== "packing" ? nextPrice : old.unit_price,
+        catalog_snapshot: selected,
+      };
+    });
+    const items = [...data.items];
+    items[catalogIndex] = rows[0];
+    patch("items", [...items, ...rows.slice(1)]);
+    setMessage("已带入 " + rows.length + " 个规格，请核对数量和价格。");
+    let index = 0;
+    async function copyImages() {
+      while (index < rows.length) {
+        const i = index++;
+        const url = options[i].imageUrl;
+        if (url && !rows[i].image_path) await importFactoryImage(rows[i].id, url, catalogChoiceKey(options[i]));
+      }
     }
-    if (option.imageUrl && !old.image_path) {
-      void importFactoryImage(old.id, option.imageUrl);
-    }
+    setCopying(n => n + 1);
+    void Promise.all(Array.from({ length: Math.min(3, rows.length) }, copyImages))
+      .finally(() => setCopying(n => n - 1));
     setCatalogIndex(null);
   }
   function updateGroup(
@@ -590,7 +602,7 @@ export function TradeDocumentEditor({
               : "成交单价按本单填写；从订单带入的资料需要补充英文描述、规格与单价。"
           }
         >
-          <CatalogPicker open={catalogIndex !== null} onClose={() => setCatalogIndex(null)} onPick={pickCatalogLine} />
+          <CatalogPicker max={101 - data.items.length} open={catalogIndex !== null} onClose={() => setCatalogIndex(null)} onPick={pickCatalogLine} />
           <div className="space-y-4">
             {data.items.map((item, i) => (
               <div
@@ -859,7 +871,8 @@ export function TradeDocumentEditor({
             : "请检查数字输入"}
           {dirty ? " · 未保存" : ""}
         </span>
-        <Button disabled={disabled || !dirty} onClick={() => void run("save")}>
+        {copying > 0 && <span role="status" className="text-sm text-slate-600">正在带入商品图片…</span>}
+        <Button disabled={disabled || copying > 0 || !dirty} onClick={() => void run("save")}>
           {busy === "save"
             ? "保存中…"
             : saved?.current_version
@@ -868,13 +881,13 @@ export function TradeDocumentEditor({
         </Button>
         <Button
           variant="secondary"
-          disabled={disabled}
+          disabled={disabled || copying > 0}
           onClick={() => void run("preview")}
         >
           保存并预览
         </Button>
         <Button
-          disabled={disabled || (!dirty && saved?.status === "issued")}
+          disabled={disabled || copying > 0 || (!dirty && saved?.status === "issued")}
           onClick={() => void run("issue")}
         >
           {busy === "issue" ? "正在生成…" : "确认出具 PDF"}
