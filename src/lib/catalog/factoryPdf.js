@@ -49,9 +49,9 @@ export async function createFactoryPdf(products,settings,categoryKey,options={})
   return createCatalogDocument(products,settings,[category],categoryKey,{...options,combined:false});
 }
 export async function createCombinedFactoryPdf(products,settings,options={}){
-  const filters=normalizeFactoryFilters(options.filters||{},settings);
+  const filters=normalizeFactoryFilters(options.filters||{},settings,{tolerant:options.filters?.version===2});
   if(filters.category)throw new Error('合并出册请选择全部品类。');
-  const targets=catalogTargets(products,filters,settings);
+  const targets=catalogTargets(products,filters,settings,{tolerant:filters.version===2}).filter(c=>c.key!=='clearance');
   if(!targets.length)throw new Error('当前筛选没有匹配的已上架产品，未生成手册。');
   const templateCategory=options.templateCategory===undefined?targets[0].key:options.templateCategory;
   if(!taxonomyOf(settings).categories.some(c=>c.key===templateCategory))throw new Error('请选择有效的合册模板品类。');
@@ -98,7 +98,7 @@ function drawPageWatermark(page, font, text) {
 
 async function createCatalogDocument(products,settings,categories,templateCategory,{allowOmissions=false,versionDate,testData=false,imageLoader=readFactoryImage,onProgress=()=>{},filters={},combined=false,currencies,currencyPlan,currencyFileSuffix=currencies!==undefined,selectionSource='filters',watermarkText='',hideSecondaryCurrency=false}={}){
   products=structuredClone(products);settings={...structuredClone(settings),...validateAppearance(settings)};
-  filters=combined?normalizeFactoryFilters(filters,settings):factoryFiltersForCategory(filters,categories[0].key,settings);
+  filters=combined?normalizeFactoryFilters(filters,settings,{tolerant:filters?.version===2}):factoryFiltersForCategory(filters,categories[0].key,settings);
   settings.currencyPlan=currencyPlan||resolveCurrencyPlan(settings,currencies,selectCatalogProducts(products,filters,settings));
   settings.hideSecondaryCurrency=hideSecondaryCurrency;
   for(const category of categories){

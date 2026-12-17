@@ -3,17 +3,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Loader2, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Download, Loader2, Package, Pencil, Plus, Search, Tag, Trash2, X } from "lucide-react";
 import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import {
+  collectCatalogTags,
   defaultFactoryFilters,
   FACTORY_GENDERS,
   factoryFilterSummary,
   factoryGender,
   filterFactoryProducts,
   isFactoryProduct,
+  MAX_TAG_LENGTH,
   minimumPrice,
   normalizeFactoryFilters,
+  productTags,
   selectCatalogProducts,
   sortFactoryProductsForCatalog,
   usd,
@@ -106,6 +109,11 @@ export function FactoryProductsClient({
     status: "listed",
   }));
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [tagFilter, setTagFilter] = useState("");
+  const [bulkTagOpen, setBulkTagOpen] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState("");
+  const [bulkAddTags, setBulkAddTags] = useState<string[]>([]);
+  const [bulkRemoveTags, setBulkRemoveTags] = useState<string[]>([]);
   const [deleteTargets, setDeleteTargets] = useState<any[] | null>(null);
   const [deleteProgress, setDeleteProgress] = useState("");
   const { exportIds, setExportIds, clearExportIds, storageError: selectionStorageError } = useFactorySelectionStorage(userId);
@@ -137,6 +145,7 @@ export function FactoryProductsClient({
 
   const factoryProducts = useMemo(() => products.filter(isFactoryProduct), [products]);
   const orderedProducts = useMemo(() => sortFactoryProductsForCatalog(factoryProducts, catalogSource), [factoryProducts, catalogSource]);
+  const availableTags = useMemo(() => collectCatalogTags(factoryProducts), [factoryProducts]);
 
   const filteredSelection = useMemo(() => {
     try {
@@ -164,17 +173,16 @@ export function FactoryProductsClient({
     }
   }, [products, registry, FACTORY_CATEGORIES, filters]);
 
-  const visible = useMemo(
-    () =>
-      filteredSelection.error
-        ? []
-        : filterFactoryProducts(
-            orderedProducts,
-            { ...filteredSelection.normalized, businessLine: "factory", search: filters.search, status: filters.status },
-            registry,
-          ),
-    [orderedProducts, registry, filteredSelection, filters.search, filters.status],
-  );
+  const visible = useMemo(() => {
+    if (filteredSelection.error) return [];
+    const matched = filterFactoryProducts(
+      orderedProducts,
+      { ...filteredSelection.normalized, businessLine: "factory", search: filters.search, status: filters.status },
+      registry,
+    );
+    if (!tagFilter) return matched;
+    return matched.filter((p: any) => productTags(p).includes(tagFilter));
+  }, [orderedProducts, registry, filteredSelection, filters.search, filters.status, tagFilter]);
 
   const [shown, setShown] = useState(40);
   const more = useRef<HTMLButtonElement>(null);
@@ -192,7 +200,63 @@ export function FactoryProductsClient({
   const allVisiblePicked = pickableVisible.length > 0 && pickableVisible.every((p: any) => exportSet.has(p.id));
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedProducts = useMemo(() => visible.filter((p: any) => selectedSet.has(p.id)), [visible, selectedSet]);
+  const selectedExistingTags = useMemo(() => collectCatalogTags(selectedProducts), [selectedProducts]);
   const allVisibleSelected = visible.length > 0 && selectedProducts.length === visible.length;
+
+  function openBulkTagDialog() {
+    setBulkTagInput("");
+    setBulkAddTags([]);
+    setBulkRemoveTags([]);
+    setBulkTagOpen(true);
+  }
+
+  function appendBulkTagInput(raw: string) {
+    const pieces = raw
+      .split(/[,，、\n]/)
+      .map((s) => s.replace(/\s+/g, " ").trim().slice(0, MAX_TAG_LENGTH))
+      .filter(Boolean);
+    if (!pieces.length) return;
+    setBulkAddTags((prev) => [...new Set([...prev, ...pieces])]);
+    setBulkRemoveTags((prev) => prev.filter((t) => !pieces.includes(t)));
+    setBulkTagInput("");
+  }
+
+  async function submitBulkTags() {
+    if (busyRef.current || !selectedProducts.length) return;
+    const pendingInput = bulkTagInput
+      .split(/[,，、\n]/)
+      .map((s) => s.replace(/\s+/g, " ").trim().slice(0, MAX_TAG_LENGTH))
+      .filter(Boolean);
+    const addTags = [...new Set([...bulkAddTags, ...pendingInput])];
+    const removeTags = bulkRemoveTags.filter((t) => !addTags.includes(t));
+    if (!addTags.length && !removeTags.length) {
+      setError("请至少添加一个标签或选择一个要移除的标签。");
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await catalogApi(
+        "/api/catalog/factory/products",
+        jsonBody("PATCH", {
+          action: "tags",
+          ids: selectedProducts.map((p: any) => p.id),
+          addTags,
+          removeTags,
+        }),
+      );
+      const updatedById = new Map<string, any>((res.products || []).map((p: any) => [p.id, p]));
+      setProducts((prev) => prev.map((p) => updatedById.get(p.id) || p));
+      setBulkTagOpen(false);
+      setNotice(`已批量更新 ${res.updatedCount || updatedById.size} 款产品的商业标签。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "批量打标失败");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
 
   const manualSelection = useMemo(() => inspectFactorySelection(products, exportIds, registry), [products, exportIds, registry]);
   const selectionEntries = useMemo(() => {
@@ -474,10 +538,34 @@ export function FactoryProductsClient({
                 <option value="all">全部状态</option>
               </select>
             </label>
+            {availableTags.length > 0 && (
+              <label className="f-field">
+                商业标签
+                <select
+                  disabled={busy}
+                  value={tagFilter}
+                  onChange={(e) => {
+                    setTagFilter(e.target.value);
+                    setShown(40);
+                    setSelectedIds([]);
+                  }}
+                >
+                  <option value="">全部标签</option>
+                  {availableTags.map((item) => (
+                    <option key={item.tag} value={item.tag}>
+                      {item.tag} ({item.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               className="f-button"
               disabled={busy}
-              onClick={() => updateFilters({ ...filters, search: "", status: "all" })}
+              onClick={() => {
+                setTagFilter("");
+                updateFilters({ ...filters, search: "", status: "all" });
+              }}
             >
               清除搜索和状态
             </button>
@@ -547,6 +635,10 @@ export function FactoryProductsClient({
                 全选当前筛选结果
               </label>
               <span>已选 {selectedProducts.length} 款</span>
+              <button className="f-button" disabled={busy || !selectedProducts.length} onClick={openBulkTagDialog}>
+                <Tag size={14} />
+                批量打标签
+              </button>
               <button className="f-button danger" disabled={busy || !selectedProducts.length} onClick={() => askDelete(selectedProducts)}>
                 <Trash2 size={15} />
                 批量删除
@@ -613,6 +705,18 @@ export function FactoryProductsClient({
                               ? p.title || (p.variants.length === 2 ? "双规格" : "单规格")
                               : [p.sku && p.title, "待发号"].filter(Boolean).join(" · ")}
                           </small>
+                          {productTags(p).length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {productTags(p).map((tag: string) => (
+                                <span
+                                  key={tag}
+                                  className="inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-800 border border-indigo-200/70"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -671,6 +775,7 @@ export function FactoryProductsClient({
             draft={editor.draft}
             creatingProduct={editor.creatingProduct}
             settings={settings}
+            existingTags={availableTags}
             dirty={editor.dirty}
             busy={busy}
             error={error}
@@ -703,6 +808,147 @@ export function FactoryProductsClient({
             }}
           />
         )}
+        {bulkTagOpen && (
+          <div className="f-overlay" onClick={() => !busy && setBulkTagOpen(false)}>
+            <div className="f-panel f-section w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
+              <div className="f-modal-head">
+                <h2>
+                  <span className="f-heading-icon">
+                    <Tag size={15} />
+                  </span>
+                  批量管理商业标签（已选 {selectedProducts.length} 款）
+                </h2>
+                <button type="button" className="f-button f-button-sm" disabled={busy} onClick={() => setBulkTagOpen(false)}>
+                  <X size={14} />
+                  关闭
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-800">批量添加标签</span>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={MAX_TAG_LENGTH * 2}
+                      placeholder="输入标签后按回车，如：非洲跑量、广交会新品"
+                      value={bulkTagInput}
+                      onChange={(e) => setBulkTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          appendBulkTagInput(bulkTagInput);
+                        }
+                      }}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#0f274a]"
+                    />
+                    <button
+                      type="button"
+                      className="f-button f-button-sm"
+                      disabled={!bulkTagInput.trim()}
+                      onClick={() => appendBulkTagInput(bulkTagInput)}
+                    >
+                      <Plus size={13} />
+                      添加
+                    </button>
+                  </div>
+
+                  {bulkAddTags.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {bulkAddTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-900"
+                        >
+                          + {tag}
+                          <button
+                            type="button"
+                            onClick={() => setBulkAddTags((prev) => prev.filter((t) => t !== tag))}
+                            className="text-indigo-500 hover:text-indigo-900"
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {availableTags.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500">快捷点选：</span>
+                      {availableTags.slice(0, 20).map((item) => {
+                        const chosen = bulkAddTags.includes(item.tag);
+                        return (
+                          <button
+                            key={item.tag}
+                            type="button"
+                            onClick={() =>
+                              setBulkAddTags((prev) =>
+                                prev.includes(item.tag) ? prev.filter((t) => t !== item.tag) : [...prev, item.tag],
+                              )
+                            }
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                              chosen
+                                ? "border-[#0f274a] bg-[#0f274a] text-white"
+                                : "border-slate-200 bg-white text-slate-700 hover:border-indigo-300"
+                            }`}
+                          >
+                            {item.tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {selectedExistingTags.length > 0 && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <span className="block text-xs font-semibold text-slate-800">批量移除标签（点击标记为移除）</span>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {selectedExistingTags.map((item) => {
+                        const marked = bulkRemoveTags.includes(item.tag);
+                        return (
+                          <button
+                            key={item.tag}
+                            type="button"
+                            onClick={() =>
+                              setBulkRemoveTags((prev) =>
+                                prev.includes(item.tag) ? prev.filter((t) => t !== item.tag) : [...prev, item.tag],
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                              marked
+                                ? "border-rose-300 bg-rose-50 text-rose-800 line-through"
+                                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-rose-200"
+                            }`}
+                          >
+                            {item.tag}
+                            <span className="text-[10px] opacity-70 tabular-nums">({item.count})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                  <button type="button" className="f-button f-button-sm" disabled={busy} onClick={() => setBulkTagOpen(false)}>
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="f-button primary f-button-sm"
+                    disabled={busy || (!bulkAddTags.length && !bulkTagInput.trim() && !bulkRemoveTags.length)}
+                    onClick={submitBulkTags}
+                  >
+                    {busy ? "正在保存…" : `确认应用到 ${selectedProducts.length} 款`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {deleteTargets && (
           <FactoryDeleteDialog
             products={deleteTargets}

@@ -2,6 +2,17 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-17 — 在线画册与分享架构重构、V2 动态选品引擎与商业货盘标签体系
+
+- **V2 画册选品引擎（零数据库迁移，100% 兼容旧链接）**：
+  - 在 `factoryCatalog.js`、`factoryTaxonomy.js`、`catalogShareResolver.js`、`factoryExport.js`、`factoryPdf.js` 引入 `CatalogScopeV2`（`filters.version === 2`，直接复用现有 JSONB 列）：① 品类 / 材质 / 款式适用 / 商业标签以 `null` 表示「不限」，后续新增分类自动收录新品，停用/删分类时宽容降级不崩链接；② 支持品类多选与多组规则并集（`rules[]`，支持分品类不同价位或常规+尾货合册）；③ 支持在动态规则上叠加 `includeIds` / `excludeIds` 单款加选与排除；④ 新增「仅主推款」「近 30/60/90/180 天新品」「尾货仅看有库存」及画册级默认排序（`sortBy`）；⑤ 统一 `isShowroomEligible()` 门禁确保后台预览与展厅款数一致。
+- **「在线画册与分享」按 7:2:1 业务重心全面重排**：
+  - 重构 `/catalog/shares` 为 **长期公开画册**（默认首屏卡片墙，展示实时款数、品类分布、规则摘要与浏览/询盘，支持一步「保存并发布 / 更新线上链接」及从卡片直接派生客户专属版/导出 PDF）、**客户专属链接**（支持基于长期画册一键套壳，折叠低频防扩散配置）与 **展厅回流询盘 `#INQ`**（带未处理红点）三个一级 Tab。
+  - 新增左配右看「画册编辑器」抽屉（`CatalogEditorDrawer.tsx`），提供品类/材质/适用/标签实时交叉计数芯片、人民币价位即时折算主币种、每页 24 款分页轻量化预览（适配 1,000+ SKU）；将 10% 的 PDF 导出完整收敛至独立抽屉（`PdfExportDrawer.tsx`）。
+- **商业货盘标签体系（Phase 2，零数据库迁移）**：
+  - `factory_products.data.tags` 支持单款最多 16 个内部商业标签；新增 `PATCH /api/catalog/factory/products`（`action: 'tags'`）支持单次最高 500 款批量增删标签；产品库支持单款编辑、列表徽章展示、按标签筛选与批量打标弹窗；画册编辑器接入商业标签多选 Chips 筛选；对客展厅 `/c/[token]` 严格隔离不透出内部标签。
+- **回归验证**：新增 `npm run test:factory-filters-v2` 并通过全量 6 套产品手册专项测试、ESLint（0 错误）、`tsc --noEmit` 与 `next build`。
+
 ## 2026-12-17 — 工厂产品库纯文字 CSV 导出
 
 - 新增 `GET /api/catalog/factory/products/export` 与 `src/lib/catalog/factoryCsvExport.js`，并在 `/catalog/products` 顶部增加「导出表格」按钮，按操作优先级输出 26 列纯文字字段（UTF-8 BOM、无图片链接、含按当前汇率换算的 USD 参考价），无需数据库迁移或新增环境变量。

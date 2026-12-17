@@ -42,6 +42,38 @@ export const CLEARANCE_MATERIAL = { key: 'clearance', zh: '现货尾货', en: 'R
 export const isClearanceProduct = p => p?.businessLine === 'clearance';
 export const isFactoryProduct = p => !isClearanceProduct(p);
 export const MAX_FACTORY_COLORS = 64;
+export const MAX_PRODUCT_TAGS = 16;
+export const MAX_TAG_LENGTH = 24;
+export function normalizeProductTags(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('商业标签必须为数组。');
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const tag = item.replace(/\s+/g, ' ').trim();
+    if (!tag) continue;
+    if (tag.length > MAX_TAG_LENGTH) throw new Error(`单个标签不能超过 ${MAX_TAG_LENGTH} 个字符。`);
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
+    if (out.length > MAX_PRODUCT_TAGS) throw new Error(`单款产品最多设置 ${MAX_PRODUCT_TAGS} 个标签。`);
+  }
+  return out;
+}
+export const productTags = p => (Array.isArray(p?.tags) ? p.tags : []);
+export function collectCatalogTags(products) {
+  const counts = new Map();
+  for (const p of products || []) {
+    if (!p || p.deletionPending) continue;
+    for (const tag of productTags(p)) {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh-CN'));
+}
 export const emptyVariant = () => ({ name: '', l: '', h: '', w: '', priceCny: '', weightKg: '', image: '' });
 export function emptyProduct(category = 'travel', material = 'pu', listed = true) {
   return { businessLine: 'factory', sku: '', title: '', category, material, gender: 'male', images: [], mainImage: '', imageScale: 1, variants: [emptyVariant()], colors: [], feature: { text: '', icon: 'generic' }, listed, isBestSeller: false };
@@ -101,6 +133,7 @@ export function normalizeClearanceProduct(input, previous) {
     ? (input.manualOrder === '' || input.manualOrder == null ? null : Number(input.manualOrder))
     : (previous?.manualOrder ?? null);
   const isBestSeller = Object.hasOwn(input, 'isBestSeller') ? input.isBestSeller === true : previous?.isBestSeller === true;
+  const tags = normalizeProductTags(Object.hasOwn(input, 'tags') ? input.tags : previous?.tags);
   return {
     businessLine: 'clearance',
     sku,
@@ -117,6 +150,7 @@ export function normalizeClearanceProduct(input, previous) {
     listed: Object.hasOwn(input, 'listed') ? input.listed === true : (previous?.listed ?? true),
     isBestSeller,
     stockQty,
+    ...(tags.length ? { tags } : {}),
     ...(Number.isInteger(manualOrder) ? { manualOrder } : {}),
   };
 }
@@ -155,7 +189,8 @@ export function normalizeFactoryProduct(input, source, previous) {
   const feature = { text: english(input.feature?.text, 40, '功能特点'), icon: input.feature?.icon || 'generic' };
   if (!FEATURES.some(x => x.key === feature.icon)) throw new Error('功能图标无效。');
   const isBestSeller = Object.hasOwn(input, 'isBestSeller') ? input.isBestSeller === true : previous?.isBestSeller === true;
-  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true, isBestSeller };
+  const tags = normalizeProductTags(Object.hasOwn(input, 'tags') ? input.tags : previous?.tags);
+  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true, isBestSeller, ...(tags.length ? { tags } : {}) };
 }
 export function usd(cny, rate) {
   if (!Number.isFinite(Number(rate)) || Number(rate) <= 0) throw new Error('汇率必须大于 0，请先保存品牌设置。');
@@ -163,6 +198,35 @@ export function usd(cny, rate) {
   if (!Number.isFinite(amount) || amount >= 1e21) throw new Error('美元价格超出可显示范围，请核对汇率或人民币报价。');
   return amount.toFixed(2);
 }
+export const CATALOG_SORT_OPTIONS = [
+  { key: 'catalog_order', zh: '全局出册顺序' },
+  { key: 'best_seller_first', zh: '主推爆款优先' },
+  { key: 'newest', zh: '最新上架优先' },
+  { key: 'price_asc', zh: '价格从低到高' },
+  { key: 'price_desc', zh: '价格从高到低' },
+];
+export const CATALOG_RECENT_DAYS_OPTIONS = [30, 60, 90, 180];
+export const isShowroomEligible = p => Boolean(p && p.listed && !p.deletionPending && p.mainImage);
+export const isV2Filters = input => Boolean(input && typeof input === 'object' && !Array.isArray(input) && input.version === 2);
+export const emptyV2Rule = (businessLine = 'factory') => ({
+  businessLine,
+  categories: null,
+  materials: null,
+  genders: null,
+  tags: null,
+  priceMin: null,
+  priceMax: null,
+  onlyBestSellers: false,
+  recentDays: null,
+  inStockOnly: false,
+});
+export const defaultV2Filters = (businessLine = 'factory') => ({
+  version: 2,
+  rules: [emptyV2Rule(businessLine)],
+  includeIds: [],
+  excludeIds: [],
+  sortBy: 'catalog_order',
+});
 export const minimumPrice = p => Math.min(...p.variants.map(v => Number(v.priceCny)).filter(n => Number.isFinite(n) && n > 0), Infinity);
 export const defaultFactoryFilters = source => ({ category: '', priceMode: 'uniform', priceMin: '', priceMax: '', categoryPrices: null, materials: taxonomyOf(source).materials.map(m => m.key), genders: FACTORY_GENDERS.map(g => g.key) });
 export const PRICE_MATCH_NOTICE = '任一尺寸报价符合条件即可收录整款，其他尺寸报价可能超出区间。';
@@ -173,7 +237,142 @@ function priceBound(value, label) {
   if (!/^\d+(?:\.\d{1,2})?$/.test(text) || !Number.isFinite(number) || number < 0 || !Number.isSafeInteger(Math.round(number * 100))) throw new Error(`${label}必须为非负有效数字，最多两位小数。`);
   return number;
 }
-export function normalizeFactoryFilters(input = {}, source) {
+function normalizeIdList(ids, label) {
+  if (ids === undefined || ids === null) return [];
+  if (!Array.isArray(ids) || ids.length > 10000 || ids.some(id => typeof id !== 'string' || !id.trim() || id.length > 128)) {
+    throw new Error(`${label}格式无效。`);
+  }
+  return [...new Set(ids.map(id => id.trim()))];
+}
+function normalizeV2Rule(raw, registry, { tolerant = false } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('选品规则格式无效。');
+  const businessLine = raw.businessLine === undefined ? 'factory' : raw.businessLine;
+  if (!['factory', 'clearance', 'all'].includes(businessLine)) throw new Error('业务线筛选参数无效。');
+  let categories = null;
+  if (raw.categories !== undefined && raw.categories !== null) {
+    if (!Array.isArray(raw.categories)) throw new Error('品类筛选必须为多选集合或不限。');
+    const valid = new Set(registry.categories.map(c => c.key));
+    if (!tolerant && raw.categories.some(k => !valid.has(k))) throw new Error('筛选品类无效。');
+    const chosen = new Set(raw.categories.filter(k => valid.has(k)));
+    categories = registry.categories.filter(c => chosen.has(c.key)).map(c => c.key);
+  }
+  let materials = null;
+  if (raw.materials !== undefined && raw.materials !== null) {
+    if (!Array.isArray(raw.materials)) throw new Error('材质筛选必须为多选集合或不限。');
+    const valid = new Set(registry.materials.map(m => m.key));
+    if (!tolerant && raw.materials.some(k => !valid.has(k))) throw new Error('材质筛选包含无效选项。');
+    const chosen = new Set(raw.materials.filter(k => valid.has(k)));
+    materials = registry.materials.filter(m => chosen.has(m.key)).map(m => m.key);
+  }
+  let genders = null;
+  if (raw.genders !== undefined && raw.genders !== null) {
+    if (!Array.isArray(raw.genders)) throw new Error('款式适用筛选必须为多选集合或不限。');
+    const valid = new Set(FACTORY_GENDERS.map(g => g.key));
+    if (!tolerant && raw.genders.some(k => !valid.has(k))) throw new Error('款式适用筛选包含无效选项。');
+    const chosen = new Set(raw.genders.filter(k => valid.has(k)));
+    genders = FACTORY_GENDERS.filter(g => chosen.has(g.key)).map(g => g.key);
+  }
+  const priceMin = priceBound(raw.priceMin, '最低价');
+  const priceMax = priceBound(raw.priceMax, '最高价');
+  if (priceMin !== null && priceMax !== null && priceMin > priceMax) throw new Error('最低价不能大于最高价。');
+  let recentDays = null;
+  if (raw.recentDays !== undefined && raw.recentDays !== null && String(raw.recentDays).trim() !== '') {
+    const days = Number(raw.recentDays);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error('新品天数须为 1–3650 的整数。');
+    recentDays = days;
+  }
+  let tags = null;
+  if (raw.tags !== undefined && raw.tags !== null) {
+    const normalizedTags = normalizeProductTags(raw.tags);
+    tags = normalizedTags.length ? normalizedTags : null;
+  }
+  return {
+    businessLine,
+    categories: businessLine === 'clearance' ? null : categories,
+    materials: businessLine === 'clearance' ? null : materials,
+    genders: businessLine === 'clearance' ? null : genders,
+    tags,
+    priceMin,
+    priceMax,
+    onlyBestSellers: raw.onlyBestSellers === true,
+    recentDays,
+    inStockOnly: raw.inStockOnly === true,
+  };
+}
+export function normalizeV2Filters(input = {}, source, options = {}) {
+  const registry = taxonomyOf(source);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('筛选参数无效。');
+  const rawRules = Array.isArray(input.rules) ? input.rules : [emptyV2Rule('factory')];
+  if (rawRules.length > 20) throw new Error('单本画册最多支持 20 组选品规则。');
+  const rules = rawRules.map(rule => normalizeV2Rule(rule, registry, options));
+  const includeIds = normalizeIdList(input.includeIds, '手工加选清单');
+  const excludeIds = normalizeIdList(input.excludeIds, '手工排除清单');
+  const sortBy = CATALOG_SORT_OPTIONS.some(o => o.key === input.sortBy) ? input.sortBy : 'catalog_order';
+  const result = { version: 2, rules, includeIds, excludeIds, sortBy };
+  if (typeof input._restrictCategory === 'string' && input._restrictCategory) {
+    result._restrictCategory = input._restrictCategory;
+  }
+  return result;
+}
+export function legacyFiltersToV2(input = {}, source) {
+  const registry = taxonomyOf(source);
+  if (isV2Filters(input)) return normalizeV2Filters(input, registry, { tolerant: true });
+  let f;
+  try {
+    f = normalizeFactoryFilters(input || {}, registry);
+  } catch {
+    return defaultV2Filters('factory');
+  }
+  if (f.businessLine === 'clearance') {
+    return {
+      version: 2,
+      rules: [{ ...emptyV2Rule('clearance'), priceMin: f.priceMin, priceMax: f.priceMax }],
+      includeIds: [],
+      excludeIds: [],
+      sortBy: 'catalog_order',
+    };
+  }
+  const allMaterials = registry.materials.length > 0 && f.materials.length === registry.materials.length && registry.materials.every(m => f.materials.includes(m.key));
+  const allGenders = f.genders.length === FACTORY_GENDERS.length && FACTORY_GENDERS.every(g => f.genders.includes(g.key));
+  const materials = allMaterials ? null : f.materials;
+  const genders = allGenders ? null : f.genders;
+  if (f.priceMode === 'perCategory') {
+    const enabled = registry.categories.filter(c => f.categoryPrices?.[c.key]?.enabled);
+    if (!enabled.length) {
+      return {
+        version: 2,
+        rules: [{ ...emptyV2Rule('factory'), categories: [], materials, genders }],
+        includeIds: [],
+        excludeIds: [],
+        sortBy: 'catalog_order',
+      };
+    }
+    const grouped = [];
+    for (const c of enabled) {
+      const row = f.categoryPrices[c.key];
+      const existing = grouped.find(g => g.priceMin === row.priceMin && g.priceMax === row.priceMax);
+      if (existing) existing.categories.push(c.key);
+      else grouped.push({ ...emptyV2Rule('factory'), categories: [c.key], materials, genders, priceMin: row.priceMin, priceMax: row.priceMax });
+    }
+    return { version: 2, rules: grouped, includeIds: [], excludeIds: [], sortBy: 'catalog_order' };
+  }
+  return {
+    version: 2,
+    rules: [{
+      ...emptyV2Rule('factory'),
+      categories: f.category ? [f.category] : null,
+      materials,
+      genders,
+      priceMin: f.priceMin,
+      priceMax: f.priceMax,
+    }],
+    includeIds: [],
+    excludeIds: [],
+    sortBy: 'catalog_order',
+  };
+}
+export function normalizeFactoryFilters(input = {}, source, options = {}) {
+  if (isV2Filters(input)) return normalizeV2Filters(input, source, options);
   const { categories, materials } = taxonomyOf(source);
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('筛选参数无效。');
   const category = input.category === 'all' ? '' : (input.category ?? '');
@@ -213,6 +412,9 @@ export function normalizeFactoryFilters(input = {}, source) {
 // Resolve the active all-category rule before a PDF/preflight narrows its scope.
 // Simply overwriting category would otherwise reactivate the hidden uniform draft.
 export function factoryFiltersForCategory(input, category, source) {
+  if (isV2Filters(input)) {
+    return { ...normalizeV2Filters(input, source, { tolerant: true }), _restrictCategory: category };
+  }
   const filters = normalizeFactoryFilters(input, source);
   if (filters.priceMode !== 'perCategory') return normalizeFactoryFilters({ ...filters, category }, source);
   const row = filters.categoryPrices[category];
@@ -228,54 +430,130 @@ export function factoryFiltersFromQuery(params, source) {
   if (params.has('genders')) { try { input.genders = JSON.parse(params.get('genders')); } catch { throw new Error('款式适用筛选参数无效。'); } }
   return normalizeFactoryFilters(input, source);
 }
-export function matchesFactoryFilters(p, filters) {
+function matchesPriceRange(p, priceMin, priceMax) {
+  if (priceMin === null && priceMax === null) return true;
+  return (p.variants || []).some(v => {
+    if (v.priceCny === null || v.priceCny === undefined || String(v.priceCny).trim() === '') return false;
+    const price = Number(v.priceCny);
+    return Number.isFinite(price) && price > 0 && (priceMin === null || price >= priceMin) && (priceMax === null || price <= priceMax);
+  });
+}
+export function matchesV2Rule(p, rule, nowMs = Date.now()) {
+  const isClear = isClearanceProduct(p);
+  const line = rule.businessLine || 'factory';
+  if (line === 'factory' && isClear) return false;
+  if (line === 'clearance' && !isClear) return false;
+  if (rule.onlyBestSellers && p.isBestSeller !== true) return false;
+  if (Array.isArray(rule.tags) && rule.tags.length > 0) {
+    const pTags = productTags(p);
+    if (!rule.tags.some(t => pTags.includes(t))) return false;
+  }
+  if (rule.recentDays != null) {
+    const rawDate = p.createdAt || p.updatedAt;
+    const ts = rawDate ? Date.parse(rawDate) : NaN;
+    if (!Number.isFinite(ts) || (nowMs - ts) > rule.recentDays * 86400000) return false;
+  }
+  if (isClear) {
+    if (rule.inStockOnly && !(Number.isInteger(p.stockQty) && p.stockQty > 0)) return false;
+    if (line === 'all' && rule.categories !== null) return false;
+    return matchesPriceRange(p, rule.priceMin, rule.priceMax);
+  }
+  if (rule.categories !== null && !rule.categories.includes(p.category)) return false;
+  if (rule.materials !== null && !rule.materials.includes(p.material)) return false;
+  if (rule.genders !== null && !rule.genders.includes(factoryGender(p))) return false;
+  return matchesPriceRange(p, rule.priceMin, rule.priceMax);
+}
+export function matchesFactoryFilters(p, filters, nowMs = Date.now()) {
+  if (isV2Filters(filters)) {
+    if (filters._restrictCategory && (isClearanceProduct(p) || p.category !== filters._restrictCategory)) return false;
+    if (filters.excludeIds?.includes(p.id)) return false;
+    if (filters.includeIds?.includes(p.id)) return true;
+    return (filters.rules || []).some(rule => matchesV2Rule(p, rule, nowMs));
+  }
   const line = filters.businessLine || 'factory';
   const productLine = isClearanceProduct(p) ? 'clearance' : 'factory';
   if (line !== 'all' && productLine !== line) return false;
   if (productLine === 'clearance') {
     if (filters.priceMode === 'perCategory') return false;
-    if (filters.priceMin === null && filters.priceMax === null) return true;
-    return p.variants.some(v => {
-      if (v.priceCny === null || v.priceCny === undefined || String(v.priceCny).trim() === '') return false;
-      const price = Number(v.priceCny);
-      return Number.isFinite(price) && price > 0 && (filters.priceMin === null || price >= filters.priceMin) && (filters.priceMax === null || price <= filters.priceMax);
-    });
+    return matchesPriceRange(p, filters.priceMin, filters.priceMax);
   }
   if ((filters.category && p.category !== filters.category) || !filters.materials.includes(p.material) || (filters.genders && !filters.genders.includes(factoryGender(p)))) return false;
   const range = filters.priceMode === 'perCategory' ? filters.categoryPrices[p.category] : filters;
   if (!range || (filters.priceMode === 'perCategory' && !range.enabled)) return false;
-  if (range.priceMin === null && range.priceMax === null) return true;
   // Test actual variant quotes separately. A gap between two prices is not a match.
   // Never trim variants: selecting this reference keeps the entire original product.
-  return p.variants.some(v => {
-    if (v.priceCny === null || v.priceCny === undefined || String(v.priceCny).trim() === '') return false;
-    const price = Number(v.priceCny);
-    return Number.isFinite(price) && price > 0 && (range.priceMin === null || price >= range.priceMin) && (range.priceMax === null || price <= range.priceMax);
-  });
+  return matchesPriceRange(p, range.priceMin, range.priceMax);
 }
-export function filterFactoryProducts(products, input = {}, source) {
-  const { search = '', status = 'listed' } = input, filters = normalizeFactoryFilters(input, source);
+export function filterFactoryProducts(products, input = {}, source, options = {}) {
+  const { search = '', status = 'listed' } = input, filters = normalizeFactoryFilters(input, source, options);
   if (typeof search !== 'string' || !['all', 'listed', 'unlisted'].includes(status)) throw new Error('搜索或目录状态筛选无效。');
   const registry = taxonomyOf(source);
-  return products.filter(p => matchesFactoryFilters(p, filters) && matchesFactorySearch(p, search, registry) && (status === 'all' || p.listed === (status === 'listed')));
+  const nowMs = options.nowMs ?? Date.now();
+  return products.filter(p => matchesFactoryFilters(p, filters, nowMs) && matchesFactorySearch(p, search, registry) && (status === 'all' || p.listed === (status === 'listed')));
 }
-export function selectCatalogProducts(products, input = {}, source) {
-  const filters = normalizeFactoryFilters(input, source);
+export function selectCatalogProducts(products, input = {}, source, options = {}) {
+  const filters = normalizeFactoryFilters(input, source, options);
+  if (isV2Filters(filters)) {
+    const nowMs = options.nowMs ?? Date.now();
+    return products.filter(p => !p.deletionPending && p.listed && matchesFactoryFilters(p, filters, nowMs));
+  }
   const line = filters.businessLine || 'factory';
   return filterFactoryProducts(
     products.filter(p => !p.deletionPending && (line === 'all' || (line === 'clearance' ? isClearanceProduct(p) : p.businessLine === 'factory'))),
     { ...filters, status: 'listed' },
-    source
+    source,
+    options
   );
 }
-export function catalogTargets(products, input = {}, source) {
-  const selected = selectCatalogProducts(products, input, source);
-  const targets = taxonomyOf(source).categories.filter(c => selected.some(p => p.category === c.key));
+export function catalogTargets(products, input = {}, source, options = {}) {
+  const selected = selectCatalogProducts(products, input, source, options);
+  const targets = taxonomyOf(source).categories.filter(c => selected.some(p => !isClearanceProduct(p) && p.category === c.key));
   if (selected.some(isClearanceProduct)) targets.push(CLEARANCE_CATEGORY);
   return targets;
 }
+function describePriceRange(range) {
+  return range.priceMin === null && range.priceMax === null
+    ? '不限价'
+    : range.priceMin === null
+      ? `≤¥${range.priceMax}`
+      : range.priceMax === null
+        ? `≥¥${range.priceMin}`
+        : `¥${range.priceMin}–${range.priceMax}`;
+}
+function summarizeV2Rule(rule, categories, materials) {
+  const parts = [];
+  if (rule.businessLine === 'clearance') {
+    parts.push('尾货专区');
+    if (rule.priceMin !== null || rule.priceMax !== null) parts.push(describePriceRange(rule));
+    if (rule.inStockOnly) parts.push('仅现货');
+  } else {
+    if (rule.businessLine === 'all') parts.push('全业务线');
+    if (rule.categories === null) parts.push('全部品类');
+    else if (!rule.categories.length) parts.push('未选品类');
+    else parts.push(categories.filter(c => rule.categories.includes(c.key)).map(c => c.zh).join('、'));
+    if (rule.priceMin !== null || rule.priceMax !== null) parts.push(describePriceRange(rule));
+    if (rule.materials !== null) {
+      parts.push(rule.materials.length ? materials.filter(m => rule.materials.includes(m.key)).map(m => m.key === 'pu' ? 'PU' : m.zh).join('、') : '未选材质');
+    }
+    if (rule.genders !== null) {
+      parts.push(rule.genders.length ? FACTORY_GENDERS.filter(g => rule.genders.includes(g.key)).map(g => g.zh).join('、') : '未选款式');
+    }
+  }
+  if (Array.isArray(rule.tags) && rule.tags.length > 0) parts.push(`标签：${rule.tags.join('、')}`);
+  if (rule.onlyBestSellers) parts.push('仅主推');
+  if (rule.recentDays != null) parts.push(`近${rule.recentDays}天新品`);
+  return parts.join(' · ');
+}
 export function factoryFilterSummary(input = {}, source) {
   const { categories, materials } = taxonomyOf(source);
+  if (isV2Filters(input)) {
+    const f = normalizeV2Filters(input, source, { tolerant: true });
+    const ruleText = f.rules.length ? f.rules.map(r => summarizeV2Rule(r, categories, materials)).join(' ＋ ') : '无动态规则';
+    const extras = [];
+    if (f.includeIds.length) extras.push(`加选 ${f.includeIds.length} 款`);
+    if (f.excludeIds.length) extras.push(`排除 ${f.excludeIds.length} 款`);
+    return extras.length ? `${ruleText}（${extras.join('，')}）` : ruleText;
+  }
   const f = normalizeFactoryFilters(input, source);
   const describePrice = range => range.priceMin === null && range.priceMax === null ? '不限价格' : range.priceMin === null ? `≤ ${range.priceMax.toFixed(2)}` : range.priceMax === null ? `≥ ${range.priceMin.toFixed(2)}` : `${range.priceMin.toFixed(2)}–${range.priceMax.toFixed(2)}`;
   if (f.businessLine === 'clearance') {
@@ -287,8 +565,45 @@ export function factoryFilterSummary(input = {}, source) {
   return `${category} · ${price} · ${f.materials.length === materials.length ? '全部材质' : f.materials.length ? materials.filter(m => f.materials.includes(m.key)).map(m => m.zh).join('、') : '未选择材质（无匹配）'} · ${f.genders.length === FACTORY_GENDERS.length ? '全部适用款式' : f.genders.length ? FACTORY_GENDERS.filter(g => f.genders.includes(g.key)).map(g => g.zh).join('、') : '未选择款式（无匹配）'}`;
 }
 export function factoryFilterFileSuffix(input = {}, source) {
+  if (isV2Filters(input)) {
+    const f = normalizeV2Filters(input, source, { tolerant: true });
+    if (f.rules.length !== 1) return '_MultiRule';
+    const r = f.rules[0];
+    return (r.priceMin !== null || r.priceMax !== null ? `_CNY_${r.priceMin === null ? 'any' : r.priceMin.toFixed(2)}-${r.priceMax === null ? 'any' : r.priceMax.toFixed(2)}` : '')
+      + (r.materials !== null ? `_MAT_${r.materials.join('-') || 'none'}` : '')
+      + (r.genders !== null ? `_STYLE_${r.genders.join('-') || 'none'}` : '')
+      + (r.onlyBestSellers ? '_TOP' : '');
+  }
   const f = normalizeFactoryFilters(input, source);
   return (f.priceMode === 'perCategory' ? '_CNY_by-category' : f.priceMin !== null || f.priceMax !== null ? `_CNY_${f.priceMin === null ? 'any' : f.priceMin.toFixed(2)}-${f.priceMax === null ? 'any' : f.priceMax.toFixed(2)}` : '') + (f.materials.length !== taxonomyOf(source).materials.length ? `_MAT_${f.materials.join('-') || 'none'}` : '') + (f.genders.length !== FACTORY_GENDERS.length ? `_STYLE_${f.genders.join('-') || 'none'}` : '');
+}
+export function sortCatalogProducts(products, sortBy = 'catalog_order', source) {
+  const base = sortFactoryProductsForCatalog(products, source);
+  if (!sortBy || sortBy === 'catalog_order') return base;
+  const ranks = new Map(base.map((p, i) => [p.id, i]));
+  const rank = p => ranks.get(p.id) ?? Infinity;
+  if (sortBy === 'best_seller_first') {
+    return [...base].sort((a, b) => Number(b.isBestSeller === true) - Number(a.isBestSeller === true) || rank(a) - rank(b));
+  }
+  if (sortBy === 'newest') {
+    return [...base].sort((a, b) => {
+      const ta = Date.parse(a.createdAt || a.updatedAt || '') || 0;
+      const tb = Date.parse(b.createdAt || b.updatedAt || '') || 0;
+      return tb - ta || rank(a) - rank(b);
+    });
+  }
+  if (sortBy === 'price_asc') {
+    return [...base].sort((a, b) => minimumPrice(a) - minimumPrice(b) || rank(a) - rank(b));
+  }
+  if (sortBy === 'price_desc') {
+    return [...base].sort((a, b) => {
+      const pa = minimumPrice(a), pb = minimumPrice(b);
+      const fa = Number.isFinite(pa) ? pa : -1;
+      const fb = Number.isFinite(pb) ? pb : -1;
+      return fb - fa || rank(a) - rank(b);
+    });
+  }
+  return base;
 }
 export function catalogPlan(products, category, startPage = 3, filters = {}, source) {
   const selected = selectCatalogProducts(products, factoryFiltersForCategory(filters, category, source), source);

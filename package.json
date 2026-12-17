@@ -13,6 +13,7 @@
     "test:factory-table-import": "node scripts/catalog/test-factory-table-import.mjs",
     "test:factory-numbering": "node scripts/catalog/test-factory-numbering.mjs",
     "test:factory-filters": "node scripts/catalog/test-factory-filters.mjs",
+    "test:factory-filters-v2": "node scripts/catalog/test-factory-filters-v2.mjs",
     "test:factory-order": "node scripts/catalog/test-factory-order.mjs",
     "test:factory-selection": "node scripts/catalog/test-factory-selection.mjs",
     "test:factory-category-prices": "node scripts/catalog/test-factory-category-prices.mjs",

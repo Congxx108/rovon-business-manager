@@ -4,9 +4,11 @@ import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import {
   CLEARANCE_CATEGORY,
   CLEARANCE_MATERIAL,
+  isShowroomEligible,
+  isV2Filters,
   normalizeFactoryFilters,
   selectCatalogProducts,
-  sortFactoryProductsForCatalog,
+  sortCatalogProducts,
   factoryGender,
   FACTORY_GENDERS,
 } from '@/lib/catalog/factoryCatalog';
@@ -57,17 +59,20 @@ function resolveCandidates(share, allProducts, settings, selectedIds, orderedCat
   const registry = taxonomyOf(settings);
 
   let matched = [];
+  let sortBy = isV2Filters(share.filters) ? share.filters.sortBy || 'catalog_order' : 'catalog_order';
   if (share.source === 'selected') {
     const inspected = inspectFactorySelection(allProducts, selectedIds, registry);
     matched = inspected.items;
   } else {
     let filters;
     try {
-      filters = normalizeFactoryFilters(share.filters ?? false, registry);
+      const tolerant = isV2Filters(share.filters);
+      filters = normalizeFactoryFilters(share.filters ?? false, registry, { tolerant });
+      if (isV2Filters(filters)) sortBy = filters.sortBy || 'catalog_order';
     } catch {
       throw Object.assign(new Error('分享范围已失效，请重新创建链接。'), { status: 422, code: 'SHARE_SCOPE_UNAVAILABLE' });
     }
-    matched = selectCatalogProducts(allProducts, filters, registry);
+    matched = selectCatalogProducts(allProducts, filters, registry, { tolerant: isV2Filters(filters) });
   }
 
   if (share.quoteSnapshot) {
@@ -87,8 +92,8 @@ function resolveCandidates(share, allProducts, settings, selectedIds, orderedCat
     });
   }
 
-  const ordered = (orderedCatalog ? sortFactoryProductsForCatalog(matched, settings) : matched).filter(
-    p => p.listed && !p.deletionPending && p.mainImage
+  const ordered = (orderedCatalog ? sortCatalogProducts(matched, sortBy, settings) : matched).filter(
+    isShowroomEligible
   );
 
   const selection = share.currencies && share.currencies.primary && share.currencies.secondary
@@ -265,18 +270,19 @@ export async function resolveShareProductById(share, productId) {
     readFactoryProductById(productId),
     readTaxonomySettings(),
   ]);
-  if (!product || !product.listed || product.deletionPending || !product.mainImage) return null;
+  if (!isShowroomEligible(product)) return null;
 
   if (share.source === 'selected') {
     if (selectionProblem(product, registry)) return null;
   } else {
     let filters;
     try {
-      filters = normalizeFactoryFilters(share.filters ?? false, registry);
+      const tolerant = isV2Filters(share.filters);
+      filters = normalizeFactoryFilters(share.filters ?? false, registry, { tolerant });
     } catch {
       return null;
     }
-    if (!selectCatalogProducts([product], filters, registry).length) return null;
+    if (!selectCatalogProducts([product], filters, registry, { tolerant: isV2Filters(filters) }).length) return null;
   }
 
   if (share.quoteSnapshot) {

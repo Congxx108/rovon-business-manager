@@ -1,4 +1,4 @@
-import { defaultFactoryFilters, normalizeFactoryFilters } from '@/lib/catalog/factoryCatalog';
+import { defaultFactoryFilters, isV2Filters, normalizeFactoryFilters } from '@/lib/catalog/factoryCatalog';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
 
 export const SELECTION_STORAGE_KEY = 'rovon:factory-selection:v1';
@@ -42,7 +42,8 @@ export function resolveFactoryExportScope(products, settings, input = {}) {
   if (!['filters', 'selected'].includes(source)) throw new Error('产品来源无效。');
   if (source === 'filters') {
     if (input.productIds !== undefined) throw new Error('自选产品名单须使用自选产品模式。');
-    return { products, filters: normalizeFactoryFilters(input.filters === undefined ? {} : input.filters, settings), source };
+    const rawFilters = input.filters === undefined ? {} : input.filters;
+    return { products, filters: normalizeFactoryFilters(rawFilters, settings, { tolerant: isV2Filters(rawFilters) }), source };
   }
   const selection = inspectFactorySelection(products, input.productIds, settings);
   if (!selection.entries.length) throw Object.assign(new Error('请先加入要导出的产品，不生成空册。'), { status: 422 });

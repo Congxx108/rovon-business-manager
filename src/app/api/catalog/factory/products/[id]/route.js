@@ -8,12 +8,14 @@ export const maxDuration = 60;
 export const PATCH = withCatalogAuth(async (request, context) => {
   const [{ id }, body] = await Promise.all([context.params, request.json()]);
   try {
-    if (body.action === 'status' || body.action === 'bestseller') {
+    if (body.action === 'status' || body.action === 'bestseller' || body.action === 'tags') {
       const previous = await readFactoryProductById(id);
       if (!previous) throw Object.assign(new Error('产品不存在。'), { status: 404 });
       const patch = body.action === 'status'
         ? { listed: body.listed === true }
-        : { isBestSeller: body.isBestSeller === true };
+        : body.action === 'bestseller'
+          ? { isBestSeller: body.isBestSeller === true }
+          : { tags: body.tags };
       return await saveFactoryProduct({ ...previous, ...patch, updatedAt: body.updatedAt }, id, previous);
     }
     return await saveFactoryProduct(body, id);

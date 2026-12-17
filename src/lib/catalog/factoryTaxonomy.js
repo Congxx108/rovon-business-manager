@@ -70,6 +70,18 @@ export function seedFactoryNumbering(registry) {
 export const entryOptions = (rows, current) => rows.filter(r => r.active || r.key === current).map(r => ({ ...r, zh: r.active ? r.zh : `${r.zh}（已停用）` }));
 export function reconcileFactoryFilters(filters, previous, next) {
   const old = taxonomyOf(previous), registry = taxonomyOf(next);
+  if (filters && filters.version === 2) {
+    const validCat = new Set(registry.categories.map(c => c.key));
+    const validMat = new Set(registry.materials.map(m => m.key));
+    return {
+      ...filters,
+      rules: (filters.rules || []).map(rule => ({
+        ...rule,
+        categories: rule.categories == null ? null : rule.categories.filter(k => validCat.has(k)),
+        materials: rule.materials == null ? null : rule.materials.filter(k => validMat.has(k)),
+      })),
+    };
+  }
   const all = filters.materials?.length === old.materials.length && old.materials.every(m => filters.materials.includes(m.key));
   // New categories stay excluded from an existing custom combination until chosen.
   const categoryPrices = filters.categoryPrices == null ? null : Object.fromEntries(registry.categories.map(c => [c.key, filters.categoryPrices[c.key] || { enabled: false, priceMin: '', priceMax: '' }]));

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, upsertRows, patchRows, deleteRows } from '@/lib/catalog/supabaseRest';
 import { readLocalJson, writeLocalJson } from '@/lib/catalog/localStore';
-import { normalizeFactoryFilters, defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
+import { normalizeFactoryFilters, defaultFactoryFilters, isV2Filters } from '@/lib/catalog/factoryCatalog';
 import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
@@ -82,11 +82,14 @@ export function validatePresetInput(input, settings) {
   let filters = defaultFactoryFilters(settings);
   let productIds = [];
   if (source === 'filters') {
-    filters = normalizeFactoryFilters(input.filters || {}, settings);
+    filters = normalizeFactoryFilters(input.filters || {}, settings, { tolerant: isV2Filters(input.filters) });
   } else {
     productIds = normalizeProductIds(input.productIds);
     if (!productIds.length) {
       throw Object.assign(new Error('自选预设至少需要包含 1 款产品。'), { status: 422 });
+    }
+    if (isV2Filters(input.filters)) {
+      filters = normalizeFactoryFilters({ ...input.filters, rules: [] }, settings, { tolerant: true });
     }
   }
   const currencies = normalizeCurrenciesInput(input.currencies, settings);

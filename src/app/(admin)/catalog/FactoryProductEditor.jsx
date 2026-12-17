@@ -1,6 +1,7 @@
 'use client';
-import { Plus, X, ImagePlus } from 'lucide-react';
-import { FACTORY_GENDERS, factoryGender, FEATURES, emptyVariant, usd } from '@/lib/catalog/factoryCatalog';
+import { useState } from 'react';
+import { Plus, Tag, X, ImagePlus } from 'lucide-react';
+import { FACTORY_GENDERS, factoryGender, FEATURES, MAX_PRODUCT_TAGS, MAX_TAG_LENGTH, emptyVariant, productTags, usd } from '@/lib/catalog/factoryCatalog';
 import { FEATURE_PATHS } from '@/lib/catalog/factoryFeatureIcons';
 import { taxonomyOf, entryOptions } from '@/lib/catalog/factoryTaxonomy';
 import { FACTORY_SPEC_TYPES, factoryNumberingEnabled, factoryOrderCode, factorySpecType, factorySpecsLocked, inferFactorySpecs, skuCatalogText, validFactorySpecs } from '@/lib/catalog/factorySku';
@@ -14,7 +15,25 @@ const SPEC_MEASUREMENTS = [
 ];
 const specHasValues = v => [v.l, v.h, v.w, v.weightKg, v.priceCny, v.image].some(value => value != null && value !== '');
 function safeUsd(value, rate) { try { return usd(value, rate); } catch { return '汇率无效'; } }
-export default function FactoryProductEditor({ draft, creatingProduct, settings, dirty, busy, error, editorRef, closeEditor, change, variant, upload, save, moveColor }) {
+/** @param {any} props */
+export default function FactoryProductEditor({ draft, creatingProduct, settings, existingTags = [], dirty, busy, error, editorRef, closeEditor, change, variant, upload, save, moveColor }) {
+  const [tagInput, setTagInput] = useState('');
+  const currentTags = productTags(draft);
+  function addTagsFromInput(raw) {
+    const pieces = String(raw || '').split(/[,，、\n]/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (!pieces.length) return;
+    const next = [...currentTags];
+    for (const p of pieces) {
+      const clean = p.slice(0, MAX_TAG_LENGTH);
+      if (clean && !next.includes(clean) && next.length < MAX_PRODUCT_TAGS) next.push(clean);
+    }
+    change('tags', next);
+    setTagInput('');
+  }
+  function removeTag(tag) {
+    change('tags', currentTags.filter(t => t !== tag));
+  }
+  const suggestedTags = (existingTags || []).filter(item => !currentTags.includes(item.tag)).slice(0, 16);
   const registry = taxonomyOf(settings);
   const FACTORY_CATEGORIES = entryOptions(registry.categories, draft.id ? draft.category : null), MATERIALS = entryOptions(registry.materials, draft.id ? draft.material : null);
   const numbering = factoryNumberingEnabled(registry), category = FACTORY_CATEGORIES.find(c => c.key === draft.category);
@@ -128,10 +147,71 @@ export default function FactoryProductEditor({ draft, creatingProduct, settings,
         {dual && specsLocked && <div className="f-actions f-spec-order"><button type="button" className="f-button" onClick={() => change('variants', [...draft.variants].reverse())}>交换手册展示顺序</button></div>}
         <h3>4　实际可供颜色</h3><div className="f-color-options">{settings?.colors.map(c => <label key={c.key}><input type="checkbox" checked={draft.colors.includes(c.key)} onChange={e => change('colors', e.target.checked ? [...draft.colors, c.key] : draft.colors.filter(x => x !== c.key))} /><span className="f-dot" style={{ background: c.hex }} />{c.zh} <small>{c.en}</small></label>)}</div><div className="f-color-order">{draft.colors.map((key, i) => <span key={key}>{settings.colors.find(c => c.key === key)?.en}<button aria-label={`${key} 前移`} disabled={i === 0} onClick={() => moveColor(i, -1)}>↑</button><button aria-label={`${key} 后移`} disabled={i === draft.colors.length - 1} onClick={() => moveColor(i, 1)}>↓</button></span>)}</div>
         <h3>5　功能特点（可选，最多一条）</h3><div className="f-field"><span>常用特点 / 图标</span><div className="f-feature-options">{FEATURES.filter(f => !f.legacy || f.key === draft.feature.icon).map(f => <button type="button" key={f.key} className={'f-button f-feature-option ' + (draft.feature.icon === f.key ? 'selected' : '')} aria-pressed={draft.feature.icon === f.key} onClick={() => change('feature', { icon: f.key, text: f.en })}><svg viewBox="-1 -4 28 32" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={FEATURE_PATHS[f.key]} /></svg>{f.zh}</button>)}</div></div><Field label="简短英文功能（最多 40 字符）" value={draft.feature.text} maxLength={40} onChange={v => change('feature', { ...draft.feature, text: v })} /><p className="f-help">只选择实际具备的功能，防泼水不等同于防水；留空时不输出图标与文字。</p>
-        <h3>6　目录状态</h3>
+        <h3>6　目录状态与商业标签</h3>
         <div className="flex flex-col gap-2">
           <label><input type="checkbox" checked={draft.listed} onChange={e => change('listed', e.target.checked)} /> 纳入产品目录（可随时下架，资料保留）</label>
           <label><input type="checkbox" checked={draft.isBestSeller === true} onChange={e => change('isBestSeller', e.target.checked)} /> 设为 Best Seller（在客户画册展示主推角标）</label>
+        </div>
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <Tag size={13} className="text-indigo-600" />
+              商业货盘标签（仅内部画册选品用，客户不可见）
+            </span>
+            <span className="text-[11px] text-slate-400 tabular-nums">{currentTags.length} / {MAX_PRODUCT_TAGS}</span>
+          </div>
+          {currentTags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {currentTags.map(tag => (
+                <span key={tag} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-900">
+                  {tag}
+                  <button type="button" aria-label={`移除标签 ${tag}`} onClick={() => removeTag(tag)} className="text-indigo-500 hover:text-indigo-900">
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-2.5 flex gap-2">
+            <input
+              type="text"
+              maxLength={MAX_TAG_LENGTH * 2}
+              placeholder="输入标签后按回车，如：非洲跑量、广交会新品、欧美商超"
+              value={tagInput}
+              onChange={e => setTagInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addTagsFromInput(tagInput);
+                }
+              }}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#0f274a]"
+            />
+            <button
+              type="button"
+              disabled={!tagInput.trim() || currentTags.length >= MAX_PRODUCT_TAGS}
+              onClick={() => addTagsFromInput(tagInput)}
+              className="f-button f-button-sm"
+            >
+              <Plus size={13} />添加
+            </button>
+          </div>
+          {suggestedTags.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">已有标签：</span>
+              {suggestedTags.map(item => (
+                <button
+                  key={item.tag}
+                  type="button"
+                  disabled={currentTags.length >= MAX_PRODUCT_TAGS}
+                  onClick={() => addTagsFromInput(item.tag)}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-900"
+                >
+                  + {item.tag}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </fieldset><div className="f-editor-footer">
         <p>保存后的目录状态：<strong>{draft.listed ? '上架' : '未上架'}</strong></p>

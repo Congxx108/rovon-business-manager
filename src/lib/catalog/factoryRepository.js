@@ -4,7 +4,7 @@ import path from 'node:path';
 import { catalogLocalRoot, isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, patchRows, upsertRows, deleteRows, supabaseFetch, getSupabaseConfig, uploadStorageObject, deleteStorageObject } from '@/lib/catalog/supabaseRest';
 import { nextMonotonicTimestamp, readLocalJson as readJson, writeLocalJson as writeJson, writeCatalogSettingRow } from '@/lib/catalog/localStore';
-import { normalizeFactoryProduct, DEFAULT_COLORS, MAX_FACTORY_COLORS, english } from '@/lib/catalog/factoryCatalog';
+import { normalizeFactoryProduct, normalizeProductTags, productTags, DEFAULT_COLORS, MAX_FACTORY_COLORS, english } from '@/lib/catalog/factoryCatalog';
 import { normalizeAppearance, validateAppearance } from '@/lib/catalog/factoryAppearance';
 import { validateCurrencies } from '@/lib/catalog/factoryCurrencies';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
@@ -157,6 +157,59 @@ export async function saveClearanceBatch(items) {
     });
     await writeJson('factory-products.json', products);
     return saved;
+  });
+}
+
+export async function batchUpdateProductTags(ids, { addTags = [], removeTags = [] } = {}) {
+  const uniqueIds = Array.from(new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id.trim()).map(id => id.trim())));
+  if (!uniqueIds.length) throw Object.assign(new Error('请先选择至少 1 款产品。'), { status: 400 });
+  if (uniqueIds.length > 500) throw Object.assign(new Error('单次批量打标最多支持 500 款产品。'), { status: 400 });
+  const toAdd = normalizeProductTags(addTags);
+  const toRemoveSet = new Set(normalizeProductTags(removeTags));
+  if (!toAdd.length && !toRemoveSet.size) throw Object.assign(new Error('请提供要添加或移除的标签。'), { status: 400 });
+
+  const applyTags = product => {
+    const merged = productTags(product).filter(t => !toRemoveSet.has(t));
+    for (const t of toAdd) {
+      if (!merged.includes(t)) merged.push(t);
+    }
+    const nextTags = normalizeProductTags(merged);
+    const next = { ...product, updatedAt: nextTimestamp(product) };
+    if (nextTags.length) next.tags = nextTags;
+    else delete next.tags;
+    return next;
+  };
+
+  if (isSupabaseMode()) {
+    const idSet = new Set(uniqueIds);
+    const all = await readFactoryProducts('all');
+    const targets = all.filter(p => idSet.has(p.id) && !p.deletionPending);
+    if (!targets.length) return { updatedCount: 0, products: [] };
+    const updated = [];
+    for (const product of targets) {
+      const next = applyTags(product);
+      const rows = await patchRows('factory_products', `id=eq.${encodeURIComponent(product.id)}`, {
+        data: next,
+        updated_at: next.updatedAt,
+      });
+      if (rows[0]) updated.push(fromRow(rows[0]));
+    }
+    return { updatedCount: updated.length, products: updated };
+  }
+
+  return locked(async () => {
+    const idSet = new Set(uniqueIds);
+    const products = await readJson('factory-products.json', []);
+    const updated = [];
+    for (let i = 0; i < products.length; i++) {
+      const p = products[i];
+      if (!idSet.has(p.id) || p.deletionPending) continue;
+      const next = applyTags(p);
+      products[i] = next;
+      updated.push(next);
+    }
+    await writeJson('factory-products.json', products);
+    return { updatedCount: updated.length, products: updated };
   });
 }
 

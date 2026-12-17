@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | 独立子路由工作台 | `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings`（`/catalog?module=*` 自动服务端重定向兼容旧书签） | `src/app/(admin)/catalog/layout.tsx`、`page.tsx`、`catalog-client-helpers.ts` 及各子路由 `page.tsx` + `*Client.tsx`（按页按需服务端预取，原生浏览器历史栈） |
 | 工厂产品、货号与分类 | `/api/catalog/factory/*`、`/api/catalog/factory/products/export` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`factoryCsvExport.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js`、`r2Storage.js` |
-| 目录预设、客户分享与展厅询盘 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*`、`/api/catalog/factory/inquiries*` | `src/app/(admin)/catalog/CatalogPresetsShares.jsx`、`CatalogInquiriesPanel.tsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogInquiryRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
+| 目录预设、客户分享与展厅询盘 | `/catalog/shares`、`/api/catalog/factory/presets*`、`/api/catalog/factory/shares*`、`/api/catalog/factory/inquiries*` | `src/app/(admin)/catalog/shares/`（`CatalogSharesClient.tsx`、`CatalogEditorDrawer.tsx`、`CustomerShareDrawer.tsx`、`PdfExportDrawer.tsx`、`catalog-share-utils.ts`）、`CatalogInquiriesPanel.tsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogInquiryRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
 | 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`inquiry`、`pdf` |
 | WhatsApp 链接预览 | `/c/[token]`、`/showroom/rovon-wholesale-catalog-v1.jpg` | `page.tsx` 生成品牌 Open Graph 字段，静态 JPEG 位于 `public/showroom/`，`src/proxy.ts` 与根布局设置首份 HTML 的语言 |
@@ -143,11 +143,12 @@
 
 ### 4.5 在线画册、展厅与询价
 
-- `catalog_presets` 保存工作台草稿。长期画册的已发布内容存在 `catalog_share_links`，用 `published_preset_id` 和 `published_preset_updated_at` 识别预设及已发布版本。按筛选发布的链接会按发布条件读取当前上架货品及参考价，自选刊载范围由发布时的名单决定。已发布预设保留供暂停和恢复。
+- `catalog_presets` 保存长期画册定义，已发布版本存在 `catalog_share_links`（以 `published_preset_id` / `published_preset_updated_at` 关联）。`/catalog/shares` 按 7:2:1 业务权重拆分为「长期公开画册」「客户专属链接」「展厅回流询盘 `#INQ`」三个一级 Tab，并将 PDF 导出收拢至独立抽屉 `PdfExportDrawer`。编辑长期画册支持一步「保存并发布 / 保存并更新线上链接」，保持原 Token 与浏览记录不变。
+- **V2 筛选引擎 (`filters.version === 2`)**：直接复用 `catalog_presets.filters` / `catalog_share_links.filters` JSONB 列（零数据库迁移，100% 兼容旧版 v1 预设与链接）。核心能力：① `categories` / `materials` / `genders` / `tags` 以 `null` 表示「不限」，新增分类自动收录新品，停用或删除旧分类时解析器宽容降级（不再导致公开链接报 `SHARE_SCOPE_UNAVAILABLE`）；② 支持多条 `rules[]` 求并集（取代旧版 `perCategory` 特例，支持分品类设价及常规+尾货合册）；③ 支持动态规则叠加 `includeIds` / `excludeIds` 单款微调；④ 支持 `onlyBestSellers`、`recentDays`、`inStockOnly`、`tags` 及画册级 `sortBy`（`catalog_order` / `best_seller_first` / `newest` / `price_asc` / `price_desc`）；⑤ 统一 `isShowroomEligible()` 作为后台预览与展厅展示的单一门禁真相源。
 - 长期画册免客户登录，无到期时间、查看次数上限或密码，使用品牌水印并关闭 PDF 下载。专属画册可关联客户，独立管理口令、有效期、查看次数和 PDF；固定款号且有有效期的专属画册可以锁定报价。
 - 展厅配置使用 `catalog_settings` 的 `factory:global`，包括 `whatsappChannels`（多业务 WhatsApp 号码白名单，含默认主号、默认取后 4 位的 `?wa=` 尾标与换号自动保留的旧尾标别名；自动同步默认主号至 `whatsapp` 兼容 PDF 与旧读取）、`showroomPhotos.owner/factory`。普通画册可在 `/api/share/[token]/brand/[slot]` 读取当前照片，接口沿用画册的口令、暂停、到期及访问次数校验。公开画册按 URL `?wa=尾标` 仅下发命中的单个号码，未带参数或非法参数统一回退默认主号，不泄露其余号码。商品卡优先主图，最多切换前 5 张，详情显示现有的全部图片。
 - 对外画册严禁暴露内部「产品名称」（`title`），服务端 `buildPublicSharePayload` 剔除该字段且公开 `label` 不回退 `title`，全页统一展示货号。选品清单与偏好设置以浏览器本地存储保留，按站点与画册区分。对客画册 `/c/[token]` 耦合官网 `rovonglobal.com` 视觉体系（曜石黑/暖石白/香槟金、柔和分层圆角与胶囊筛选、`Instrument Serif` + `Archivo` + `IBM Plex Mono`），提供 `EN/FR/ES/AR` 界面切换（含阿语 RTL）、首屏工厂实证弹窗、排序/价格段/只看已选、双列（货号独占单行 + 双规格卡内切换器）与单列大图切换、混批 MOQ 进度条、单款直询、单品颜色偏好与现货/OEM/可折叠目的地勾选、基于规格重量的预估净重/折叠体积参考，以及前端 Canvas 选品报价长图 PNG 导出。WhatsApp 入口始终生成带原生加粗的精简英文货号询盘（默认混色省略、仅在指定颜色时列明，末尾附参考重量/体积、目的地与 `#shortCode`），并在事件 `meta.waCode` 记录命中尾标；无可用号码时提供复制清单。
-- 工厂产品库支持在列表一键「设为主推 / 取消主推」或编辑页勾选 `isBestSeller`（持久化于 `factory_products.data` JSONB，无需数据库迁移），对客画册按该手动标记展示 `Best Seller` 角标。
+- 工厂产品库支持在列表一键「设为主推 / 取消主推」或编辑页勾选 `isBestSeller`（持久化于 `factory_products.data` JSONB，无需数据库迁移），对客画册按该手动标记展示 `Best Seller` 角标；同时支持为产品维护内部「商业货盘标签」（`factory_products.data.tags`，单款最多 16 个、单标签 ≤24 字），提供单款编辑、列表按标签筛选及 `PATCH /api/catalog/factory/products`（`action: 'tags'`）单次最高 500 款批量增删标签；商业标签仅用于内部管理与 V2 画册选品，绝不透出至 `/c/[token]` 对客载荷。
 - 画册 Open Graph 元数据使用公开品牌文案与照片，绝对地址沿生产品牌域名配置。识别到的 WhatsApp 和 Meta 预览客户端只得到品牌页面，不读画册数据、不写浏览事件。`HEAD` 在代理层返回无正文响应。通过访问校验且已生成画册内容后，`record_catalog_view()` 在同一事务内更新计数和写入浏览事件。限次链接必须先成功核销名额才返回画册，不限次链接可在响应后记录。
 
 ## 5. 回归测试索引
@@ -165,4 +166,5 @@
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。
 - `test:trade-documents` — 单据模型、共用银行、混箱计算、版本号并发、不可变版本与 PDF 生成
 - `test:order-numbering` — 月度短号并发分配、预显示、旧号别名与 CSV 导入导出
+- `test:factory-filters-v2` — V2 筛选引擎（`不限 = null` 自动收录新分类、删分类宽容降级、品类多选、多规则并集、单款加选/排除、爆款/新品/库存/排序）、批量商业打标 API、标签筛选与对客防泄漏、V2 PDF 导出。
 - `test:factory*` — 工厂产品校验、货号、筛选、分品类定价、自选、排序、多币种、结构统计、分类、纹理、删除与 PDF 排版

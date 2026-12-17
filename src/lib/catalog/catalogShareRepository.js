@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isSupabaseMode } from '@/lib/catalog/dataSource';
 import { readTable, upsertRows, patchRows, deleteRows, supabaseFetch } from '@/lib/catalog/supabaseRest';
 import { readLocalJson, writeLocalJson } from '@/lib/catalog/localStore';
-import { normalizeFactoryFilters, defaultFactoryFilters } from '@/lib/catalog/factoryCatalog';
+import { normalizeFactoryFilters, defaultFactoryFilters, isV2Filters } from '@/lib/catalog/factoryCatalog';
 import { normalizeProductIds } from '@/lib/catalog/factorySelection';
 import { DEFAULT_CURRENCY_SELECTION } from '@/lib/catalog/factoryCurrencies';
 import { factoryWriteLock as locked } from '@/lib/catalog/factoryWriteLock';
@@ -155,11 +155,14 @@ export function validateShareInput(input, settings) {
   let filters = defaultFactoryFilters(settings);
   let productIds = [];
   if (source === 'filters') {
-    filters = normalizeFactoryFilters(input.filters || {}, settings);
+    filters = normalizeFactoryFilters(input.filters || {}, settings, { tolerant: isV2Filters(input.filters) });
   } else {
     productIds = normalizeProductIds(input.productIds);
     if (!productIds.length) {
       throw Object.assign(new Error('自选分享至少需要包含 1 款产品。'), { status: 422 });
+    }
+    if (isV2Filters(input.filters)) {
+      filters = normalizeFactoryFilters({ ...input.filters, rules: [] }, settings, { tolerant: true });
     }
   }
   const currencies = normalizeCurrencies(input.currencies, settings);
