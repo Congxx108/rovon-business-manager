@@ -10,14 +10,16 @@ import {
 } from "@/lib/catalog/sales-selection";
 import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 
-export function CatalogPicker({ open, onClose, onPick, max = Infinity }: {
+export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMultiple = false }: {
   open: boolean;
   onClose: () => void;
   onPick: (options: CatalogOption[], currencies: CatalogCurrencyRate[]) => void;
   max?: number;
+  defaultMultiple?: boolean;
 }) {
   const [selected, setSelected] = useState<CatalogOption[]>([]);
-  const [multiple, setMultiple] = useState(false);
+  const [manualMultiple, setManualMultiple] = useState<boolean | null>(null);
+  const multiple = max > 1 && (manualMultiple ?? defaultMultiple);
   const [limit, setLimit] = useState(40);
   const [version, setVersion] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,7 +65,7 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity }: {
   }
   function close() {
     setSelected([]);
-    setMultiple(false);
+    setManualMultiple(null);
     onClose();
   }
 
@@ -108,7 +110,7 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity }: {
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="ghost" disabled={!!selected.length} onClick={refresh}>刷新</Button>
-          {max > 1 && <Button type="button" variant="secondary" onClick={() => { setMultiple(!multiple); setSelected([]); }}>
+          {max > 1 && <Button type="button" variant="secondary" onClick={() => { setManualMultiple(!multiple); setSelected([]); }}>
             {multiple ? "退出多选" : "多选"}
           </Button>}
           {multiple && <Button type="button" disabled={!selected.length} onClick={() => { onPick(selected, currencies); close(); }}>

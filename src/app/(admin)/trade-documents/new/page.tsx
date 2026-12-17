@@ -1,6 +1,7 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
 import {
+  catalogChoiceKey,
   inquiryMatcher,
   catalogTradeFields,
   normalizeCatalogLine,
@@ -23,7 +24,9 @@ import {
   readSettings,
   requireUuid,
 } from "@/lib/trade-documents/server";
+
 export const dynamic = "force-dynamic";
+
 export default async function NewTradeDocumentPage({
   searchParams,
 }: {
@@ -41,16 +44,42 @@ export default async function NewTradeDocumentPage({
     customerId: string | null = null,
     sourceId: string | null = null,
     sourceInquiryId: string | null = null,
-    inquiryNotice = "";
+    inquiryNotice = "",
+    orderPrefillNotice = "";
+  const initialFactoryImages: Record<string, string> = {};
+
+  const applyCurrencyAndBank = (rawCurrency: string | null | undefined) => {
+    const nextCur = String(rawCurrency || "").trim().toUpperCase();
+    if (!nextCur || !settings.data.currencies.includes(nextCur)) return;
+    data.currency = nextCur;
+    const bank = settings.data.banks.find((b) => b.currency === nextCur);
+    if (bank) {
+      data.bank_profile_id = bank.id;
+      data.bank = {
+        bank_name: bank.bank_name,
+        account_name: bank.account_name,
+        account_no: bank.account_no,
+        swift: bank.swift,
+        address: bank.address,
+        remark: bank.remark,
+      };
+    }
+  };
+
   const selected = !p.copy && !orderId && !p.fromInquiry && p.product
     ? await (await import("@/lib/catalog/sales-selection-server")).catalogDraftSelection(p.product, p.suffix)
     : null;
+
   if (p.copy) {
     const source = await readDocument(requireUuid(p.copy));
     data = structuredClone(source.data);
     sourceId = source.id;
     customerId = source.customer_id ?? null;
-    orderId = source.order_id ?? (source.document_type === "pi" ? (await readConvertedPiOrder(source.id))?.id : undefined) ?? "";
+    orderId =
+      (p.order && p.order.trim()) ||
+      source.order_id ||
+      (source.document_type === "pi" ? (await readConvertedPiOrder(source.id))?.id : undefined) ||
+      "";
     if (type === "packing")
       data.invoice_reference =
         source.document_type === "packing"
@@ -62,20 +91,113 @@ export default async function NewTradeDocumentPage({
     if (!result.data) throw new Error("关联订单不存在");
     const order = result.data;
     customerId = order.customer_id ?? null;
+
+    // 1. Inherit buyer defaults from linked customer profile when available.
+    let inheritedCustomerDefaults = false;
     data.buyer.name = order.customer_name;
     data.buyer.phone = order.contact ?? "";
+    if (customerId) {
+      const custRes = await getCustomerById(customerId);
+      const customer = custRes.data;
+      if (customer) {
+        data.buyer.name = customer.default_buyer_name || customer.name || order.customer_name;
+        data.buyer.contact = customer.name || order.customer_name;
+        data.buyer.phone = customer.contact ?? order.contact ?? "";
+        if (customer.default_buyer_address) {
+          data.buyer.address = customer.default_buyer_address;
+          inheritedCustomerDefaults = true;
+        }
+        if (customer.default_incoterm) {
+          data.incoterm = customer.default_incoterm;
+          inheritedCustomerDefaults = true;
+        }
+        if (customer.default_payment_terms) {
+          data.payment_terms = customer.default_payment_terms;
+          inheritedCustomerDefaults = true;
+        }
+        if (customer.default_currency) {
+          applyCurrencyAndBank(customer.default_currency);
+          inheritedCustomerDefaults = true;
+        }
+      }
+    }
+    if (!inheritedCustomerDefaults && order.payment_currency) {
+      const mappedCur = order.payment_currency.toUpperCase() === "RMB" ? "CNY" : order.payment_currency.toUpperCase();
+      applyCurrencyAndBank(mappedCur);
+    }
+
+    // 2. Load order items + catalog options/rates for smart unit price & image auto-import.
     const items = await getOrderItemsByOrderId(order);
-    data.items = items.data.map((x, i) => ({
-      ...emptyItem(x.catalog_snapshot && x.id ? x.id : "item-" + (i + 1)),
-      ...(x.catalog_snapshot ? {
-        ...catalogTradeFields(x.catalog_snapshot), catalog_snapshot: x.catalog_snapshot,
-      } : { description: x.product_line ?? "" }),
-      quantity: String(x.quantity),
-    }));
+    const catalogProductIds = Array.from(
+      new Set(
+        items.data
+          .map((x) => x.catalog_snapshot?.productId)
+          .filter((pid): pid is string => typeof pid === "string" && pid.length > 0),
+      ),
+    );
+
+    const { catalogSalesOptions, catalogSalesCurrencies } = await import("@/lib/catalog/sales-selection-server");
+    const [catalogOpts, currencies] = await Promise.all([
+      catalogProductIds.length ? catalogSalesOptions(catalogProductIds).catch(() => []) : Promise.resolve([]),
+      catalogSalesCurrencies().catch(() => []),
+    ]);
+
+    const optByChoice = new Map(catalogOpts.map((opt) => [catalogChoiceKey(opt), opt]));
+    const rateRow = currencies.find((c) => c.code.toUpperCase() === data.currency.toUpperCase() && c.rate > 0);
+    const rateToCny = data.currency.toUpperCase() === "CNY" ? 1 : (rateRow?.rate ?? 0);
+    let pricedCount = 0;
+
+    data.items = items.data.map((x, i) => {
+      const itemId = x.catalog_snapshot && x.id ? x.id : "item-" + (i + 1);
+      const qty = Number(x.quantity || 0);
+      const lineRmb = Number(x.sales_amount_rmb || 0);
+      let estimatedPrice = "";
+
+      if (type !== "packing") {
+        if (qty > 0 && lineRmb > 0 && rateToCny > 0) {
+          const perUnitCny = lineRmb / qty;
+          estimatedPrice = (perUnitCny / rateToCny).toFixed(2);
+          pricedCount += 1;
+        } else if (x.catalog_snapshot?.referenceCny) {
+          estimatedPrice = suggestTradeUnitPrice(x.catalog_snapshot.referenceCny, data.currency, currencies);
+          if (estimatedPrice) pricedCount += 1;
+        }
+      }
+
+      if (x.catalog_snapshot) {
+        const matchedOpt = optByChoice.get(catalogChoiceKey(x.catalog_snapshot));
+        if (matchedOpt?.imageUrl) {
+          initialFactoryImages[itemId] = matchedOpt.imageUrl;
+        }
+      }
+
+      return {
+        ...emptyItem(itemId),
+        ...(x.catalog_snapshot
+          ? {
+              ...catalogTradeFields(x.catalog_snapshot),
+              catalog_snapshot: x.catalog_snapshot,
+            }
+          : { description: x.product_line ?? "" }),
+        quantity: String(x.quantity),
+        unit_price: estimatedPrice,
+      };
+    });
+
     if (!data.items.length) data.items = [emptyItem("item-1")];
     data.shipment_label = order.order_no;
     if (!orderResult.data.some((x) => x.id === order.id))
       orderResult.data.unshift(order);
+
+    const noticeParts = [`已从订单 ${order.order_no} 带入客户与 ${data.items.length} 条商品明细`];
+    if (inheritedCustomerDefaults) noticeParts.push("已同步客户默认抬头/地址与交易条款");
+    if (type !== "packing" && pricedCount > 0) {
+      noticeParts.push(`已按 ${data.currency} 估算 ${pricedCount} 行参考单价，请核对最终成交价`);
+    }
+    if (Object.keys(initialFactoryImages).length > 0) {
+      noticeParts.push(`正在自动带入 ${Object.keys(initialFactoryImages).length} 张产品图`);
+    }
+    orderPrefillNotice = `${noticeParts.join("；")}。`;
   } else if (p.fromInquiry) {
     const inquiry = await getCatalogInquiryById(p.fromInquiry);
     if (inquiry) {
@@ -98,21 +220,7 @@ export default async function NewTradeDocumentPage({
       }
 
       const inqCur = String(inquiry.currencyPrimary || "").toUpperCase();
-      if (inqCur && settings.data.currencies.includes(inqCur)) {
-        data.currency = inqCur;
-        const bank = settings.data.banks.find((b) => b.currency === inqCur);
-        if (bank) {
-          data.bank_profile_id = bank.id;
-          data.bank = {
-            bank_name: bank.bank_name,
-            account_name: bank.account_name,
-            account_no: bank.account_no,
-            swift: bank.swift,
-            address: bank.address,
-            remark: bank.remark,
-          };
-        }
-      }
+      applyCurrencyAndBank(inqCur);
 
       const { catalogSalesOptions, catalogSalesCurrencies } = await import("@/lib/catalog/sales-selection-server");
       const [options, currencies] = await Promise.all([
@@ -139,6 +247,10 @@ export default async function NewTradeDocumentPage({
         const matched = match(it);
         if (!matched) unmatched.push(it.orderCode || it.productId);
         const snap = matched ? normalizeCatalogLine(matched) : null;
+        const itemId = "item-" + (i + 1);
+        if (matched?.imageUrl) {
+          initialFactoryImages[itemId] = matched.imageUrl;
+        }
         const suggestedPrice =
           inqCur === data.currency && it.unitPricePrimary && it.unitPricePrimary > 0
             ? Number(it.unitPricePrimary).toFixed(2)
@@ -147,7 +259,7 @@ export default async function NewTradeDocumentPage({
           colorNotes.push(`#${it.orderCode || snap?.orderCode || ""}: ${it.colorNames.join(", ")}`);
         }
         return {
-          ...emptyItem("item-" + (i + 1)),
+          ...emptyItem(itemId),
           ...(snap
             ? { ...catalogTradeFields(snap), catalog_snapshot: snap }
             : {
@@ -187,24 +299,12 @@ export default async function NewTradeDocumentPage({
       if (customer.default_buyer_address) data.buyer.address = customer.default_buyer_address;
       if (customer.default_incoterm) data.incoterm = customer.default_incoterm;
       if (customer.default_payment_terms) data.payment_terms = customer.default_payment_terms;
-      if (customer.default_currency && settings.data.currencies.includes(customer.default_currency.toUpperCase())) {
-        const nextCur = customer.default_currency.toUpperCase();
-        data.currency = nextCur;
-        const bank = settings.data.banks.find((b) => b.currency === nextCur);
-        if (bank) {
-          data.bank_profile_id = bank.id;
-          data.bank = {
-            bank_name: bank.bank_name,
-            account_name: bank.account_name,
-            account_no: bank.account_no,
-            swift: bank.swift,
-            address: bank.address,
-            remark: bank.remark,
-          };
-        }
+      if (customer.default_currency) {
+        applyCurrencyAndBank(customer.default_currency);
       }
     }
   }
+
   let calcNotice = "";
   if (type === "packing" && !p.copy && p.calc) {
     const handoffGroups = decodePackingHandoff(p.calc);
@@ -219,32 +319,39 @@ export default async function NewTradeDocumentPage({
       calcNotice = "箱规数据未通过校验，请返回估算器核对后重新带入。";
     }
   }
+
   if (selected?.line) data.items = [{ ...emptyItem("item-1"), ...catalogTradeFields(selected.line), catalog_snapshot: selected.line }];
   if (orderId && !orderResult.data.some((x) => x.id === orderId)) {
     const result = await getOrderById(orderId);
     if (result.data) orderResult.data.unshift(result.data);
   }
+
   return (
     <>
       <PageHeader
         title={`新建 ${DOCUMENT_TYPES[type]}`}
         description={
           sourceId
-            ? "已复制原单资料，保存后生成独立的新编号。请核对本次成交、银行与实际出货资料。"
-            : "可独立制作，也可选择关联已有订单。"
+            ? "已继承原单资料，保存后生成独立的新编号。请核对本次成交、银行与实际出货资料。"
+            : "可独立制作，也可关联已有订单。保存、出具或作废均不改变经营统计。"
         }
       />
       {calcNotice && (
-        <p role="status" className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
+        <p role="status" className="mb-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
           {calcNotice}
         </p>
       )}
+      {orderPrefillNotice && (
+        <p role="status" className="mb-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
+          {orderPrefillNotice}
+        </p>
+      )}
       {inquiryNotice && (
-        <p role="status" className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
+        <p role="status" className="mb-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
           {inquiryNotice}
         </p>
       )}
-      {selected?.error && <p role="alert" className="mb-4 text-sm text-amber-800">{selected.error}</p>}
+      {selected?.error && <p role="alert" className="mb-3 text-sm text-amber-800">{selected.error}</p>}
       <TradeDocumentEditor
         key={[type, p.copy, p.order, p.product, p.suffix, p.customer, p.calc, p.fromInquiry].join(":")}
         initialData={data}
@@ -256,6 +363,7 @@ export default async function NewTradeDocumentPage({
         sourceInquiryId={sourceInquiryId}
         initialOrderId={orderId}
         initialCustomerId={customerId}
+        initialFactoryImages={initialFactoryImages}
       />
     </>
   );

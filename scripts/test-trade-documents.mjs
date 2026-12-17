@@ -10,7 +10,7 @@ import { decodePDFRawStream, PDFDocument, PDFRawStream } from "pdf-lib";
 const require = createRequire(import.meta.url),
   root = path.resolve(import.meta.dirname, ".."),
   temp = await fs.mkdtemp(path.join(os.tmpdir(), "rovon-trade-tests-"));
-for (const name of ["model", "pdf", "sales-selection"]) {
+for (const name of ["model", "pdf", "order-linkage", "sales-selection"]) {
   const source = await fs.readFile(
     path.join(root, name === "sales-selection" ? "src/lib/catalog" : "src/lib/trade-documents", name + ".ts"),
     "utf8",
@@ -38,7 +38,50 @@ for (const name of ["model", "pdf", "sales-selection"]) {
   await fs.writeFile(path.join(temp, name + ".cjs"), js);
 }
 const m = require(path.join(temp, "model.cjs")),
+  linkage = require(path.join(temp, "order-linkage.cjs")),
   { renderTradePdf } = require(path.join(temp, "pdf.cjs"));
+
+// Regression: order <-> trade-document smart derivation chain
+{
+  const orderId = "00000000-0000-4000-8000-000000000099";
+  const emptyChain = linkage.buildOrderDocChain(orderId, []);
+  assert.equal(emptyChain[0].createHref, `/trade-documents/new?type=pi&order=${orderId}`);
+  assert.equal(emptyChain[1].createHref, `/trade-documents/new?type=ci&order=${orderId}`);
+  assert.equal(emptyChain[2].createHref, `/trade-documents/new?type=packing&order=${orderId}`);
+
+  const piDoc = {
+    id: "pi-1",
+    document_type: "pi",
+    document_no: "PI261201",
+    document_date: "2026-12-17",
+    status: "issued",
+    current_version: 2,
+    order_id: orderId,
+  };
+  const withPi = linkage.buildOrderDocChain(orderId, [piDoc]);
+  assert.equal(withPi[1].createHref, `/trade-documents/new?copy=pi-1&type=ci&order=${orderId}`);
+  assert.equal(withPi[1].inheritedFromNo, "PI261201");
+  assert.equal(withPi[2].createHref, `/trade-documents/new?copy=pi-1&type=packing&order=${orderId}`);
+
+  const ciDoc = {
+    id: "ci-1",
+    document_type: "ci",
+    document_no: "CI261201",
+    document_date: "2026-12-17",
+    status: "draft",
+    current_version: 0,
+    order_id: orderId,
+  };
+  const withPiCi = linkage.buildOrderDocChain(orderId, [piDoc, ciDoc]);
+  assert.equal(withPiCi[2].createHref, `/trade-documents/new?copy=ci-1&type=packing&order=${orderId}`);
+  assert.equal(withPiCi[2].inheritedFromType, "ci");
+
+  const withVoidPi = linkage.buildOrderDocChain(orderId, [{ ...piDoc, status: "void" }]);
+  assert.equal(withVoidPi[1].createHref, `/trade-documents/new?type=ci&order=${orderId}`);
+  assert.equal(withVoidPi[1].inheritedFromNo, null);
+  assert.equal(linkage.tradeDocPdfHref(piDoc), "/api/trade-documents/pi-1/pdf?version=2");
+  assert.equal(linkage.tradeDocPdfHref(ciDoc, true), "/api/trade-documents/ci-1/pdf?download=1");
+}
 const legacyBank = (type, currency, address) => ({
   ...m.EMPTY_BANK,
   id: `${type}-${currency}`,

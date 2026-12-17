@@ -6,6 +6,7 @@ import {
   getOrderPaymentsByOrderId,
 } from "@/lib/data";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
+import { readTradeDocsForOrder } from "@/lib/trade-documents/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,15 +33,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const order = orderRes.data;
     const supabase = getSupabaseAdminClient();
 
-    const [itemsRes, paymentsRes, docsRes, attachmentsRes] = await Promise.all([
+    const [itemsRes, paymentsRes, tradeDocs, attachmentsRes] = await Promise.all([
       getOrderItemsByOrderId(order),
       getOrderPaymentsByOrderId(order.id),
-      supabase
-        .from("trade_documents")
-        .select("id, document_no, document_type, document_date, status")
-        .eq("order_id", order.id)
-        .order("document_date", { ascending: false })
-        .limit(10),
+      readTradeDocsForOrder(order),
       supabase
         .from("order_attachments")
         .select("id", { count: "exact", head: true })
@@ -52,7 +48,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         order,
         items: itemsRes.data ?? [],
         payments: paymentsRes.data ?? [],
-        tradeDocs: docsRes.data ?? [],
+        tradeDocs,
         attachmentCount: attachmentsRes.count ?? 0,
       },
       { headers: { "Cache-Control": "no-store" } },

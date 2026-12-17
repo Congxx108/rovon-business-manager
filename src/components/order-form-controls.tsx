@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { PackageSearch, Plus, Trash2 } from "lucide-react";
 import { searchOrderCustomers, type OrderCustomerSuggestion } from "@/app/(admin)/orders/actions";
 import { useOrderFormContext } from "@/components/order-form-shell";
 import { Button, inputClassName, labelClassName, tableHeadClassName, tableRowClassName, textareaClassName } from "@/components/ui";
@@ -270,7 +271,7 @@ export function OrderItemsInput({
   productLineOptions?: string[];
 }) {
   const fallbackLine = productLineOptions[0] ?? "女包";
-  const [pickIndex, setPickIndex] = useState<number | null>(null);
+  const [pickTarget, setPickTarget] = useState<{ mode: "row"; index: number } | { mode: "batch" } | null>(null);
   const hasCatalogFields = catalogAvailable || !!defaultItems?.some(item => item.catalog_snapshot);
   const [items, setItems] = useState<OrderItemDraft[]>(
     defaultItems?.length
@@ -295,112 +296,210 @@ export function OrderItemsInput({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-200/50">
-        <table className="w-full min-w-[760px] table-fixed text-left text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
+            共 {items.length} 行 · {totals.quantity.toLocaleString()} 件
+          </span>
+          <span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-800 tabular-nums">
+            总销售额 ¥{totals.sales.toLocaleString()}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {catalogAvailable ? (
+            <Button
+              type="button"
+              variant="primary"
+              className="h-8 gap-1.5 px-3 text-xs"
+              onClick={() => setPickTarget({ mode: "batch" })}
+            >
+              <PackageSearch className="size-3.5" />
+              <span>从产品库批量选款</span>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-8 gap-1 px-3 text-xs"
+            onClick={() => setItems((current) => [...current, { id: "", product_line: fallbackLine, quantity: 0, sales_amount_rmb: 0 }])}
+          >
+            <Plus className="size-3.5" />
+            <span>添加产品类目</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+        <table className="w-full min-w-[700px] table-fixed text-left text-sm">
           <thead className={tableHeadClassName}>
             <tr>
-              <th className="w-[220px] px-3 py-2 font-medium">产品类目</th>
-              <th className="w-[140px] px-3 py-2 text-right font-medium">数量</th>
-              <th className="w-[180px] px-3 py-2 text-right font-medium">销售额 RMB</th>
-              <th className="w-[120px] px-3 py-2 font-medium">操作</th>
+              <th className="w-[44px] px-2 py-2.5 text-center font-medium">#</th>
+              <th className="px-3 py-2.5 font-medium">产品类目 / 货号快照</th>
+              <th className="w-[132px] px-3 py-2.5 text-right font-medium">数量（件）</th>
+              <th className="w-[168px] px-3 py-2.5 text-right font-medium">销售额 RMB</th>
+              <th className="w-[96px] px-3 py-2.5 text-right font-medium">操作</th>
             </tr>
           </thead>
           <tbody>
-            {items.map((item, index) => (
-              <tr key={`${item.id}-${index}`} className={tableRowClassName}>
-                <td className="px-3 py-2">
-                  <input type="hidden" name="item_id" value={item.id} />
-                  {hasCatalogFields && <input type="hidden" name="item_catalog_choice" value={item.catalog_snapshot ? JSON.stringify({ productId: item.catalog_snapshot.productId, suffix: item.catalog_snapshot.suffix }) : ""} />}
-                  <select
-                    name="item_product_line"
-                    required={Boolean(item.catalog_snapshot)}
-                    value={item.product_line}
-                    onChange={(event) => updateItem(index, { product_line: event.target.value })}
-                    className={inputClassName}
-                  >
-                    <option value="" disabled>请选择统计类目</option>
-                    {item.product_line && !productLineOptions.includes(item.product_line) && <option value={item.product_line}>{item.product_line}</option>}
-                    {productLineOptions.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                  {item.catalog_snapshot && <p className="mt-1 text-xs text-slate-700"><strong>{item.catalog_snapshot.orderCode}</strong> {item.catalog_snapshot.specification}{item.catalog_snapshot.referenceCny !== null && " · 参考 ¥" + item.catalog_snapshot.referenceCny + " / 件"}</p>}
-                  {(catalogAvailable || item.catalog_snapshot) && <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                    {catalogAvailable && <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => setPickIndex(index)}>{item.catalog_snapshot ? "换款" : "从产品库选款"}</button>}
-                    {item.catalog_snapshot && <button type="button" className="text-slate-600 hover:underline" onClick={() => updateItem(index, { catalog_snapshot: null })}>取消关联</button>}
-                  </div>}
-                </td>
-                <td className="px-3 py-2">
-                  <input
-                    name="item_quantity"
-                    type="number"
-                    min={0}
-                    value={item.quantity}
-                    onChange={(event) => updateItem(index, { quantity: Number(event.target.value) })}
-                    className={`${inputClassName} text-right`}
-                  />
-                </td>
-                <td className="px-3 py-2">
-                  <input
-                    name="item_sales_amount_rmb"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={item.sales_amount_rmb}
-                    onChange={(event) => updateItem(index, { sales_amount_rmb: Number(event.target.value) })}
-                    className={`${inputClassName} text-right`}
-                  />
-                </td>
-                <td className="px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => removeItem(index)}
-                    disabled={items.length === 1}
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    删除
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {items.map((item, index) => {
+              const avgUnit =
+                Number(item.quantity) > 0 && Number(item.sales_amount_rmb) > 0
+                  ? (Number(item.sales_amount_rmb) / Number(item.quantity)).toFixed(2)
+                  : null;
+              return (
+                <tr key={`${item.id}-${index}`} className={tableRowClassName}>
+                  <td className="px-2 py-2.5 text-center text-xs font-semibold text-slate-400 tabular-nums">
+                    {index + 1}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <input type="hidden" name="item_id" value={item.id} />
+                    {hasCatalogFields && (
+                      <input
+                        type="hidden"
+                        name="item_catalog_choice"
+                        value={
+                          item.catalog_snapshot
+                            ? JSON.stringify({
+                                productId: item.catalog_snapshot.productId,
+                                suffix: item.catalog_snapshot.suffix,
+                              })
+                            : ""
+                        }
+                      />
+                    )}
+                    <select
+                      name="item_product_line"
+                      required={Boolean(item.catalog_snapshot)}
+                      value={item.product_line}
+                      onChange={(event) => updateItem(index, { product_line: event.target.value })}
+                      className={`${inputClassName} mt-0! h-9!`}
+                    >
+                      <option value="" disabled>请选择统计类目</option>
+                      {item.product_line && !productLineOptions.includes(item.product_line) && (
+                        <option value={item.product_line}>{item.product_line}</option>
+                      )}
+                      {productLineOptions.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                    {item.catalog_snapshot ? (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                        <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                          #{item.catalog_snapshot.orderCode}
+                        </span>
+                        {item.catalog_snapshot.specification ? <span>{item.catalog_snapshot.specification}</span> : null}
+                        {item.catalog_snapshot.referenceCny !== null ? (
+                          <span className="text-slate-400 tabular-nums">参考 ¥{item.catalog_snapshot.referenceCny}/件</span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="cursor-pointer text-slate-400 hover:text-rose-600 hover:underline"
+                          onClick={() => updateItem(index, { catalog_snapshot: null })}
+                        >
+                          解绑
+                        </button>
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 align-top">
+                    <input
+                      name="item_quantity"
+                      type="number"
+                      min={0}
+                      value={item.quantity}
+                      onChange={(event) => updateItem(index, { quantity: Number(event.target.value) })}
+                      className={`${inputClassName} mt-0! h-9! text-right tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-3 py-2.5 align-top">
+                    <input
+                      name="item_sales_amount_rmb"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={item.sales_amount_rmb}
+                      onChange={(event) => updateItem(index, { sales_amount_rmb: Number(event.target.value) })}
+                      className={`${inputClassName} mt-0! h-9! text-right tabular-nums`}
+                    />
+                    {avgUnit ? (
+                      <div className="mt-1 text-right text-[11px] text-slate-400 tabular-nums">
+                        均价 ¥{avgUnit}/件
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 text-right align-top">
+                    <div className="inline-flex items-center justify-end gap-1 pt-0.5">
+                      {catalogAvailable ? (
+                        <button
+                          type="button"
+                          onClick={() => setPickTarget({ mode: "row", index })}
+                          title={item.catalog_snapshot ? "从产品库换款" : "从产品库选款"}
+                          aria-label={item.catalog_snapshot ? `第 ${index + 1} 行换款` : `第 ${index + 1} 行选款`}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <PackageSearch className="size-4" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => removeItem(index)}
+                        disabled={items.length === 1}
+                        title="删除该行"
+                        aria-label={`删除第 ${index + 1} 行`}
+                        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <CatalogPicker
-        open={pickIndex !== null}
-        onClose={() => setPickIndex(null)}
-        onPick={([line, ...extra]) => {
-          if (pickIndex !== null) {
-            const current = items[pickIndex];
+        open={pickTarget !== null}
+        defaultMultiple={pickTarget?.mode === "batch"}
+        onClose={() => setPickTarget(null)}
+        onPick={(picked) => {
+          if (!pickTarget || !picked.length) return;
+          if (pickTarget.mode === "row") {
+            const [line, ...extra] = picked;
+            const current = items[pickTarget.index];
             const previous = current.catalog_snapshot;
             const nextSnap = previous && catalogChoiceKey(previous) === catalogChoiceKey(line) ? previous : line;
-            setItems(rows => [
-              ...rows.map((row, index) => index === pickIndex ? {
-                ...row, catalog_snapshot: nextSnap, product_line: nextSnap.category || row.product_line,
-              } : row),
-              ...extra.map(option => ({ id: "", product_line: option.category || fallbackLine, quantity: 0, sales_amount_rmb: 0, catalog_snapshot: option })),
+            setItems((rows) => [
+              ...rows.map((row, idx) =>
+                idx === pickTarget.index
+                  ? { ...row, catalog_snapshot: nextSnap, product_line: nextSnap.category || row.product_line }
+                  : row,
+              ),
+              ...extra.map((option) => ({
+                id: "",
+                product_line: option.category || fallbackLine,
+                quantity: 0,
+                sales_amount_rmb: 0,
+                catalog_snapshot: option,
+              })),
             ]);
+          } else {
+            const replaceFirstEmpty =
+              items.length === 1 && !items[0].catalog_snapshot && Number(items[0].quantity) === 0 && Number(items[0].sales_amount_rmb) === 0;
+            const added = picked.map((option) => ({
+              id: "",
+              product_line: option.category || fallbackLine,
+              quantity: 0,
+              sales_amount_rmb: 0,
+              catalog_snapshot: option,
+            }));
+            setItems((rows) => (replaceFirstEmpty ? added : [...rows, ...added]));
           }
-          setPickIndex(null);
+          setPickTarget(null);
         }}
       />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => setItems((current) => [...current, { id: "", product_line: fallbackLine, quantity: 0, sales_amount_rmb: 0 }])}
-        >
-          添加产品类目
-        </Button>
-        <div className="flex flex-wrap gap-3 text-sm">
-          <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-700">总数量：{totals.quantity.toLocaleString()}</span>
-          <span className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 font-semibold text-blue-800">
-            总销售额：¥{totals.sales.toLocaleString()}
-          </span>
-        </div>
-      </div>
     </div>
   );
 }

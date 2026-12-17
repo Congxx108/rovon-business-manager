@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Eye, Loader2, Paperclip } from "lucide-react";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
@@ -9,25 +8,19 @@ import { Badge, Button } from "@/components/ui";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import type { Order, OrderItem, OrderPayment } from "@/lib/types";
+import {
+  buildOrderDocChain,
+  tradeDocPdfHref,
+  type LinkedTradeDocSummary,
+} from "@/lib/trade-documents/order-linkage";
+import Link from "next/link";
 
 type QuickOrderPayload = {
   order: Order;
   items: OrderItem[];
   payments: OrderPayment[];
-  tradeDocs: Array<{
-    id: string;
-    document_no: string;
-    document_type: string;
-    document_date: string;
-    status: string;
-  }>;
+  tradeDocs: LinkedTradeDocSummary[];
   attachmentCount: number;
-};
-
-const DOC_TYPE_LABEL: Record<string, string> = {
-  pi: "PI",
-  ci: "CI",
-  packing: "装箱单",
 };
 
 export function OrderQuickTrigger({
@@ -282,26 +275,96 @@ export function OrderQuickDrawer({
             ) : null}
           </section>
 
-          {/* Linked Trade Docs */}
-          {data.tradeDocs.length > 0 ? (
-            <section>
-              <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">关联外贸单据</h3>
-              <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {data.tradeDocs.map((doc) => (
-                  <Link
-                    key={doc.id}
-                    href={`/trade-documents/${doc.id}`}
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50"
+          {/* Linked Trade Docs Chain */}
+          <section>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                外贸单据链（PI → CI → 装箱单）
+              </h3>
+              <Link
+                href={`/trade-documents?order=${order.id}`}
+                className="text-xs font-semibold text-blue-700 hover:underline"
+              >
+                全部单据（{data.tradeDocs.length}）
+              </Link>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {buildOrderDocChain(order.id, data.tradeDocs).map((slot) => {
+                const doc = slot.primary;
+                const isIssued = doc?.status === "issued";
+                const isVoid = doc?.status === "void";
+                return (
+                  <div
+                    key={slot.type}
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 text-xs ${
+                      doc && !isVoid
+                        ? isIssued
+                          ? "border-emerald-200 bg-emerald-50/40"
+                          : "border-slate-200 bg-slate-50/80"
+                        : "border-dashed border-slate-300 bg-white"
+                    }`}
                   >
-                    <span className="font-medium text-slate-900">
-                      {DOC_TYPE_LABEL[doc.document_type] || doc.document_type} · {doc.document_no}
-                    </span>
-                    <span className="text-slate-500 tabular-nums">{formatDate(doc.document_date)}</span>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          ) : null}
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-slate-900">{slot.shortLabel}</span>
+                        {doc ? (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isIssued
+                                ? "bg-emerald-100 text-emerald-800"
+                                : isVoid
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {isIssued ? `v${doc.current_version}` : isVoid ? "作废" : "草稿"}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">未建</span>
+                        )}
+                      </div>
+                      {doc ? (
+                        <div className="mt-1 truncate font-mono text-[11px] font-medium text-slate-800" title={doc.document_no}>
+                          {doc.document_no}
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-[10px] leading-4 text-slate-400">
+                          {slot.inheritedFromType ? `继承 ${slot.inheritedFromType.toUpperCase()}` : "从本单新建"}
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center gap-1.5 border-t border-slate-200/60 pt-2">
+                      {doc ? (
+                        <>
+                          <Link
+                            href={`/trade-documents/${doc.id}`}
+                            className="inline-flex h-6 items-center rounded border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            编辑
+                          </Link>
+                          <a
+                            href={tradeDocPdfHref(doc)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                          >
+                            PDF
+                          </a>
+                        </>
+                      ) : (
+                        <Link
+                          href={slot.createHref}
+                          className="inline-flex h-6 w-full items-center justify-center rounded border border-blue-200 bg-blue-50/80 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          + 生成{slot.shortLabel}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
       ) : null}
     </SlideOverDrawer>

@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { ArrowRightLeft, FileDown, Plus, Sparkles } from "lucide-react";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
+import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { PageHeader } from "@/components/page-header";
 import {
   Badge,
@@ -14,10 +16,34 @@ import {
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getOrderById } from "@/lib/data";
+import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { UUID } from "@/lib/trade-documents/server";
-import { DOCUMENT_TYPES, isDocumentType, totals, type TradeData } from "@/lib/trade-documents/model";
+import {
+  DOCUMENT_TYPES,
+  isDocumentType,
+  totals,
+  type DocumentType,
+  type TradeData,
+} from "@/lib/trade-documents/model";
+import {
+  buildOrderDocChain,
+  tradeDocPdfHref,
+  type LinkedTradeDocSummary,
+} from "@/lib/trade-documents/order-linkage";
+import {
+  UUID,
+  readLinkedOrdersForDocs,
+  readTradeDocsForOrder,
+} from "@/lib/trade-documents/server";
+
 export const dynamic = "force-dynamic";
+
+const TYPE_BADGE: Record<DocumentType, { label: string; className: string }> = {
+  pi: { label: "PI", className: "border-blue-200 bg-blue-50 text-blue-800" },
+  ci: { label: "CI", className: "border-indigo-200 bg-indigo-50 text-indigo-800" },
+  packing: { label: "装箱单", className: "border-teal-200 bg-teal-50 text-teal-800" },
+};
+
 export default async function TradeDocumentsPage({
   searchParams,
 }: {
@@ -33,6 +59,11 @@ export default async function TradeDocumentsPage({
   const p = await searchParams,
     page = Math.max(1, Number.parseInt(p.page ?? "1") || 1),
     size = 30;
+
+  const filteredOrder = p.order && UUID.test(p.order) ? (await getOrderById(p.order)).data : null;
+  const filteredOrderDocs = filteredOrder ? await readTradeDocsForOrder(filteredOrder) : [];
+  const filteredOrderChain = filteredOrder ? buildOrderDocChain(filteredOrder.id, filteredOrderDocs) : [];
+
   let query = getSupabaseAdminClient()
     .from("trade_documents")
     .select(
@@ -43,9 +74,8 @@ export default async function TradeDocumentsPage({
   if (["draft", "issued", "void"].includes(p.status ?? ""))
     query = query.eq("status", p.status);
   if (p.order && UUID.test(p.order)) {
-    const { data: order } = await getOrderById(p.order);
-    query = order?.source_pi_id
-      ? query.or(`order_id.eq.${p.order},id.eq.${order.source_pi_id}`)
+    query = filteredOrder?.source_pi_id
+      ? query.or(`order_id.eq.${p.order},id.eq.${filteredOrder.source_pi_id}`)
       : query.eq("order_id", p.order);
   }
   if (p.search) {
@@ -59,34 +89,98 @@ export default async function TradeDocumentsPage({
     .order("document_date", { ascending: false })
     .order("created_at", { ascending: false })
     .range((page - 1) * size, page * size - 1);
+
+  const linkedOrders = await readLinkedOrdersForDocs(
+    (data ?? []).map((doc) => ({ id: doc.id, order_id: doc.order_id })),
+  );
+
   const link = (next: number) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(p)) if (v && k !== "page") q.set(k, v);
     q.set("page", String(next));
     return `/trade-documents?${q}`;
   };
+
   return (
     <>
       <PageHeader
         title="外贸单据"
-        description="按客户需要制作 PI、CI 和装箱单。单据独立于成交订单，未成单 PI 可以保留。"
+        description="按客户需要制作 PI、CI 和装箱单。单据独立于成交订单，未成单 PI 可以保留，成单后可一键转单或向下派生。"
+        actions={
+          <>
+            <Button href="/trade-documents/new?type=pi">新建 PI</Button>
+            <Button href="/trade-documents/new?type=ci" variant="secondary">
+              新建 CI
+            </Button>
+            <Button href="/trade-documents/new?type=packing" variant="secondary">
+              新建装箱单
+            </Button>
+            <Button href="/trade-documents/calculator" variant="secondary">
+              装柜估算
+            </Button>
+            <Button href="/trade-documents/settings" variant="ghost">
+              公司与箱规设置
+            </Button>
+          </>
+        }
       />
-      <div className="mb-5 flex flex-wrap gap-3">
-        <Button href="/trade-documents/new?type=pi">新建 PI</Button>
-        <Button href="/trade-documents/new?type=ci" variant="secondary">
-          新建 CI
-        </Button>
-        <Button href="/trade-documents/new?type=packing" variant="secondary">
-          新建装箱单
-        </Button>
-        <Button href="/trade-documents/calculator" variant="secondary">
-          装柜 / CBM 估算
-        </Button>
-        <Button href="/trade-documents/settings" variant="ghost">
-          公司、银行与箱规设置
-        </Button>
-      </div>
+
+      {filteredOrder ? (
+        <section className="mb-4 rounded-2xl border border-blue-200/90 bg-gradient-to-r from-blue-50/90 to-slate-50 p-4 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-[#0f274a] px-2 py-0.5 text-xs font-semibold text-white">
+                  订单上下文
+                </span>
+                <OrderQuickTrigger
+                  orderId={filteredOrder.id}
+                  orderNo={filteredOrder.order_no}
+                  isCancelled={filteredOrder.is_refund_or_cancelled}
+                  legacyOrderNo={filteredOrder.legacy_order_no}
+                />
+                <span className="text-sm font-medium text-slate-800">{filteredOrder.customer_name}</span>
+                {filteredOrder.country ? (
+                  <span className="text-xs text-slate-500">· {filteredOrder.country}</span>
+                ) : null}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
+                <span>下单日期：{formatDate(filteredOrder.order_date)}</span>
+                <span>数量：{formatNumber(filteredOrder.quantity)} 件</span>
+                <span>金额：{formatRmb(Number(filteredOrder.sales_amount_rmb || 0))}</span>
+                <span>已关联 {filteredOrderDocs.length} 份单据</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {filteredOrderChain.map((slot) => (
+                <Link
+                  key={slot.type}
+                  href={slot.createHref}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 text-xs font-semibold text-blue-800 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+                >
+                  <Plus className="size-3.5" />
+                  <span>新建 {slot.shortLabel}</span>
+                  {slot.inheritedFromType ? (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1 py-0.5 text-[10px] text-blue-700">
+                      <Sparkles className="size-2.5" />
+                      继承 {slot.inheritedFromType.toUpperCase()}
+                    </span>
+                  ) : null}
+                </Link>
+              ))}
+              <Button href={`/orders/${filteredOrder.id}/edit`} variant="secondary" className="h-8 px-3 text-xs">
+                编辑该订单
+              </Button>
+              <Button href="/trade-documents" variant="ghost" className="h-8 px-2.5 text-xs">
+                查看全部单据
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       <ExchangeRateStrip />
+
       <form>
         <FilterBar className="grid gap-3 md:grid-cols-4">
           <label className={labelClassName}>
@@ -118,33 +212,24 @@ export default async function TradeDocumentsPage({
             </select>
           </label>
           <label className={labelClassName}>
-            编号 / 客户
+            编号 / 买方
             <input
               name="search"
               defaultValue={p.search}
+              placeholder="单据编号或买方名称"
               className={inputClassName}
             />
           </label>
           {p.order && <input type="hidden" name="order" value={p.order} />}
           <div className="flex items-end gap-2">
             <Button type="submit">筛选</Button>
-            <Button href="/trade-documents" variant="secondary">
+            <Button href={p.order ? `/trade-documents?order=${p.order}` : "/trade-documents"} variant="secondary">
               清空
             </Button>
           </div>
         </FilterBar>
       </form>
-      {p.order && (
-        <p className="mb-4 text-sm text-slate-600">
-          当前显示关联此订单的单据。
-          <Link
-            className="ml-2 text-blue-700"
-            href={`/trade-documents/new?order=${p.order}`}
-          >
-            为此订单制作单据
-          </Link>
-        </p>
-      )}
+
       {error ? (
         <div
           role="alert"
@@ -153,116 +238,165 @@ export default async function TradeDocumentsPage({
           单据读取失败：{error.message}
         </div>
       ) : !data?.length ? (
-        <EmptyState message="暂无单据。客户需要时，可独立新建，也可从订单页面进入。" />
+        <EmptyState
+          message={
+            filteredOrder
+              ? `订单 ${filteredOrder.order_no} 暂未制作外贸单据，可点击上方按钮一键生成 PI / CI / 装箱单。`
+              : "暂无单据。客户需要时，可独立新建，也可从订单页面进入。"
+          }
+        />
       ) : (
         <div className={tableShellClassName}>
-          <table className="w-full min-w-[960px] text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead className={tableHeadClassName}>
               <tr>
-                {[
-                  "操作",
-                  "类型",
-                  "编号",
-                  "日期",
-                  "买方",
-                  "金额 / 装箱汇总",
-                  "状态",
-                  "历史版本",
-                  "关联订单",
-                ].map((x) => (
-                  <th key={x} className="px-4 py-3 text-left">
-                    {x}
-                  </th>
-                ))}
+                <th className="px-4 py-3 text-left">单据编号 / 类型</th>
+                <th className="px-4 py-3 text-left">单据日期</th>
+                <th className="px-4 py-3 text-left">买方</th>
+                <th className="px-4 py-3 text-right">金额 / 装箱汇总</th>
+                <th className="px-4 py-3 text-left">状态 / 版本</th>
+                <th className="px-4 py-3 text-left">关联订单</th>
+                <th className="sticky right-0 z-10 border-l border-slate-200/80 bg-slate-50/95 px-4 py-3 text-right shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)]">
+                  操作
+                </th>
               </tr>
             </thead>
             <tbody>
               {data.map((doc) => {
                 const docData = doc.data as TradeData | null;
+                const docType = doc.document_type as DocumentType;
+                const badge = TYPE_BADGE[docType] ?? { label: docType.toUpperCase(), className: "border-slate-200 bg-slate-100 text-slate-700" };
                 const buyerName = String(docData?.buyer?.name ?? "");
+                const linkedOrder = linkedOrders.get(doc.id);
+                const canConvertToOrder = docType === "pi" && doc.status !== "void" && !linkedOrder;
                 let summaryText = "-";
+                let subSummary = "";
                 if (docData) {
                   try {
                     const t = totals(docData);
-                    if (doc.document_type === "packing") {
+                    if (docType === "packing") {
                       summaryText = `${t.cartons} 箱 · ${t.cbm} CBM`;
+                      subSummary = `${t.quantity} 件`;
                     } else {
                       const amountNum = Number(t.amount);
                       const formatted = Number.isFinite(amountNum)
                         ? amountNum.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                         : t.amount;
                       summaryText = `${docData.currency || "USD"} ${formatted}`;
+                      subSummary = `${t.quantity} 件`;
                     }
                   } catch {
                     summaryText = docData.currency || "-";
                   }
                 }
+                const pdfHref = tradeDocPdfHref({
+                  id: doc.id,
+                  status: doc.status as LinkedTradeDocSummary["status"],
+                  current_version: doc.current_version,
+                });
+
                 return (
-                <tr key={doc.id} className={tableRowClassName}>
-                  <td className="px-4 py-3">
-                    <Button
-                      href={`/trade-documents/${doc.id}`}
-                      variant="secondary"
-                      className="h-8"
+                  <tr key={doc.id} className={`${tableRowClassName} group bg-white`}>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-semibold ${badge.className}`}>
+                          {badge.label}
+                        </span>
+                        <Link
+                          href={`/trade-documents/${doc.id}`}
+                          className="font-mono text-sm font-semibold text-slate-950 hover:text-blue-700 hover:underline"
+                        >
+                          {doc.document_no}
+                        </Link>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600 tabular-nums">
+                      {doc.document_date}
+                    </td>
+                    <td
+                      className="max-w-[230px] truncate px-4 py-3 text-slate-900"
+                      title={buyerName}
                     >
-                      查看 / 编辑
-                    </Button>
-                  </td>
-                  <td className="px-4 py-3">
-                    {doc.document_type === "packing"
-                      ? "装箱单"
-                      : doc.document_type.toUpperCase()}
-                  </td>
-                  <td className="px-4 py-3 font-medium">{doc.document_no}</td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    {doc.document_date}
-                  </td>
-                  <td
-                    className="max-w-[220px] truncate px-4 py-3"
-                    title={buyerName}
-                  >
-                    {buyerName || "未填写"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-slate-900">
-                    {summaryText}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge
-                      tone={
-                        doc.status === "issued"
-                          ? "success"
-                          : doc.status === "void"
-                            ? "danger"
-                            : "neutral"
-                      }
-                    >
-                      {doc.status === "issued"
-                        ? "已出具"
-                        : doc.status === "void"
-                          ? "已作废"
-                          : "草稿"}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3">{doc.current_version}</td>
-                  <td className="px-4 py-3">
-                    {doc.order_id ? (
-                      <Link
-                        className="text-blue-700"
-                        href={`/orders/${doc.order_id}/edit`}
-                      >
-                        查看订单
-                      </Link>
-                    ) : (
-                      "独立单据"
-                    )}
-                  </td>
-                </tr>
+                      {buyerName || <span className="text-slate-400">未填写</span>}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      <div className="font-semibold text-slate-950">{summaryText}</div>
+                      {subSummary ? <div className="text-xs text-slate-500">{subSummary}</div> : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <Badge
+                          tone={
+                            doc.status === "issued"
+                              ? "success"
+                              : doc.status === "void"
+                                ? "danger"
+                                : "neutral"
+                          }
+                        >
+                          {doc.status === "issued"
+                            ? "已出具"
+                            : doc.status === "void"
+                              ? "已作废"
+                              : "草稿"}
+                        </Badge>
+                        {doc.current_version > 0 ? (
+                          <span className="text-xs font-medium text-slate-500 tabular-nums">v{doc.current_version}</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {linkedOrder ? (
+                        <div className="flex items-center gap-1.5">
+                          <OrderQuickTrigger
+                            orderId={linkedOrder.id}
+                            orderNo={linkedOrder.order_no}
+                            isCancelled={linkedOrder.is_refund_or_cancelled}
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">独立单据</span>
+                      )}
+                    </td>
+                    <td className="sticky right-0 z-[1] border-l border-slate-100 bg-white px-4 py-3 text-right shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)] transition-colors group-hover:bg-blue-50/40">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {canConvertToOrder ? (
+                          <Link
+                            href={`/orders/new?fromDoc=${doc.id}`}
+                            title="将此 PI 一键转为正式成交订单"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                          >
+                            <ArrowRightLeft className="size-3.5" />
+                            <span>转订单</span>
+                          </Link>
+                        ) : null}
+                        <a
+                          href={pdfHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="新标签预览 PDF"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <FileDown className="size-3.5" />
+                          <span>PDF</span>
+                        </a>
+                        <Button
+                          href={`/trade-documents/${doc.id}`}
+                          variant="secondary"
+                          className="h-8 px-3 text-xs"
+                        >
+                          编辑
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
       )}
+
       <div className="mt-4 flex items-center justify-between text-sm text-slate-600">
         <span>
           共 {count ?? 0} 份 · 第 {page} 页

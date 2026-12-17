@@ -245,33 +245,18 @@ body {
   padding-inline: 12px;
 }
 
-/* Orders alone use uniform rows, opaque sticky cells and content-width adaptation. */
+/* Orders use uniform rows, opaque sticky edge cells, and zero horizontal overflow on desktop. */
 .order-list-shell {
   container: order-list / inline-size;
 }
 
 .order-list-table {
-  --order-action-width: 312px;
-  --order-payment-width: 128px;
-  min-width: calc(1712px + var(--order-action-width) + var(--order-payment-width));
+  --order-action-width: 176px;
+  min-width: 1338px;
 }
 
 .order-list-table :is(th, td) {
   padding-inline: 12px;
-}
-
-/* Group boundaries share the same inset in headers and data cells. */
-.order-list-table :is(th, td):is(:nth-child(4), :nth-child(8), :nth-child(11), :nth-child(13), :nth-child(16)) {
-  padding-left: 20px;
-}
-
-/* Keep a deliberate gap after the right-aligned sales amount. */
-.order-list-table :is(th, td):nth-child(10) {
-  padding-left: 20px;
-}
-
-.order-list-table :is(th, td):nth-child(9) {
-  padding-right: 16px;
 }
 
 .order-list-action-col {
@@ -279,13 +264,13 @@ body {
 }
 
 .order-list-table th {
-  height: 60px;
+  height: 46px;
   vertical-align: middle;
 }
 
 .order-list-row {
   --order-row-background: #fff;
-  height: 68px;
+  height: 62px;
 }
 
 .order-list-row:hover {
@@ -310,40 +295,19 @@ body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .order-list-actions > a,
 .order-list-actions > button {
-  height: 40px;
   flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.order-list-payment {
-  line-height: 20px;
   white-space: nowrap;
 }
 
 @container order-list (max-width: 30rem) {
   .order-list-table {
-    --order-action-width: 220px;
-  }
-
-  .order-list-row {
-    height: 114px;
-  }
-
-  .order-list-actions {
-    display: grid;
-    grid-template-columns: max-content max-content;
-    align-content: start;
-    min-height: 88px;
-  }
-
-  .order-list-shipping-trigger {
-    grid-column: 1 / -1;
-    justify-self: start;
+    --order-action-width: 156px;
   }
 }
 

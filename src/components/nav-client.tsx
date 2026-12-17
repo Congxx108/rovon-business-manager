@@ -96,7 +96,9 @@ export function ShellMain({
         ? "max-w-[2240px]"
         : pathname === "/customers"
           ? "max-w-none"
-          : "max-w-[1480px]");
+          : pathname.startsWith("/trade-documents")
+            ? "max-w-[1720px]"
+            : "max-w-[1480px]");
   return (
     <main id="main-content" className={`mx-auto w-full ${widthClass} px-4 py-6 md:px-8 md:py-8`}>
       {children}

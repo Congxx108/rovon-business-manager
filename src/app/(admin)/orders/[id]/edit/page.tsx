@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
 import { OrderAttachmentsPanel } from "@/components/order-attachments-panel";
+import { OrderDocChainCard } from "@/components/order-row-controls";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { PageHeader } from "@/components/page-header";
 import { Badge, Button, FormSection, inputClassName, labelClassName, tableHeadClassName, tableRowClassName, tableShellClassName, textareaClassName } from "@/components/ui";
 import { OrderFormShell } from "@/components/order-form-shell";
 import { deleteOrderPayment, markOrderCancelled, updateOrderAction } from "@/app/(admin)/orders/actions";
 import { getOrderById, getOrderItemsByOrderId, getOrderPaymentsByOrderId } from "@/lib/data";
+import { readTradeDocsForOrder } from "@/lib/trade-documents/server";
 import { formatDate, formatRmb } from "@/lib/format";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import { SHIPPING_METHODS, SHIPPING_STATUSES } from "@/lib/shipping";
@@ -27,10 +29,11 @@ export default async function EditOrderPage({
   const result = await getOrderById(id);
   const order = result.data;
   if (!order) notFound();
-  const [orderItemsResult, orderPaymentsResult, productLineOptions] = await Promise.all([
+  const [orderItemsResult, orderPaymentsResult, productLineOptions, linkedDocs] = await Promise.all([
     getOrderItemsByOrderId(order),
     getOrderPaymentsByOrderId(order.id),
     (await import("@/lib/catalog/sales-selection-server")).orderProductLineOptions(),
+    readTradeDocsForOrder(order),
   ]);
   const balance = computeOrderBalance(order);
 
@@ -40,13 +43,15 @@ export default async function EditOrderPage({
   return (
     <>
       <PageHeader
-        title="编辑订单"
+        title={`编辑订单 · ${order.order_no}`}
         description="修改订单后会自动刷新客户统计。删除订单暂不做物理删除，请使用取消/退款标记。"
         actions={<>
-          {order.source_pi_id && <Button href={`/trade-documents/${order.source_pi_id}`} variant="secondary">查看来源 PI</Button>}
-          <Button href={`/trade-documents?order=${order.id}`} variant="secondary">查看 / 制作单据</Button>
+          {order.customer_id ? <Button href={`/customers/${order.customer_id}`} variant="ghost">客户档案</Button> : null}
+          <Button href="/orders" variant="secondary">返回订单列表</Button>
         </>}
       />
+
+      <OrderDocChainCard orderId={order.id} docs={linkedDocs} />
 
       {orderItemsResult.error ? <Message tone="error" text={`订单明细读取失败：${orderItemsResult.error}`} /> : null}
       {saved ? (

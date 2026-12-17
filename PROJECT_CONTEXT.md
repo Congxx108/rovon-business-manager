@@ -19,7 +19,7 @@
 | --- | --- | --- |
 | 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/app/(admin)/layout.tsx`（唯一持久 `AppShell`）、`src/components/app-shell.tsx`、`src/components/nav-client.tsx` |
 | 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
-| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
+| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/order-row-controls.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
 | 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick` | `src/app/(admin)/customers/actions.ts`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
 | 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
@@ -28,7 +28,7 @@
 
 | 功能 | 路由 | 关键文件 |
 | --- | --- | --- |
-| 单据列表/新建/编辑 | `/trade-documents`、`/trade-documents/new`、`/trade-documents/[id]` | `src/components/trade-document-editor.tsx`、`src/components/trade-document-form-parts.tsx`、`src/lib/trade-documents/model.ts`、`src/lib/trade-documents/pdf.ts`、`src/lib/trade-documents/server.ts` |
+| 单据列表/新建/编辑 | `/trade-documents`、`/trade-documents/new`、`/trade-documents/[id]` | `src/components/trade-document-editor.tsx`、`src/components/trade-document-items-table.tsx`、`src/components/trade-document-form-parts.tsx`、`src/components/order-combobox.tsx`、`src/lib/trade-documents/model.ts`、`src/lib/trade-documents/order-linkage.ts`、`src/lib/trade-documents/pdf.ts`、`src/lib/trade-documents/server.ts` |
 | 单据与箱规设置 | `/trade-documents/settings` | `src/components/trade-settings-editor.tsx`、`src/app/api/trade-documents/settings/route.ts` |
 | 装柜 / 拼箱 CBM 估算 | `/trade-documents/calculator` | `src/components/packing-calculator.tsx`、`src/lib/packing-estimator.ts` |
 | 单据 API 与汇率 | `/api/trade-documents/*`、`/api/exchange-rates` | `src/app/api/trade-documents/assets/route.ts`、`src/components/exchange-rate-strip.tsx` |

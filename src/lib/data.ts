@@ -68,6 +68,66 @@ export async function getPendingShippingCount(): Promise<number | null> {
   return getCachedPendingShippingCount();
 }
 
+export type OrderStatusTabCounts = {
+  all: number;
+  pendingBalance: number;
+  pendingShipping: number;
+  ready: number;
+  shippedUnpaid: number;
+};
+
+const getCachedOrderStatusTabCounts = unstable_cache(
+  async (): Promise<OrderStatusTabCounts | null> => {
+    try {
+      const supabase = getSupabaseAdminClient();
+      const [allRes, balanceRes, shippingRes, readyRes, shippedUnpaidRes] = await Promise.all([
+        supabase.from("orders").select("id", { count: "exact", head: true }),
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("is_refund_or_cancelled", false)
+          .eq("payment_status", "定金"),
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("is_refund_or_cancelled", false)
+          .in("shipping_status", [...PENDING_SHIPPING_STATUSES]),
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("is_refund_or_cancelled", false)
+          .eq("payment_status", "已付全款")
+          .in("shipping_status", [...PENDING_SHIPPING_STATUSES]),
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("is_refund_or_cancelled", false)
+          .eq("payment_status", "定金")
+          .in("shipping_status", ["部分发货", "已发货"]),
+      ]);
+      if (allRes.error || balanceRes.error || shippingRes.error || readyRes.error || shippedUnpaidRes.error) {
+        return null;
+      }
+      return {
+        all: allRes.count ?? 0,
+        pendingBalance: balanceRes.count ?? 0,
+        pendingShipping: shippingRes.count ?? 0,
+        ready: readyRes.count ?? 0,
+        shippedUnpaid: shippedUnpaidRes.count ?? 0,
+      };
+    } catch {
+      return null;
+    }
+  },
+  ["order-status-tab-counts"],
+  { revalidate: 30, tags: ["orders"] },
+);
+
+export async function getOrderStatusTabCounts(): Promise<OrderStatusTabCounts | null> {
+  if (!isSupabaseConfigured()) return null;
+  return getCachedOrderStatusTabCounts();
+}
+
 export async function getOrders(filters: OrderFilters = {}, limit = 200, offset = 0): Promise<DataResult<Order[]> & { count: number; repeatIds?: Set<string> }> {
   if (!isSupabaseConfigured()) return { ...emptyResult([]), count: 0 };
 
