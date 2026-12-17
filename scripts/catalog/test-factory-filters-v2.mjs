@@ -17,6 +17,7 @@ process.env.CATALOG_LOCAL_ROOT = root;
 const model = await import("../../src/lib/catalog/factoryCatalog.js");
 const tax = await import("../../src/lib/catalog/factoryTaxonomy.js");
 const taxRepo = await import("../../src/lib/catalog/factoryTaxonomyRepository.js");
+const analyticsRepo = await import("../../src/lib/catalog/factoryAnalyticsRepository.js");
 const resolver = await import("../../src/lib/catalog/catalogShareResolver.js");
 const shareRepo = await import("../../src/lib/catalog/catalogShareRepository.js");
 const presetsRoute = await import("../../src/app/api/catalog/factory/presets/route.js");
@@ -283,4 +284,114 @@ const tagLivePayload = await resolver.buildPublicSharePayload(await shareRepo.ge
 assert.deepEqual(tagLivePayload.products.map((p) => p.id), ["p1"]);
 assert.equal(JSON.stringify(tagLivePayload).includes("非洲跑量"), false, "internal merchandising tags must never leak to buyers");
 
-console.log("PASS V2 filter engine + Phase 2 tags: null=unlimited, auto-include new taxonomy, tolerant deletion, multi-category, multi-rule union, include/exclude overrides, best-seller/recent/stock, sortBy, legacy conversion, batch tagging, tag filtering, anti-leak, and V2 PDF export");
+// 8. Dynamic priceBands (linked with factory:analytics) + multi-tier combo + per-category mixed custom & tier pricing
+const initialAnalytics = await analyticsRepo.readAnalyticsSettings();
+const customBands = {
+  ...initialAnalytics.priceBands,
+  travel: [
+    { label: "低价", min: 0, max: 30 },
+    { label: "中价", min: 30, max: 50 },
+    { label: "高价", min: 50, max: null },
+  ],
+  shoulder: [
+    { label: "低价", min: 0, max: 20 },
+    { label: "中价", min: 20, max: 45 },
+    { label: "高价", min: 45, max: null },
+  ],
+  chest_waist: [
+    { label: "低价", min: 0, max: 10 },
+    { label: "中价", min: 10, max: 20 },
+    { label: "高价", min: 20, max: null },
+  ],
+};
+const savedAnalytics = await analyticsRepo.saveAnalyticsSettings({
+  priceBands: customBands,
+  updatedAt: initialAnalytics.updatedAt,
+});
+
+// 8a. Global multi-tier combo ("中价" + "高价") across multiple categories:
+// p1(travel 25=低), p2(travel 40=中), p3(shoulder 15=低), p4(shoulder 55=高), p5(chest_waist 12=中), p7(travel 28=低)
+const tierComboFilter = {
+  version: 2,
+  rules: [{ businessLine: "factory", categories: null, materials: null, genders: null, priceBands: ["中价", "高价"] }],
+  includeIds: [],
+  excludeIds: [],
+  sortBy: "catalog_order",
+};
+const tierPresetRes = await presetsRoute.POST(
+  adminReq("http://localhost/api/catalog/factory/presets", "POST", {
+    name: "中高端全品类",
+    source: "filters",
+    filters: tierComboFilter,
+  }),
+);
+assert.equal(tierPresetRes.status, 201);
+const { preset: tierPreset } = await tierPresetRes.json();
+const tierPubRes = await publicationRoute.POST(
+  adminReq(`http://localhost/api/catalog/factory/presets/${tierPreset.id}/publication`, "POST", {
+    title: "Mid-High Collection",
+    updatedAt: tierPreset.updatedAt,
+  }),
+  { params: Promise.resolve({ id: tierPreset.id }) },
+);
+const { publication: tierPub } = await tierPubRes.json();
+const tierLive1 = await resolver.buildPublicSharePayload(await shareRepo.getCatalogShareByToken(tierPub.token));
+assert.deepEqual(tierLive1.products.map((p) => p.id).sort(), ["p2", "p4", "p5"]);
+
+// Update travel "中价" threshold from 30 down to 26 -> p7(travel 28) dynamically enters the live long-term link!
+await analyticsRepo.saveAnalyticsSettings({
+  priceBands: {
+    ...savedAnalytics.priceBands,
+    travel: [
+      { label: "低价", min: 0, max: 26 },
+      { label: "中价", min: 26, max: 50 },
+      { label: "高价", min: 50, max: null },
+    ],
+  },
+  updatedAt: savedAnalytics.updatedAt,
+});
+const tierLive2 = await resolver.buildPublicSharePayload(await shareRepo.getCatalogShareByToken(tierPub.token));
+assert.deepEqual(tierLive2.products.map((p) => p.id).sort(), ["p2", "p4", "p5", "p7"]);
+
+// 8b. Per-category mixed pricing in ONE rule: travel custom numeric (24–29 -> p1 & p7), shoulder tier ("高价" -> p4), chest_waist ("低价"+"中价" -> p5)
+const mixedCatFilter = {
+  version: 2,
+  rules: [
+    {
+      businessLine: "factory",
+      categories: ["travel", "shoulder", "chest_waist"],
+      materials: null,
+      genders: null,
+      categoryPrices: {
+        travel: { bands: null, priceMin: 24, priceMax: 29 },
+        shoulder: { bands: ["高价"], priceMin: null, priceMax: null },
+        chest_waist: { bands: ["低价", "中价"], priceMin: null, priceMax: null },
+      },
+    },
+  ],
+  includeIds: [],
+  excludeIds: [],
+  sortBy: "catalog_order",
+};
+const mixedMatched = model
+  .selectCatalogProducts(latestProducts, mixedCatFilter, undefined, { priceBands: savedAnalytics.priceBands })
+  .filter(model.isShowroomEligible);
+assert.deepEqual(mixedMatched.map((p) => p.id).sort(), ["p1", "p4", "p5", "p7"]);
+const mixedSummary = model.factoryFilterSummary(mixedCatFilter);
+assert.ok(mixedSummary.includes("¥24–29") && mixedSummary.includes("高价") && mixedSummary.includes("低价/中价"));
+
+// 8c. PDF export honors V2 priceBands & categoryPrices
+const tierPdfRes = await pdfRoute.POST(
+  adminReq("http://localhost/api/catalog/factory/pdf", "POST", {
+    source: "filters",
+    filters: mixedCatFilter,
+    exportMode: "combined",
+    allowOmissions: true,
+  }),
+);
+assert.equal(tierPdfRes.status, 200);
+const tierPdfEvents = (await tierPdfRes.text()).trim().split("\n").map(JSON.parse);
+assert.ok(!tierPdfEvents.some((e) => e.type === "error"));
+assert.equal(tierPdfEvents.filter((e) => e.type === "done").length, 1);
+
+console.log("PASS V2 filter engine + Phase 2 tags + dynamic priceBands & per-category pricing");

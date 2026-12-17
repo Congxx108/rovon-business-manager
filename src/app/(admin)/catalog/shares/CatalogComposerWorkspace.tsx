@@ -41,6 +41,7 @@ import {
   isClearanceProduct,
   isShowroomEligible,
   productTags,
+  resolveCategoryPriceBands,
 } from "@/lib/catalog/factoryCatalog";
 import {
   DEFAULT_CURRENCY_SELECTION,
@@ -54,8 +55,10 @@ import {
   buildCustomerMessage,
   buildShareUrl,
   computeRuleFacetCounts,
+  formatBandRangeText,
   formatConvertedPricePreview,
   formatProductPriceRange,
+  getCategoryBandRange,
   randomPassword,
   resolveCatalogScopePreview,
   toV2Draft,
@@ -141,12 +144,25 @@ function toggleChipList(current: string[] | null, key: string): string[] | null 
   return [...current, key];
 }
 
+function hasNumericPrice(minVal: any, maxVal: any) {
+  return String(minVal ?? "").trim() !== "" || String(maxVal ?? "").trim() !== "";
+}
+
+function configuredBandsForCategory(catKey: string, priceBands: any) {
+  const rows = resolveCategoryPriceBands(catKey, priceBands);
+  if (rows.length === 1 && rows[0]?.label === "全部价格" && rows[0]?.min === 0 && rows[0]?.max === null) {
+    return [];
+  }
+  return rows;
+}
+
 function RuleCard({
   rule,
   index,
   totalRules,
   products,
   registry,
+  priceBands,
   availableTags,
   hasUnspecifiedGender,
   currencyPlan,
@@ -159,6 +175,7 @@ function RuleCard({
   totalRules: number;
   products: any[];
   registry: any;
+  priceBands: any;
   availableTags: Array<{ tag: string; count: number }>;
   hasUnspecifiedGender: boolean;
   currencyPlan: any;
@@ -166,14 +183,21 @@ function RuleCard({
   onChange: (nextRule: any) => void;
   onRemove: () => void;
 }) {
-  const categories = registry?.categories || [];
-  const materials = registry?.materials || [];
+  const categories = useMemo(() => registry?.categories || [], [registry]);
+  const materials = useMemo(() => registry?.materials || [], [registry]);
   const line = rule.businessLine || "factory";
   const isClearance = line === "clearance";
 
+  const hasCatOverrides = Boolean(
+    rule.categoryPrices && typeof rule.categoryPrices === "object" && Object.keys(rule.categoryPrices).length > 0,
+  );
+  const [expandAllCatPrices, setExpandAllCatPrices] = useState(
+    () => rule.categories === null && (hasCatOverrides || hasNumericPrice(rule.priceMin, rule.priceMax)),
+  );
+
   const facets = useMemo(
-    () => computeRuleFacetCounts(products, rule, registry),
-    [products, rule, registry],
+    () => computeRuleFacetCounts(products, rule, registry, priceBands),
+    [products, rule, registry, priceBands],
   );
 
   const visibleGenders = useMemo(
@@ -192,7 +216,62 @@ function RuleCard({
     return list;
   }, [availableTags, rule.tags]);
 
-  const convertedHint = formatConvertedPricePreview(rule.priceMin, rule.priceMax, currencyPlan);
+  const selectedCategoryObjects = useMemo(() => {
+    if (isClearance) return [];
+    if (rule.categories === null) return categories;
+    return categories.filter((c: any) => Array.isArray(rule.categories) && rule.categories.includes(c.key));
+  }, [isClearance, rule.categories, categories]);
+
+  const isSingleCategory = !isClearance && Array.isArray(rule.categories) && rule.categories.length === 1;
+  const isMultiCategory = !isClearance && Array.isArray(rule.categories) && rule.categories.length >= 2;
+  const isAllCategories = !isClearance && rule.categories === null;
+  const showPerCategoryMatrix =
+    isMultiCategory || (isAllCategories && (expandAllCatPrices || hasCatOverrides));
+
+  // Collect union of configured band labels across the targeted categories (excluding unconfigured fallback).
+  const availableBandLabels = useMemo(() => {
+    if (isClearance) return [];
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    for (const c of selectedCategoryObjects) {
+      for (const b of configuredBandsForCategory(c.key, priceBands)) {
+        if (!seen.has(b.label)) {
+          seen.add(b.label);
+          labels.push(b.label);
+        }
+      }
+    }
+    for (const selected of rule.priceBands || []) {
+      if (!seen.has(selected)) {
+        seen.add(selected);
+        labels.push(selected);
+      }
+    }
+    return labels;
+  }, [isClearance, selectedCategoryObjects, priceBands, rule.priceBands]);
+
+  const effectiveRowForCategory = (catKey: string) => {
+    const override =
+      rule.categoryPrices && Object.hasOwn(rule.categoryPrices, catKey)
+        ? rule.categoryPrices[catKey]
+        : null;
+    if (override) {
+      return {
+        bands: Array.isArray(override.bands) && override.bands.length ? override.bands : null,
+        priceMin: override.priceMin ?? "",
+        priceMax: override.priceMax ?? "",
+        isOverride: true,
+      };
+    }
+    if (Array.isArray(rule.priceBands) && rule.priceBands.length > 0) {
+      return { bands: rule.priceBands, priceMin: "", priceMax: "", isOverride: false };
+    }
+    if (hasNumericPrice(rule.priceMin, rule.priceMax)) {
+      return { bands: null, priceMin: rule.priceMin ?? "", priceMax: rule.priceMax ?? "", isOverride: false };
+    }
+    return { bands: null, priceMin: "", priceMax: "", isOverride: false };
+  };
+
   const patch = (updates: Record<string, any>) => onChange({ ...rule, ...updates });
 
   const switchLine = (nextLine: "factory" | "clearance") => {
@@ -206,6 +285,210 @@ function RuleCard({
       recentDays: rule.recentDays ?? null,
     });
   };
+
+  const handleToggleCategory = (catKey: string) => {
+    const prevCats: string[] | null = rule.categories ?? null;
+    const nextCats = toggleChipList(prevCats, catKey);
+    if (nextCats === null) {
+      patch({ categories: null });
+      return;
+    }
+    if (nextCats.length === 1) {
+      const onlyKey = nextCats[0];
+      const eff = effectiveRowForCategory(onlyKey);
+      patch({
+        categories: nextCats,
+        priceBands: eff.bands,
+        priceMin: eff.priceMin,
+        priceMax: eff.priceMax,
+        categoryPrices: null,
+      });
+      return;
+    }
+    // >= 2 categories
+    if (Array.isArray(prevCats) && prevCats.length === 1) {
+      const prevKey = prevCats[0];
+      if (hasNumericPrice(rule.priceMin, rule.priceMax)) {
+        patch({
+          categories: nextCats,
+          priceBands: null,
+          priceMin: "",
+          priceMax: "",
+          categoryPrices: {
+            [prevKey]: { bands: null, priceMin: rule.priceMin ?? "", priceMax: rule.priceMax ?? "" },
+          },
+        });
+        return;
+      }
+      // If rule.priceBands is active (e.g. 高价 / 中+高), keep it at rule level so all chosen categories share it!
+      patch({ categories: nextCats, categoryPrices: null });
+      return;
+    }
+    // Prune categoryPrices to only selected categories
+    const nextCatPrices = rule.categoryPrices
+      ? Object.fromEntries(Object.entries(rule.categoryPrices).filter(([k]) => nextCats.includes(k)))
+      : null;
+    patch({
+      categories: nextCats,
+      categoryPrices: nextCatPrices && Object.keys(nextCatPrices).length ? nextCatPrices : null,
+    });
+  };
+
+  const handleClearAllPrices = () => {
+    patch({ priceBands: null, categoryPrices: null, priceMin: "", priceMax: "" });
+  };
+
+  const handleToggleGlobalBand = (label: string) => {
+    const nextBands = hasCatOverrides
+      ? [label]
+      : toggleChipList(Array.isArray(rule.priceBands) ? rule.priceBands : null, label);
+    patch({ priceBands: nextBands, categoryPrices: null, priceMin: "", priceMax: "" });
+  };
+
+  const handleRuleNumericChange = (field: "priceMin" | "priceMax", value: string) => {
+    const nextMin = field === "priceMin" ? value : (rule.priceMin ?? "");
+    const nextMax = field === "priceMax" ? value : (rule.priceMax ?? "");
+    if (hasNumericPrice(nextMin, nextMax)) {
+      patch({ [field]: value, priceBands: null, categoryPrices: null });
+    } else {
+      patch({ [field]: value });
+    }
+  };
+
+  const updateCategoryRow = (
+    catKey: string,
+    updater: (current: { bands: string[] | null; priceMin: string; priceMax: string }) => {
+      bands: string[] | null;
+      priceMin: string;
+      priceMax: string;
+    },
+  ) => {
+    if (isMultiCategory) {
+      const selectedKeys: string[] = rule.categories || [];
+      const nextMap: Record<string, { bands: string[] | null; priceMin: string; priceMax: string }> = {};
+      for (const k of selectedKeys) {
+        const eff = effectiveRowForCategory(k);
+        nextMap[k] = {
+          bands: eff.bands ? [...eff.bands] : null,
+          priceMin: String(eff.priceMin ?? ""),
+          priceMax: String(eff.priceMax ?? ""),
+        };
+      }
+      nextMap[catKey] = updater(nextMap[catKey] || { bands: null, priceMin: "", priceMax: "" });
+
+      // Remove empty entries
+      const cleaned: Record<string, { bands: string[] | null; priceMin: string; priceMax: string }> = {};
+      for (const [k, row] of Object.entries(nextMap)) {
+        const hasNum = hasNumericPrice(row.priceMin, row.priceMax);
+        const bands = hasNum ? null : row.bands && row.bands.length ? row.bands : null;
+        if (hasNum || bands) {
+          cleaned[k] = { bands, priceMin: hasNum ? row.priceMin : "", priceMax: hasNum ? row.priceMax : "" };
+        }
+      }
+
+      // Smart collapse: if every selected category shares the exact same non-empty band list and no custom numbers,
+      // lift back to rule.priceBands so the top bar lights up in sync!
+      const allSameBands =
+        selectedKeys.length >= 2 &&
+        selectedKeys.every((k) => cleaned[k]?.bands && !hasNumericPrice(cleaned[k]?.priceMin, cleaned[k]?.priceMax)) &&
+        selectedKeys.every(
+          (k) =>
+            cleaned[k].bands!.length === cleaned[selectedKeys[0]].bands!.length &&
+            cleaned[k].bands!.every((b, i) => b === cleaned[selectedKeys[0]].bands![i]),
+        );
+
+      if (allSameBands) {
+        patch({
+          priceBands: cleaned[selectedKeys[0]].bands,
+          priceMin: "",
+          priceMax: "",
+          categoryPrices: null,
+        });
+        return;
+      }
+
+      patch({
+        priceBands: null,
+        priceMin: "",
+        priceMax: "",
+        categoryPrices: Object.keys(cleaned).length ? cleaned : null,
+      });
+      return;
+    }
+
+    // isAllCategories expanded: store per-category override while preserving global rule.priceBands when possible
+    const eff = effectiveRowForCategory(catKey);
+    const updated = updater({
+      bands: eff.bands ? [...eff.bands] : null,
+      priceMin: String(eff.priceMin ?? ""),
+      priceMax: String(eff.priceMax ?? ""),
+    });
+    const nextMap: Record<string, any> = { ...(rule.categoryPrices || {}) };
+    const hasNum = hasNumericPrice(updated.priceMin, updated.priceMax);
+    const bands = hasNum ? null : updated.bands && updated.bands.length ? updated.bands : null;
+    if (hasNum || bands) {
+      nextMap[catKey] = { bands, priceMin: hasNum ? updated.priceMin : "", priceMax: hasNum ? updated.priceMax : "" };
+      patch({ categoryPrices: nextMap });
+    } else if (Array.isArray(rule.priceBands) && rule.priceBands.length > 0) {
+      // User explicitly cleared this category while a global band was active -> materialize remaining categories so this one truly becomes unlimited.
+      for (const c of categories) {
+        if (c.key === catKey) continue;
+        if (!Object.hasOwn(nextMap, c.key)) {
+          nextMap[c.key] = { bands: [...rule.priceBands], priceMin: "", priceMax: "" };
+        }
+      }
+      delete nextMap[catKey];
+      patch({
+        priceBands: null,
+        categoryPrices: Object.keys(nextMap).length ? nextMap : null,
+      });
+    } else {
+      delete nextMap[catKey];
+      patch({ categoryPrices: Object.keys(nextMap).length ? nextMap : null });
+    }
+  };
+
+  const hasAnyPriceFilter = Boolean(
+    (Array.isArray(rule.priceBands) && rule.priceBands.length > 0) ||
+      hasCatOverrides ||
+      hasNumericPrice(rule.priceMin, rule.priceMax),
+  );
+
+  // Single-category placeholder & converted USD hint
+  const singleCatKey = isSingleCategory ? rule.categories[0] : "";
+  const singleBandRange =
+    isSingleCategory && !hasNumericPrice(rule.priceMin, rule.priceMax)
+      ? getCategoryBandRange(singleCatKey, rule.priceBands, priceBands)
+      : null;
+  const singleConvertedHint = hasNumericPrice(rule.priceMin, rule.priceMax)
+    ? formatConvertedPricePreview(rule.priceMin, rule.priceMax, currencyPlan)
+    : singleBandRange
+      ? formatConvertedPricePreview(
+          singleBandRange.min > 0 ? singleBandRange.min : "",
+          singleBandRange.max ?? "",
+          currencyPlan,
+        )
+      : "";
+
+  // Summary line when global priceBands are active under 「全部品类」 (collapsed)
+  const globalBandTransparency = useMemo(() => {
+    if (!isAllCategories || !Array.isArray(rule.priceBands) || !rule.priceBands.length) return null;
+    const configuredParts: string[] = [];
+    const missingCats: string[] = [];
+    for (const c of categories) {
+      const range = getCategoryBandRange(c.key, rule.priceBands, priceBands);
+      if (range) {
+        configuredParts.push(`${c.zh} ${formatBandRangeText(range)}`);
+      } else {
+        missingCats.push(c.zh);
+      }
+    }
+    return { configuredParts, missingCats };
+  }, [isAllCategories, rule.priceBands, categories, priceBands]);
+
+  const clearanceConvertedHint = isClearance
+    ? formatConvertedPricePreview(rule.priceMin, rule.priceMax, currencyPlan)
+    : "";
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3.5">
@@ -293,7 +576,7 @@ function RuleCard({
                       key={c.key}
                       type="button"
                       disabled={disabled}
-                      onClick={() => patch({ categories: toggleChipList(rule.categories ?? null, c.key) })}
+                      onClick={() => handleToggleCategory(c.key)}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                         active
                           ? "border-[#0f274a] bg-[#0f274a] text-white"
@@ -434,73 +717,379 @@ function RuleCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-slate-600">价格 (CNY)</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              disabled={disabled}
-              placeholder="最低"
-              value={rule.priceMin ?? ""}
-              onChange={(e) => patch({ priceMin: e.target.value })}
-              className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none focus:border-[#0f274a]"
-            />
-            <span className="text-xs text-slate-400">—</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              disabled={disabled}
-              placeholder="最高"
-              value={rule.priceMax ?? ""}
-              onChange={(e) => patch({ priceMax: e.target.value })}
-              className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none focus:border-[#0f274a]"
-            />
-            {convertedHint && <span className="text-[11px] text-slate-500 tabular-nums">{convertedHint}</span>}
+        {/* 价位与精确价格筛选 */}
+        {isClearance ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-600">价格 (CNY)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                disabled={disabled}
+                placeholder="最低"
+                value={rule.priceMin ?? ""}
+                onChange={(e) => handleRuleNumericChange("priceMin", e.target.value)}
+                className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none focus:border-[#0f274a]"
+              />
+              <span className="text-xs text-slate-400">—</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                disabled={disabled}
+                placeholder="最高"
+                value={rule.priceMax ?? ""}
+                onChange={(e) => handleRuleNumericChange("priceMax", e.target.value)}
+                className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none focus:border-[#0f274a]"
+              />
+              {clearanceConvertedHint && (
+                <span className="text-[11px] text-slate-500 tabular-nums">{clearanceConvertedHint}</span>
+              )}
+            </div>
           </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-600">价位</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={handleClearAllPrices}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                    !hasAnyPriceFilter
+                      ? "border-[#0f274a] bg-[#0f274a] text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-white"
+                  }`}
+                >
+                  全部
+                </button>
+                {availableBandLabels.map((label) => {
+                  const active =
+                    !hasCatOverrides &&
+                    !hasNumericPrice(rule.priceMin, rule.priceMax) &&
+                    Array.isArray(rule.priceBands) &&
+                    rule.priceBands.includes(label);
+                  const count = facets.priceBandCounts[label] ?? 0;
+                  const singleRange = isSingleCategory
+                    ? getCategoryBandRange(singleCatKey, [label], priceBands)
+                    : null;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      disabled={disabled}
+                      title={singleRange ? `${label}（${formatBandRangeText(singleRange)}）` : `${label}（按各品类动销价格段动态联动）`}
+                      onClick={() => handleToggleGlobalBand(label)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                        active
+                          ? "border-[#0f274a] bg-[#0f274a] text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className={`tabular-nums text-[11px] ${active ? "text-blue-200" : "text-slate-400"}`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
 
-          <div className="flex flex-wrap items-center gap-2">
+                {/* 单品类时直接常驻精确输入框，随时自己输入 */}
+                {isSingleCategory && (
+                  <div className="ml-1 flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-2.5">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      disabled={disabled}
+                      placeholder={
+                        singleBandRange
+                          ? singleBandRange.min > 0
+                            ? String(singleBandRange.min)
+                            : "0"
+                          : "最低"
+                      }
+                      value={rule.priceMin ?? ""}
+                      onChange={(e) => handleRuleNumericChange("priceMin", e.target.value)}
+                      className="h-7 w-[72px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none placeholder:text-slate-400 focus:border-[#0f274a]"
+                    />
+                    <span className="text-xs text-slate-400">—</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      disabled={disabled}
+                      placeholder={
+                        singleBandRange
+                          ? singleBandRange.max === null
+                            ? "不限"
+                            : String(singleBandRange.max)
+                          : "最高"
+                      }
+                      value={rule.priceMax ?? ""}
+                      onChange={(e) => handleRuleNumericChange("priceMax", e.target.value)}
+                      className="h-7 w-[72px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none placeholder:text-slate-400 focus:border-[#0f274a]"
+                    />
+                    <span className="text-[11px] text-slate-400">CNY</span>
+                    {singleConvertedHint && (
+                      <span className="text-[11px] text-slate-500 tabular-nums">{singleConvertedHint}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isAllCategories && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setExpandAllCatPrices((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-[#0f274a]"
+                  >
+                    <span>{showPerCategoryMatrix ? "收起分品类设价" : "按品类自定义价格"}</span>
+                    {showPerCategoryMatrix ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                  </button>
+                )}
+                {isSingleCategory && availableBandLabels.length === 0 && (
+                  <a
+                    href="/catalog/analytics"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 text-[11px] text-slate-500 hover:text-[#0f274a] hover:underline"
+                  >
+                    配置档位线
+                    <ExternalLink className="size-3" />
+                  </a>
+                )}
+                {hasAnyPriceFilter && (isMultiCategory || showPerCategoryMatrix) && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={handleClearAllPrices}
+                    className="text-[11px] text-slate-500 hover:text-rose-600 hover:underline"
+                  >
+                    清空价格
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 全部品类收起状态下选中档位时，透明展示各品类实际价格门槛 */}
+            {isAllCategories && !showPerCategoryMatrix && globalBandTransparency && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                {globalBandTransparency.configuredParts.length > 0 && (
+                  <span className="tabular-nums">{globalBandTransparency.configuredParts.join(" · ")}</span>
+                )}
+                {globalBandTransparency.missingCats.length > 0 && (
+                  <span className="text-amber-700">
+                    {globalBandTransparency.missingCats.join("、")}未划分此档位
+                  </span>
+                )}
+                <a
+                  href="/catalog/analytics"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[#0f274a] hover:underline"
+                >
+                  调整档位线
+                  <ExternalLink className="size-3" />
+                </a>
+              </div>
+            )}
+
+            {/* 多品类自动展开，或全部品类手动展开：各品类独立自由组合（档位多选 + 随时手输区间） */}
+            {showPerCategoryMatrix && selectedCategoryObjects.length > 0 && (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-slate-50/50">
+                {selectedCategoryObjects.map((cat: any) => {
+                  const catBands = configuredBandsForCategory(cat.key, priceBands);
+                  const eff = effectiveRowForCategory(cat.key);
+                  const hasCustomNum = hasNumericPrice(eff.priceMin, eff.priceMax);
+                  const activeBandRange = !hasCustomNum
+                    ? getCategoryBandRange(cat.key, eff.bands, priceBands)
+                    : null;
+                  const rowConverted = hasCustomNum
+                    ? formatConvertedPricePreview(eff.priceMin, eff.priceMax, currencyPlan)
+                    : activeBandRange
+                      ? formatConvertedPricePreview(
+                          activeBandRange.min > 0 ? activeBandRange.min : "",
+                          activeBandRange.max ?? "",
+                          currencyPlan,
+                        )
+                      : "";
+                  const rowHits = facets.categoryHits[cat.key] ?? 0;
+                  const rowHasAny = hasCustomNum || Boolean(eff.bands && eff.bands.length);
+
+                  return (
+                    <div
+                      key={cat.key}
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="min-w-[84px] text-xs font-medium text-slate-800">{cat.zh}</span>
+
+                        {catBands.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {catBands.map((b: any) => {
+                              const active = !hasCustomNum && Boolean(eff.bands?.includes(b.label));
+                              const bCount = facets.categoryBandCounts[cat.key]?.[b.label] ?? 0;
+                              return (
+                                <button
+                                  key={b.label}
+                                  type="button"
+                                  disabled={disabled}
+                                  title={`${cat.zh} · ${b.label}（${formatBandRangeText(b)}）`}
+                                  onClick={() =>
+                                    updateCategoryRow(cat.key, (cur) => {
+                                      const base = hasNumericPrice(cur.priceMin, cur.priceMax) ? null : cur.bands;
+                                      return {
+                                        bands: toggleChipList(base, b.label),
+                                        priceMin: "",
+                                        priceMax: "",
+                                      };
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                                    active
+                                      ? "border-[#0f274a] bg-[#0f274a] text-white"
+                                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                                  }`}
+                                >
+                                  <span>{b.label}</span>
+                                  <span className={`tabular-nums text-[10px] ${active ? "text-blue-200" : "text-slate-400"}`}>
+                                    {bCount}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <a
+                            href="/catalog/analytics"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-500 hover:border-[#0f274a] hover:text-[#0f274a]"
+                          >
+                            未分档 · 去配置
+                            <ExternalLink className="size-2.5" />
+                          </a>
+                        )}
+
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            disabled={disabled}
+                            aria-label={`${cat.zh}最低价`}
+                            placeholder={
+                              activeBandRange
+                                ? activeBandRange.min > 0
+                                  ? String(activeBandRange.min)
+                                  : "0"
+                                : "最低"
+                            }
+                            value={eff.priceMin}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateCategoryRow(cat.key, (cur) => ({
+                                bands: hasNumericPrice(val, cur.priceMax) ? null : cur.bands,
+                                priceMin: val,
+                                priceMax: cur.priceMax,
+                              }));
+                            }}
+                            className="h-7 w-16 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none placeholder:text-slate-400 focus:border-[#0f274a]"
+                          />
+                          <span className="text-[11px] text-slate-400">—</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            disabled={disabled}
+                            aria-label={`${cat.zh}最高价`}
+                            placeholder={
+                              activeBandRange
+                                ? activeBandRange.max === null
+                                  ? "不限"
+                                  : String(activeBandRange.max)
+                                : "最高"
+                            }
+                            value={eff.priceMax}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateCategoryRow(cat.key, (cur) => ({
+                                bands: hasNumericPrice(cur.priceMin, val) ? null : cur.bands,
+                                priceMin: cur.priceMin,
+                                priceMax: val,
+                              }));
+                            }}
+                            className="h-7 w-16 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums outline-none placeholder:text-slate-400 focus:border-[#0f274a]"
+                          />
+                          <span className="text-[11px] text-slate-400">¥</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 tabular-nums">
+                        {rowConverted && <span className="hidden sm:inline">{rowConverted}</span>}
+                        <span className="font-medium text-slate-700">{rowHits} 款</span>
+                        {rowHasAny && (
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            title={`清空${cat.zh}价格限制`}
+                            onClick={() =>
+                              updateCategoryRow(cat.key, () => ({ bands: null, priceMin: "", priceMax: "" }))
+                            }
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={rule.onlyBestSellers === true}
+              onChange={(e) => patch({ onlyBestSellers: e.target.checked })}
+              className="size-3.5"
+            />
+            <span>仅主推款</span>
+          </label>
+
+          {isClearance && (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
               <input
                 type="checkbox"
                 disabled={disabled}
-                checked={rule.onlyBestSellers === true}
-                onChange={(e) => patch({ onlyBestSellers: e.target.checked })}
+                checked={rule.inStockOnly === true}
+                onChange={(e) => patch({ inStockOnly: e.target.checked })}
                 className="size-3.5"
               />
-              <span>仅主推款</span>
+              <span>仅看有库存</span>
             </label>
+          )}
 
-            {isClearance && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                <input
-                  type="checkbox"
-                  disabled={disabled}
-                  checked={rule.inStockOnly === true}
-                  onChange={(e) => patch({ inStockOnly: e.target.checked })}
-                  className="size-3.5"
-                />
-                <span>仅看有库存</span>
-              </label>
-            )}
-
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-              <span>上新</span>
-              <select
-                disabled={disabled}
-                value={rule.recentDays ?? ""}
-                onChange={(e) => patch({ recentDays: e.target.value ? Number(e.target.value) : null })}
-                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-[#0f274a]"
-              >
-                <option value="">不限</option>
-                {CATALOG_RECENT_DAYS_OPTIONS.map((d) => (
-                  <option key={d} value={d}>
-                    近 {d} 天
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <span>上新</span>
+            <select
+              disabled={disabled}
+              value={rule.recentDays ?? ""}
+              onChange={(e) => patch({ recentDays: e.target.value ? Number(e.target.value) : null })}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-[#0f274a]"
+            >
+              <option value="">不限</option>
+              {CATALOG_RECENT_DAYS_OPTIONS.map((d) => (
+                <option key={d} value={d}>
+                  近 {d} 天
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
     </div>
@@ -1598,6 +2187,7 @@ export function CatalogComposerWorkspace({
                       totalRules={(filtersV2.rules || []).length}
                       products={products}
                       registry={registry}
+                      priceBands={catalogSource?.priceBands ?? null}
                       availableTags={availableTags}
                       hasUnspecifiedGender={hasUnspecifiedGender}
                       currencyPlan={preview.currencyPlan}
@@ -1621,7 +2211,7 @@ export function CatalogComposerWorkspace({
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-3 py-2 text-xs font-medium text-slate-600 transition hover:border-[#0f274a] hover:bg-white hover:text-[#0f274a]"
                   >
                     <Plus className="size-3.5" />
-                    添加一组商品规则（求并集，可用于分品类设价或常规+尾货合册）
+                    添加一组商品规则（求并集，可用于跨材质组合或常规+尾货合册）
                   </button>
                 </>
               ) : (

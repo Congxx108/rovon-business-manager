@@ -1,4 +1,5 @@
 import { readFactoryProductById, readFactoryProducts, readFactoryProductsByIds, readFactorySettings } from '@/lib/catalog/factoryRepository';
+import { readAnalyticsSettings } from '@/lib/catalog/factoryAnalyticsRepository';
 import { readFactoryOrder } from '@/lib/catalog/factoryOrderRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import {
@@ -46,12 +47,13 @@ export function createShareQuoteSnapshot(products, settings, currencies = DEFAUL
 }
 
 export async function resolveShareProducts(share) {
-  const [allProducts, rawSettings, catalogOrder] = await Promise.all([
+  const [allProducts, rawSettings, catalogOrder, analytics] = await Promise.all([
     readFactoryProducts(),
     readFactorySettings(),
     readFactoryOrder(),
+    readAnalyticsSettings().catch(() => null),
   ]);
-  const settings = { ...rawSettings, catalogOrder };
+  const settings = { ...rawSettings, catalogOrder, ...(analytics?.priceBands ? { priceBands: analytics.priceBands } : {}) };
   return resolveCandidates(share, allProducts, settings, share.productIds || [], true);
 }
 
@@ -72,7 +74,7 @@ function resolveCandidates(share, allProducts, settings, selectedIds, orderedCat
     } catch {
       throw Object.assign(new Error('分享范围已失效，请重新创建链接。'), { status: 422, code: 'SHARE_SCOPE_UNAVAILABLE' });
     }
-    matched = selectCatalogProducts(allProducts, filters, registry, { tolerant: isV2Filters(filters) });
+    matched = selectCatalogProducts(allProducts, filters, settings, { tolerant: isV2Filters(filters) });
   }
 
   if (share.quoteSnapshot) {
@@ -135,11 +137,12 @@ export async function resolveShareProductsByIds(share, requestedIds = []) {
     candidateIds = candidateIds.filter(id => Object.hasOwn(prices, id));
   }
 
-  const [fetched, rawSettings] = await Promise.all([
+  const [fetched, rawSettings, analytics] = await Promise.all([
     candidateIds.length ? readFactoryProductsByIds(candidateIds) : Promise.resolve([]),
     readFactorySettings(),
+    readAnalyticsSettings().catch(() => null),
   ]);
-  return resolveCandidates(share, fetched, { ...rawSettings }, candidateIds, false);
+  return resolveCandidates(share, fetched, { ...rawSettings, ...(analytics?.priceBands ? { priceBands: analytics.priceBands } : {}) }, candidateIds, false);
 }
 
 export async function buildPublicSharePayload(share, options = {}) {
@@ -266,9 +269,10 @@ export async function resolveShareProductById(share, productId) {
     if (!prices || !plan?.primary || !plan?.secondary || !Object.hasOwn(prices, productId)) return null;
   }
 
-  const [product, { registry }] = await Promise.all([
+  const [product, { registry }, analytics] = await Promise.all([
     readFactoryProductById(productId),
     readTaxonomySettings(),
+    share.source === 'selected' ? Promise.resolve(null) : readAnalyticsSettings().catch(() => null),
   ]);
   if (!isShowroomEligible(product)) return null;
 
@@ -282,7 +286,7 @@ export async function resolveShareProductById(share, productId) {
     } catch {
       return null;
     }
-    if (!selectCatalogProducts([product], filters, registry, { tolerant: isV2Filters(filters) }).length) return null;
+    if (!selectCatalogProducts([product], filters, registry, { tolerant: isV2Filters(filters), priceBands: analytics?.priceBands ?? null }).length) return null;
   }
 
   if (share.quoteSnapshot) {

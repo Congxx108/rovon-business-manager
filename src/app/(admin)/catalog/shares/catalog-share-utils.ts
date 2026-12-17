@@ -11,7 +11,9 @@ import {
   matchesV2Rule,
   minimumPrice,
   normalizeFactoryFilters,
+  productPriceBandLabel,
   productTags,
+  resolveCategoryPriceBands,
   selectCatalogProducts,
   sortCatalogProducts,
 } from "@/lib/catalog/factoryCatalog";
@@ -131,7 +133,10 @@ export function resolveCatalogScopePreview({
       const tolerant = isV2Filters(filters);
       const normalized: any = normalizeFactoryFilters(filters || {}, registry, { tolerant });
       if (isV2Filters(normalized)) sortBy = normalized.sortBy || "catalog_order";
-      rawMatched = selectCatalogProducts(products, normalized, registry, { tolerant });
+      rawMatched = selectCatalogProducts(products, normalized, registry, {
+        tolerant,
+        priceBands: catalogSource?.priceBands ?? null,
+      });
       summary = factoryFilterSummary(normalized, registry);
     } catch (e) {
       error = e instanceof Error ? e.message : "筛选条件无效";
@@ -192,25 +197,54 @@ export function resolveCatalogScopePreview({
   };
 }
 
-export function computeRuleFacetCounts(products: any[], rule: any, registry: any) {
+export function computeRuleFacetCounts(products: any[], rule: any, registry: any, priceBands: any = null) {
   const eligible = products.filter(isShowroomEligible);
   const categories = registry?.categories || [];
   const materials = registry?.materials || [];
   const nowMs = Date.now();
+  const matchOpts = { nowMs, priceBands };
 
-  let safeMin: number | null = null;
-  let safeMax: number | null = null;
   const parseOptional = (v: any) => {
     if (v === undefined || v === null || String(v).trim() === "") return null;
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? n : null;
   };
-  safeMin = parseOptional(rule.priceMin);
-  safeMax = parseOptional(rule.priceMax);
+  let safeMin = parseOptional(rule.priceMin);
+  let safeMax = parseOptional(rule.priceMax);
   if (safeMin !== null && safeMax !== null && safeMin > safeMax) {
     safeMin = null;
     safeMax = null;
   }
+
+  let safeCategoryPrices: Record<string, { bands: string[] | null; priceMin: number | null; priceMax: number | null }> | null = null;
+  if (rule.categoryPrices && typeof rule.categoryPrices === "object" && !Array.isArray(rule.categoryPrices)) {
+    const built: Record<string, { bands: string[] | null; priceMin: number | null; priceMax: number | null }> = {};
+    for (const [k, row] of Object.entries<any>(rule.categoryPrices)) {
+      if (!row || typeof row !== "object") continue;
+      let cMin = parseOptional(row.priceMin);
+      let cMax = parseOptional(row.priceMax);
+      if (cMin !== null && cMax !== null && cMin > cMax) {
+        cMin = null;
+        cMax = null;
+      }
+      const cBands = cMin !== null || cMax !== null
+        ? null
+        : Array.isArray(row.bands) && row.bands.length
+          ? row.bands
+          : null;
+      if (cMin !== null || cMax !== null || cBands !== null) {
+        built[k] = { bands: cBands, priceMin: cMin, priceMax: cMax };
+      }
+    }
+    if (Object.keys(built).length > 0) safeCategoryPrices = built;
+  }
+
+  const safePriceBands =
+    safeMin !== null || safeMax !== null
+      ? null
+      : Array.isArray(rule.priceBands) && rule.priceBands.length
+        ? rule.priceBands
+        : null;
 
   const normalizedRule = {
     businessLine: rule.businessLine || "factory",
@@ -218,6 +252,8 @@ export function computeRuleFacetCounts(products: any[], rule: any, registry: any
     materials: rule.materials ?? null,
     genders: rule.genders ?? null,
     tags: Array.isArray(rule.tags) && rule.tags.length ? rule.tags : null,
+    priceBands: safePriceBands,
+    categoryPrices: safeCategoryPrices,
     priceMin: safeMin,
     priceMax: safeMax,
     onlyBestSellers: rule.onlyBestSellers === true,
@@ -227,10 +263,17 @@ export function computeRuleFacetCounts(products: any[], rule: any, registry: any
 
   let totalHits = 0;
   const categoryCounts: Record<string, number> = {};
+  const categoryHits: Record<string, number> = {};
   const materialCounts: Record<string, number> = {};
   const genderCounts: Record<string, number> = {};
   const tagCounts: Record<string, number> = {};
-  for (const c of categories) categoryCounts[c.key] = 0;
+  const priceBandCounts: Record<string, number> = {};
+  const categoryBandCounts: Record<string, Record<string, number>> = {};
+  for (const c of categories) {
+    categoryCounts[c.key] = 0;
+    categoryHits[c.key] = 0;
+    categoryBandCounts[c.key] = {};
+  }
   for (const m of materials) materialCounts[m.key] = 0;
   for (const g of FACTORY_GENDERS) genderCounts[g.key] = 0;
 
@@ -238,29 +281,78 @@ export function computeRuleFacetCounts(products: any[], rule: any, registry: any
   const ruleWithoutMaterial = { ...normalizedRule, materials: null };
   const ruleWithoutGender = { ...normalizedRule, genders: null };
   const ruleWithoutTags = { ...normalizedRule, tags: null };
+  const ruleWithoutPrice = {
+    ...normalizedRule,
+    priceBands: null,
+    categoryPrices: null,
+    priceMin: null,
+    priceMax: null,
+  };
+  const ruleWithoutCategoryOrPrice = { ...ruleWithoutPrice, categories: null };
 
   for (const p of eligible) {
-    if (matchesV2Rule(p, normalizedRule, nowMs)) totalHits += 1;
-    if (matchesV2Rule(p, ruleWithoutTags, nowMs)) {
+    const matchedFull = matchesV2Rule(p, normalizedRule, matchOpts);
+    if (matchedFull) {
+      totalHits += 1;
+      if (!isClearanceProduct(p) && p.category in categoryHits) {
+        categoryHits[p.category] += 1;
+      }
+    }
+    if (matchesV2Rule(p, ruleWithoutTags, matchOpts)) {
       for (const t of productTags(p)) {
         tagCounts[t] = (tagCounts[t] || 0) + 1;
       }
     }
     if (normalizedRule.businessLine !== "clearance" && !isClearanceProduct(p)) {
-      if (matchesV2Rule(p, ruleWithoutCategory, nowMs) && p.category in categoryCounts) {
+      if (matchesV2Rule(p, ruleWithoutCategory, matchOpts) && p.category in categoryCounts) {
         categoryCounts[p.category] += 1;
       }
-      if (matchesV2Rule(p, ruleWithoutMaterial, nowMs) && p.material in materialCounts) {
+      if (matchesV2Rule(p, ruleWithoutMaterial, matchOpts) && p.material in materialCounts) {
         materialCounts[p.material] += 1;
       }
       const g = factoryGender(p);
-      if (matchesV2Rule(p, ruleWithoutGender, nowMs) && g in genderCounts) {
+      if (matchesV2Rule(p, ruleWithoutGender, matchOpts) && g in genderCounts) {
         genderCounts[g] += 1;
+      }
+      const bandLabel = productPriceBandLabel(p, priceBands);
+      if (bandLabel) {
+        if (matchesV2Rule(p, ruleWithoutPrice, matchOpts)) {
+          priceBandCounts[bandLabel] = (priceBandCounts[bandLabel] || 0) + 1;
+        }
+        if (matchesV2Rule(p, ruleWithoutCategoryOrPrice, matchOpts) && p.category in categoryBandCounts) {
+          categoryBandCounts[p.category][bandLabel] = (categoryBandCounts[p.category][bandLabel] || 0) + 1;
+        }
       }
     }
   }
 
-  return { totalHits, categoryCounts, materialCounts, genderCounts, tagCounts };
+  return {
+    totalHits,
+    categoryCounts,
+    categoryHits,
+    materialCounts,
+    genderCounts,
+    tagCounts,
+    priceBandCounts,
+    categoryBandCounts,
+  };
+}
+
+export function getCategoryBandRange(categoryKey: string, selectedBands: string[] | null | undefined, priceBands: any) {
+  if (!Array.isArray(selectedBands) || !selectedBands.length) return null;
+  const rows = resolveCategoryPriceBands(categoryKey, priceBands);
+  const matched = rows.filter((b: any) => selectedBands.includes(b.label));
+  if (!matched.length) return null;
+  const min = Math.min(...matched.map((b: any) => Number(b.min)));
+  const max = matched.some((b: any) => b.max === null) ? null : Math.max(...matched.map((b: any) => Number(b.max)));
+  return { min, max, matched };
+}
+
+export function formatBandRangeText(range: { min: number; max: number | null } | null) {
+  if (!range) return "";
+  if (range.max === null) return `≥¥${range.min}`;
+  if (range.min === 0) return `<¥${range.max}`;
+  return `¥${range.min}–<${range.max}`;
 }
 
 export function formatProductPriceRange(p: any, plan: any) {

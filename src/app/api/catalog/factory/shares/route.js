@@ -1,5 +1,6 @@
 import { withCatalogAuth } from '@/lib/catalog/auth';
 import { readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
+import { readAnalyticsSettings } from '@/lib/catalog/factoryAnalyticsRepository';
 import { resolveFactoryExportScope } from '@/lib/catalog/factorySelection';
 import { isShowroomEligible, isV2Filters, normalizeFactoryFilters, selectCatalogProducts } from '@/lib/catalog/factoryCatalog';
 import { listCatalogShares, createCatalogShare } from '@/lib/catalog/catalogShareRepository';
@@ -27,11 +28,13 @@ export const GET = withCatalogAuth(
 
 export const POST = withCatalogAuth(
   async (request, _context, user) => {
-    const [body, allProducts, settings] = await Promise.all([
+    const [body, allProducts, rawSettings, analytics] = await Promise.all([
       request.json(),
       readFactoryProducts(),
       readFactorySettings(),
+      readAnalyticsSettings().catch(() => null),
     ]);
+    const settings = { ...rawSettings, ...(analytics?.priceBands ? { priceBands: analytics.priceBands } : {}) };
     const scope = resolveFactoryExportScope(allProducts, settings, {
       source: body.source === 'selected' ? 'selected' : 'filters',
       ...(body.source === 'selected' ? { productIds: body.productIds } : { filters: body.filters }),

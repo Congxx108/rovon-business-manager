@@ -88,6 +88,7 @@ export function CatalogSharesClient({
   initialPresets,
   initialShares,
   initialInquiries = [],
+  initialPriceBands = null,
 }: {
   userId: string;
   publicOrigin: string;
@@ -101,6 +102,7 @@ export function CatalogSharesClient({
   initialPresets: any[];
   initialShares: any[];
   initialInquiries?: CatalogInquiryRecord[];
+  initialPriceBands?: any;
 }) {
   useCatalogUser(userId);
   const router = useRouter();
@@ -127,7 +129,10 @@ export function CatalogSharesClient({
 
   const { savedWhatsAppChannels, activeCopyWaCode, changeCopyWaCode } = useCopyWaCode(settings);
   const registry = useMemo(() => taxonomyOf(settings), [settings]);
-  const catalogSource = useMemo(() => ({ ...registry, catalogOrder: orderConfig }), [registry, orderConfig]);
+  const catalogSource = useMemo(
+    () => ({ ...registry, catalogOrder: orderConfig, priceBands: initialPriceBands }),
+    [registry, orderConfig, initialPriceBands],
+  );
 
   // Global status banners
   const [busy, setBusy] = useState(false);

@@ -99,7 +99,7 @@ function drawPageWatermark(page, font, text) {
 async function createCatalogDocument(products,settings,categories,templateCategory,{allowOmissions=false,versionDate,testData=false,imageLoader=readFactoryImage,onProgress=()=>{},filters={},combined=false,currencies,currencyPlan,currencyFileSuffix=currencies!==undefined,selectionSource='filters',watermarkText='',hideSecondaryCurrency=false}={}){
   products=structuredClone(products);settings={...structuredClone(settings),...validateAppearance(settings)};
   filters=combined?normalizeFactoryFilters(filters,settings,{tolerant:filters?.version===2}):factoryFiltersForCategory(filters,categories[0].key,settings);
-  settings.currencyPlan=currencyPlan||resolveCurrencyPlan(settings,currencies,selectCatalogProducts(products,filters,settings));
+  settings.currencyPlan=currencyPlan||resolveCurrencyPlan(settings,currencies,selectCatalogProducts(products,filters,settings,{tolerant:filters?.version===2}));
   settings.hideSecondaryCurrency=hideSecondaryCurrency;
   for(const category of categories){
     const issues=catalogIssues(products,category.key,settings,filters,currencies);

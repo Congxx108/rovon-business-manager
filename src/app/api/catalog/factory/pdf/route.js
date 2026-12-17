@@ -1,5 +1,6 @@
 import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
 import { readFactoryProducts, readFactorySettings } from '@/lib/catalog/factoryRepository';
+import { readAnalyticsSettings } from '@/lib/catalog/factoryAnalyticsRepository';
 import { createFactoryPdf, createCombinedFactoryPdf } from '@/lib/catalog/factoryPdf';
 import { prepareFactoryExport } from '@/lib/catalog/factoryExport';
 import { taxonomyOf } from '@/lib/catalog/factoryTaxonomy';
@@ -12,9 +13,14 @@ export async function POST(request) {
   try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
   try {
     const body = await request.json();
-    const [allProducts, rawSettings, catalogOrder] = await Promise.all([readFactoryProducts(), readFactorySettings(), readFactoryOrder()]);
+    const [allProducts, rawSettings, catalogOrder, analytics] = await Promise.all([
+      readFactoryProducts(),
+      readFactorySettings(),
+      readFactoryOrder(),
+      readAnalyticsSettings().catch(() => null),
+    ]);
     if ('orderUpdatedAt' in body && body.orderUpdatedAt !== catalogOrder.updatedAt) throw Object.assign(new Error('出册顺序已在其他窗口更新，请打开“调整出册顺序”载入最新顺序后再生成。'), { status: 409 });
-    const settings = { ...rawSettings, catalogOrder };
+    const settings = { ...rawSettings, catalogOrder, ...(analytics?.priceBands ? { priceBands: analytics.priceBands } : {}) };
     const { products, filters, source } = resolveFactoryExportScope(allProducts, settings, { source: body.source, productIds: body.productIds, filters: body.filters === undefined ? { category: body.category } : body.filters });
     const exportMode = body.exportMode === undefined ? 'separate' : body.exportMode;
     if (!['separate', 'combined'].includes(exportMode)) throw new Error('出册方式无效。');

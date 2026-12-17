@@ -75,11 +75,17 @@ export function reconcileFactoryFilters(filters, previous, next) {
     const validMat = new Set(registry.materials.map(m => m.key));
     return {
       ...filters,
-      rules: (filters.rules || []).map(rule => ({
-        ...rule,
-        categories: rule.categories == null ? null : rule.categories.filter(k => validCat.has(k)),
-        materials: rule.materials == null ? null : rule.materials.filter(k => validMat.has(k)),
-      })),
+      rules: (filters.rules || []).map(rule => {
+        const nextCategoryPrices = rule.categoryPrices == null
+          ? null
+          : Object.fromEntries(Object.entries(rule.categoryPrices).filter(([k]) => validCat.has(k)));
+        return {
+          ...rule,
+          categories: rule.categories == null ? null : rule.categories.filter(k => validCat.has(k)),
+          materials: rule.materials == null ? null : rule.materials.filter(k => validMat.has(k)),
+          categoryPrices: nextCategoryPrices && Object.keys(nextCategoryPrices).length ? nextCategoryPrices : null,
+        };
+      }),
     };
   }
   const all = filters.materials?.length === old.materials.length && old.materials.every(m => filters.materials.includes(m.key));

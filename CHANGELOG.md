@@ -5,10 +5,10 @@
 ## 2026-12-17 — 在线画册与分享架构重构、V2 动态选品引擎与商业货盘标签体系
 
 - **V2 画册选品引擎（零数据库迁移，100% 兼容旧链接）**：
-  - 在 `factoryCatalog.js`、`factoryTaxonomy.js`、`catalogShareResolver.js`、`factoryExport.js`、`factoryPdf.js` 引入 `CatalogScopeV2`（`filters.version === 2`，直接复用现有 JSONB 列）：① 品类 / 材质 / 款式适用 / 商业标签以 `null` 表示「不限」，后续新增分类自动收录新品，停用/删分类时宽容降级不崩链接；② 支持品类多选与多组规则并集（`rules[]`，支持分品类不同价位或常规+尾货合册）；③ 支持在动态规则上叠加 `includeIds` / `excludeIds` 单款加选与排除；④ 新增「仅主推款」「近 30/60/90/180 天新品」「尾货仅看有库存」及画册级默认排序（`sortBy`）；⑤ 统一 `isShowroomEligible()` 门禁确保后台预览与展厅款数一致。
+  - 在 `factoryCatalog.js`、`factoryTaxonomy.js`、`catalogShareResolver.js`、`factoryExport.js`、`factoryPdf.js` 引入 `CatalogScopeV2`（`filters.version === 2`，直接复用现有 JSONB 列）：① 品类 / 材质 / 款式适用 / 商业标签以 `null` 表示「不限」，后续新增分类自动收录新品，停用/删分类时宽容降级不崩链接；② 支持品类多选、**价位档位多选（`priceBands`，与「产品结构与动销」`factory:analytics` 价格段动态打通）与同规则内分品类独立设价（`categoryPrices`，每个品类可自由组合档位多选或手输精确 CNY 区间）**，以及多组规则并集（`rules[]`）；③ 支持在动态规则上叠加 `includeIds` / `excludeIds` 单款加选与排除；④ 新增「仅主推款」「近 30/60/90/180 天新品」「尾货仅看有库存」及画册级默认排序（`sortBy`）；⑤ 统一 `isShowroomEligible()` 门禁确保后台预览与展厅款数一致。
 - **「在线画册与分享」重构为「3-Tab 管理台 ⇄ 单一全宽制作台」**：
   - 管理台默认展示 **长期公开画册** 卡片墙（实时款数、品类分布、规则摘要与浏览/询盘，页头精简为「调整展厅排序」与「制作画册」），并列 **客户专属链接** 与 **展厅回流询盘 `#INQ`**（带未处理红点）两个一级 Tab。
-  - 将长期公开画册、客户专属链接与导出实体 PDF 合并为同一个页内全宽双栏制作台（`CatalogComposerWorkspace.tsx`），彻底消除 3 种割裂弹窗及“调整选品与币种”二次弹窗跳转：顶部 3 选 1 自由切换输出方式且完整保留当前选品与币种；左侧内联完成输出配置、快捷载入已有画册、多维实时计数芯片筛选与单行币种/排序；右侧吸顶全高展示每页 24 款分页商品清单、已生成客户专属链接话术或宽屏 PDF 预览。
+  - 将长期公开画册、客户专属链接与导出实体 PDF 合并为同一个页内全宽双栏制作台（`CatalogComposerWorkspace.tsx`），彻底消除 3 种割裂弹窗及“调整选品与币种”二次弹窗跳转：顶部 3 选 1 自由切换输出方式且完整保留当前选品与币种；左侧内联完成输出配置、快捷载入已有画册、多维实时计数芯片筛选（单品类常驻区间输入、多品类自动展开分品类档位+手输混合矩阵、全部品类默认单行可按需展开）与单行币种/排序；右侧吸顶全高展示每页 24 款分页商品清单、已生成客户专属链接话术或宽屏 PDF 预览。
 - **商业货盘标签体系（Phase 2，零数据库迁移）**：
   - `factory_products.data.tags` 支持单款最多 16 个内部商业标签；新增 `PATCH /api/catalog/factory/products`（`action: 'tags'`）支持单次最高 500 款批量增删标签；产品库支持单款编辑、列表徽章展示、按标签筛选与批量打标弹窗；画册编辑器接入商业标签多选 Chips 筛选；对客展厅 `/c/[token]` 严格隔离不透出内部标签。
 - **回归验证**：新增 `npm run test:factory-filters-v2` 并通过全量 6 套产品手册专项测试、ESLint（0 错误）、`tsc --noEmit` 与 `next build`。
