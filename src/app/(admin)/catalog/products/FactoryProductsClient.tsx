@@ -3,32 +3,35 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Loader2, Package, Pencil, Plus, Search, Tag, Trash2, X } from "lucide-react";
+import { Download, Loader2, Package, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import {
   collectCatalogTags,
-  defaultFactoryFilters,
   FACTORY_GENDERS,
-  factoryFilterSummary,
   factoryGender,
-  filterFactoryProducts,
   isFactoryProduct,
   MAX_TAG_LENGTH,
   minimumPrice,
-  normalizeFactoryFilters,
   productTags,
-  selectCatalogProducts,
   sortFactoryProductsForCatalog,
   usd,
 } from "@/lib/catalog/factoryCatalog";
+import { DEFAULT_CURRENCY_SELECTION, resolveCurrencyPlan } from "@/lib/catalog/factoryCurrencies";
 import {
   inspectFactorySelection,
   selectionProblem,
 } from "@/lib/catalog/factorySelection";
 import { factoryProductLabel, requestedFactoryVariant } from "@/lib/catalog/factorySku";
 import { taxonomyOf } from "@/lib/catalog/factoryTaxonomy";
+import { CatalogFilterBar } from "../CatalogFilterBar";
+import { CatalogVisualPicker } from "../CatalogVisualPicker";
+import {
+  defaultPickerFilters,
+  runPickerFilter,
+  type PickerFilterState,
+  type PickerViewMode,
+} from "../catalog-picker-utils";
 import FactoryDeleteDialog from "../FactoryDeleteDialog";
-import FactoryFilters from "../FactoryFilters";
 import FactoryProductEditor from "../FactoryProductEditor";
 import FactorySelectionDialog from "../FactorySelectionDialog";
 import ProductImage, { ProductImagePreviewProvider } from "../ProductImage";
@@ -78,6 +81,7 @@ export function FactoryProductsClient({
   initialRawSettings,
   initialTaxonomy,
   initialOrder,
+  initialPriceBands = null,
   initialPicking = false,
 }: {
   userId: string;
@@ -85,6 +89,7 @@ export function FactoryProductsClient({
   initialRawSettings: any;
   initialTaxonomy: any;
   initialOrder: any;
+  initialPriceBands?: any;
   initialPicking?: boolean;
 }) {
   useCatalogUser(userId);
@@ -103,13 +108,15 @@ export function FactoryProductsClient({
   }, [busy]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [filters, setFilters] = useState<any>(() => ({
-    ...defaultFactoryFilters(initialSettings || undefined),
-    search: "",
-    status: "listed",
-  }));
+  const filterBaseline = useMemo(
+    () => ({ businessLine: "factory" as const, status: "listed" as const }),
+    [],
+  );
+  const [filters, setFilters] = useState<PickerFilterState>(() =>
+    defaultPickerFilters({ businessLine: "factory", status: "listed" }),
+  );
+  const [pickingViewMode, setPickingViewMode] = useState<PickerViewMode>("list");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [tagFilter, setTagFilter] = useState("");
   const [bulkTagOpen, setBulkTagOpen] = useState(false);
   const [bulkTagInput, setBulkTagInput] = useState("");
   const [bulkAddTags, setBulkAddTags] = useState<string[]>([]);
@@ -122,7 +129,10 @@ export function FactoryProductsClient({
   const [exportingCsv, setExportingCsv] = useState(false);
 
   const registry = useMemo(() => taxonomyOf(settings), [settings]);
-  const catalogSource = useMemo(() => ({ ...registry, catalogOrder: orderConfig }), [registry, orderConfig]);
+  const catalogSource = useMemo(
+    () => ({ ...registry, catalogOrder: orderConfig, priceBands: initialPriceBands }),
+    [registry, orderConfig, initialPriceBands],
+  );
   const { categories: FACTORY_CATEGORIES, materials: MATERIALS } = registry;
   const exportSet = useMemo(() => new Set(exportIds), [exportIds]);
 
@@ -137,52 +147,35 @@ export function FactoryProductsClient({
 
   useBeforeUnloadGuard(editor.dirty || busy);
 
-  function updateFilters(next: any) {
+  function updateFilters(next: PickerFilterState) {
     setShown(40);
     setFilters(next);
     setSelectedIds([]);
   }
 
   const factoryProducts = useMemo(() => products.filter(isFactoryProduct), [products]);
-  const orderedProducts = useMemo(() => sortFactoryProductsForCatalog(factoryProducts, catalogSource), [factoryProducts, catalogSource]);
   const availableTags = useMemo(() => collectCatalogTags(factoryProducts), [factoryProducts]);
 
-  const filteredSelection = useMemo(() => {
-    try {
-      const normalized = normalizeFactoryFilters(filters, registry);
-      const candidates = selectCatalogProducts(products, normalized, registry);
-      const groups = FACTORY_CATEGORIES.map((category: any) => ({
-        category,
-        items: candidates.filter((p: any) => p.category === category.key),
-      })).filter((g: any) => g.items.length);
-      return {
-        normalized,
-        candidates,
-        categoryCounts: Object.fromEntries(groups.map((g: any) => [g.category.key, g.items.length])),
-        summary: factoryFilterSummary(normalized, registry),
-        error: "",
-      };
-    } catch (e) {
-      return {
-        normalized: defaultFactoryFilters(registry),
-        candidates: [],
-        categoryCounts: {},
-        summary: "",
-        error: e instanceof Error ? e.message : "筛选条件无效",
-      };
-    }
-  }, [products, registry, FACTORY_CATEGORIES, filters]);
+  const filterResult = useMemo(
+    () =>
+      runPickerFilter(factoryProducts, filters, {
+        registry,
+        priceBands: initialPriceBands,
+        selectedSet: libraryPicking ? exportSet : undefined,
+        catalogSource,
+      }),
+    [factoryProducts, filters, registry, initialPriceBands, libraryPicking, exportSet, catalogSource],
+  );
+  const visible = filterResult.items;
 
-  const visible = useMemo(() => {
-    if (filteredSelection.error) return [];
-    const matched = filterFactoryProducts(
-      orderedProducts,
-      { ...filteredSelection.normalized, businessLine: "factory", search: filters.search, status: filters.status },
-      registry,
-    );
-    if (!tagFilter) return matched;
-    return matched.filter((p: any) => productTags(p).includes(tagFilter));
-  }, [orderedProducts, registry, filteredSelection, filters.search, filters.status, tagFilter]);
+  const pickerCurrencyPlan = useMemo(() => {
+    if (!settings) return null;
+    try {
+      return resolveCurrencyPlan(settings, DEFAULT_CURRENCY_SELECTION, visible);
+    } catch {
+      return null;
+    }
+  }, [settings, visible]);
 
   const [shown, setShown] = useState(40);
   const more = useRef<HTMLButtonElement>(null);
@@ -456,8 +449,10 @@ export function FactoryProductsClient({
               className="f-button"
               aria-pressed={libraryPicking}
               onClick={() => {
-                if (libraryPicking) setLibraryPicking(false);
-                else {
+                if (libraryPicking) {
+                  setLibraryPicking(false);
+                  if (filters.hideSelected) updateFilters({ ...filters, hideSelected: false });
+                } else {
                   setLibraryPicking(true);
                   setSelectedIds([]);
                 }
@@ -499,157 +494,115 @@ export function FactoryProductsClient({
           </div>
         )}
 
-        <div className="f-panel f-section f-library-filters">
-          <FactoryFilters
-            registry={registry}
+        <div className="f-panel f-section">
+          <CatalogFilterBar
             value={filters}
-            onChange={(next: any) => {
+            onChange={(next) => {
               if (!busyRef.current) {
                 updateFilters(next);
                 setNotice("");
                 setError("");
               }
             }}
+            result={filterResult}
+            registry={registry}
+            availableTags={availableTags}
+            baseline={filterBaseline}
+            showStatus
+            showHideSelected={libraryPicking}
+            showSelectedBadges={libraryPicking}
+            viewMode={libraryPicking ? pickingViewMode : undefined}
+            onViewModeChange={libraryPicking ? setPickingViewMode : undefined}
             disabled={busy}
-            error={filteredSelection.error}
-            summary={filteredSelection.summary}
-            categoryCounts={filteredSelection.categoryCounts}
+            searchPlaceholder="搜索货号 / 产品名称 / 卖点 / 标签（支持逗号或空格批量贴多货号）"
           />
-          <div className="f-filters f-management-filters">
-            <label className="f-search">
-              <Search size={17} />
-              <input
-                aria-label="搜索货号或名称"
-                disabled={busy}
-                placeholder="搜索货号 / 产品名称"
-                value={filters.search}
-                onChange={(e) => updateFilters({ ...filters, search: e.target.value })}
-              />
-            </label>
-            <label className="f-field">
-              目录状态
-              <select
-                disabled={busy}
-                value={filters.status}
-                onChange={(e) => updateFilters({ ...filters, status: e.target.value })}
-              >
-                <option value="listed">已上架</option>
-                <option value="unlisted">未上架</option>
-                <option value="all">全部状态</option>
-              </select>
-            </label>
-            {availableTags.length > 0 && (
-              <label className="f-field">
-                商业标签
-                <select
-                  disabled={busy}
-                  value={tagFilter}
-                  onChange={(e) => {
-                    setTagFilter(e.target.value);
-                    setShown(40);
-                    setSelectedIds([]);
-                  }}
-                >
-                  <option value="">全部标签</option>
-                  {availableTags.map((item) => (
-                    <option key={item.tag} value={item.tag}>
-                      {item.tag} ({item.count})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button
-              className="f-button"
-              disabled={busy}
-              onClick={() => {
-                setTagFilter("");
-                updateFilters({ ...filters, search: "", status: "all" });
-              }}
-            >
-              清除搜索和状态
-            </button>
-          </div>
-          <div className="f-library-results">
-            <p className="f-result">
-              工厂产品总数 <strong>{factoryProducts.length}</strong> 款 · 已上架{" "}
-              {factoryProducts.filter((p) => p.listed && !p.deletionPending).length} · 未上架{" "}
-              {factoryProducts.filter((p) => !p.listed && !p.deletionPending).length}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs text-slate-500">
+            <span className="tabular-nums">
+              当前匹配 <strong className="text-slate-900">{visible.length}</strong> 款 · 产品库总计{" "}
+              <strong className="text-slate-700">{factoryProducts.length}</strong> 款
               {factoryProducts.some((p) => p.deletionPending) &&
-                ` · 待完成删除 ${factoryProducts.filter((p) => p.deletionPending).length}`}
-              ；管理查询找到 <strong>{visible.length}</strong> 款；当前组合筛选匹配已上架{" "}
-              <strong>{filteredSelection.candidates.length}</strong> 款。
-            </p>
-            {!libraryPicking && (
-              <button
-                className="f-button"
-                disabled={busy || !!filteredSelection.error}
-                onClick={() => router.push("/catalog/shares")}
-              >
-                前往在线画册与分享（{filteredSelection.candidates.length} 款已上架）
-              </button>
-            )}
+                `（待完成删除 ${factoryProducts.filter((p) => p.deletionPending).length} 款）`}
+            </span>
           </div>
         </div>
 
         <div className="f-panel">
-          {libraryPicking ? (
-            <div className="f-bulk-actions" aria-label="自选出册选款操作">
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label="将当前结果全部加入出册清单"
-                  checked={allVisiblePicked}
-                  disabled={busy || !pickableVisible.length}
-                  onChange={(e) => updateExportIds(pickableVisible.map((p: any) => p.id), e.target.checked)}
-                />
-                当前结果全部加入
-              </label>
-              <span>
-                本次可选 {pickableVisible.length} 款 · 已选清单共 {exportIds.length} 款
-              </span>
-              <button
-                className="f-button"
-                disabled={busy || !visible.some((p: any) => exportSet.has(p.id))}
-                onClick={() => updateExportIds(visible.map((p: any) => p.id))}
-              >
-                移除当前结果
-              </button>
-              <button className="f-button" disabled={busy || !exportIds.length} onClick={clearExportIds}>
-                清空出册清单
-              </button>
+          {libraryPicking && pickingViewMode === "grid" ? (
+            <div className="p-3.5">
+              <CatalogVisualPicker
+                items={visible}
+                selectedSet={exportSet}
+                registry={registry}
+                currencyPlan={pickerCurrencyPlan}
+                viewMode="grid"
+                disabled={busy}
+                columns={4}
+                maxHeightClass="max-h-none"
+                onToggleOne={(id, nextChecked) => updateExportIds([id], nextChecked)}
+                onSelectBatch={(ids) => updateExportIds(ids, true)}
+                onDeselectBatch={(ids) => updateExportIds(ids, false)}
+                getItemDisabledReason={(p) => selectionProblem(p, registry) || ""}
+              />
             </div>
           ) : (
-            <div className="f-bulk-actions">
-              <label>
-                <input
-                  type="checkbox"
-                  aria-label="全选当前筛选结果"
-                  checked={allVisibleSelected}
-                  ref={(node) => {
-                    if (node) node.indeterminate = selectedProducts.length > 0 && !allVisibleSelected;
-                  }}
-                  disabled={busy || !visible.length}
-                  onChange={(e) => setSelectedIds(e.target.checked ? visible.map((p: any) => p.id) : [])}
-                />
-                全选当前筛选结果
-              </label>
-              <span>已选 {selectedProducts.length} 款</span>
-              <button className="f-button" disabled={busy || !selectedProducts.length} onClick={openBulkTagDialog}>
-                <Tag size={14} />
-                批量打标签
-              </button>
-              <button className="f-button danger" disabled={busy || !selectedProducts.length} onClick={() => askDelete(selectedProducts)}>
-                <Trash2 size={15} />
-                批量删除
-              </button>
-              <button className="f-button" disabled={busy || !selectedProducts.length} onClick={() => setSelectedIds([])}>
-                取消选择
-              </button>
-            </div>
-          )}
+            <>
+              {libraryPicking ? (
+                <div className="f-bulk-actions" aria-label="自选出册选款操作">
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label="将当前结果全部加入出册清单"
+                      checked={allVisiblePicked}
+                      disabled={busy || !pickableVisible.length}
+                      onChange={(e) => updateExportIds(pickableVisible.map((p: any) => p.id), e.target.checked)}
+                    />
+                    当前结果全部加入
+                  </label>
+                  <span>
+                    本次可选 {pickableVisible.length} 款 · 已选清单共 {exportIds.length} 款
+                  </span>
+                  <button
+                    className="f-button"
+                    disabled={busy || !visible.some((p: any) => exportSet.has(p.id))}
+                    onClick={() => updateExportIds(visible.map((p: any) => p.id))}
+                  >
+                    移除当前结果
+                  </button>
+                  <button className="f-button" disabled={busy || !exportIds.length} onClick={clearExportIds}>
+                    清空出册清单
+                  </button>
+                </div>
+              ) : (
+                <div className="f-bulk-actions">
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label="全选当前筛选结果"
+                      checked={allVisibleSelected}
+                      ref={(node) => {
+                        if (node) node.indeterminate = selectedProducts.length > 0 && !allVisibleSelected;
+                      }}
+                      disabled={busy || !visible.length}
+                      onChange={(e) => setSelectedIds(e.target.checked ? visible.map((p: any) => p.id) : [])}
+                    />
+                    全选当前筛选结果
+                  </label>
+                  <span>已选 {selectedProducts.length} 款</span>
+                  <button className="f-button" disabled={busy || !selectedProducts.length} onClick={openBulkTagDialog}>
+                    <Tag size={14} />
+                    批量打标签
+                  </button>
+                  <button className="f-button danger" disabled={busy || !selectedProducts.length} onClick={() => askDelete(selectedProducts)}>
+                    <Trash2 size={15} />
+                    批量删除
+                  </button>
+                  <button className="f-button" disabled={busy || !selectedProducts.length} onClick={() => setSelectedIds([])}>
+                    取消选择
+                  </button>
+                </div>
+              )}
 
-          <div className="f-table-wrap">
+              <div className="f-table-wrap">
             <table className="f-table">
               <thead>
                 <tr>
@@ -767,7 +720,9 @@ export function FactoryProductsClient({
                 <p>新增真实款式，或切换状态查看未上架产品。</p>
               </div>
             )}
-          </div>
+              </div>
+            </>
+          )}
         </div>
 
         {editor.draft && (

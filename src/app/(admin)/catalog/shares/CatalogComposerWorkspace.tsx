@@ -51,6 +51,15 @@ import {
 import { factoryProductLabel } from "@/lib/catalog/factorySku";
 import { appendWhatsAppParam } from "@/lib/catalog/whatsappChannels";
 import { catalogApi, downloadPdfFile, jsonBody, streamFactoryPdfs } from "../catalog-client-helpers";
+import { CatalogFilterBar } from "../CatalogFilterBar";
+import { CatalogVisualPicker } from "../CatalogVisualPicker";
+import {
+  defaultPickerFilters,
+  matchesPickerSearch,
+  runPickerFilter,
+  type PickerFilterState,
+  type PickerViewMode,
+} from "../catalog-picker-utils";
 import {
   buildCustomerMessage,
   buildShareUrl,
@@ -1197,13 +1206,24 @@ export function CatalogComposerWorkspace({
   const [pdfFiles, setPdfFiles] = useState<any[] | null>(null);
   const pdfUrlsRef = useRef<string[]>([]);
 
-  // Right Pane State
+  // Right Pane & Manual Picker State
   const [rightView, setRightView] = useState<"products" | "share-result" | "pdf-result">("products");
   const [previewSearch, setPreviewSearch] = useState("");
   const [previewPage, setPreviewPage] = useState(1);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState("");
+  const [pickerCategory, setPickerCategory] = useState("");
+  const [pickerMaterial, setPickerMaterial] = useState("");
   const [excludedOpen, setExcludedOpen] = useState(false);
+
+  const manualPickerBaseline = useMemo(
+    () => ({ businessLine: "factory" as const, status: "all" as const }),
+    [],
+  );
+  const [manualPickerFilters, setManualPickerFilters] = useState<PickerFilterState>(() =>
+    defaultPickerFilters({ businessLine: "factory", status: "all" }),
+  );
+  const [manualViewMode, setManualViewMode] = useState<PickerViewMode>("grid");
 
   // Action Status
   const [working, setWorking] = useState(false);
@@ -1332,19 +1352,32 @@ export function CatalogComposerWorkspace({
   const currentIdSet = useMemo(() => new Set(preview.displayable.map((p) => p.id)), [preview.displayable]);
   const manualIdSet = useMemo(() => new Set(manualIds), [manualIds]);
 
+  const manualPickerResult = useMemo(
+    () =>
+      runPickerFilter(allEligibleProducts, manualPickerFilters, {
+        registry,
+        priceBands: catalogSource?.priceBands ?? null,
+        selectedSet: manualIdSet,
+        catalogSource,
+        ignoreStatus: true,
+      }),
+    [allEligibleProducts, manualPickerFilters, registry, catalogSource, manualIdSet],
+  );
+
   const pickerCandidates = useMemo(() => {
-    if (!pickerOpen && source !== "selected") return [];
-    const q = pickerSearch.trim().toLowerCase();
-    const list = q
-      ? allEligibleProducts.filter((p) => {
-          const label = isClearanceProduct(p) ? p.sku : factoryProductLabel(p, registry);
-          const cat = catLabel.get(p.category) || "";
-          const tags = productTags(p).join(" ");
-          return `${label || ""} ${p.sku || ""} ${p.title || ""} ${cat} ${tags}`.toLowerCase().includes(q);
-        })
-      : allEligibleProducts;
-    return list.slice(0, 40);
-  }, [pickerOpen, source, pickerSearch, allEligibleProducts, registry, catLabel]);
+    if (!pickerOpen) return [];
+    return allEligibleProducts
+      .filter((p) => {
+        if (pickerCategory === "clearance") {
+          if (!isClearanceProduct(p)) return false;
+        } else if (pickerCategory) {
+          if (isClearanceProduct(p) || p.category !== pickerCategory) return false;
+        }
+        if (pickerMaterial && (isClearanceProduct(p) || p.material !== pickerMaterial)) return false;
+        return matchesPickerSearch(p, pickerSearch, registry);
+      })
+      .slice(0, 40);
+  }, [pickerOpen, pickerSearch, pickerCategory, pickerMaterial, allEligibleProducts, registry]);
 
   const excludedProducts = useMemo(() => {
     const ids = new Set(filtersV2.excludeIds || []);
@@ -1404,6 +1437,26 @@ export function CatalogComposerWorkspace({
       }
       return { ...prev, excludeIds: [...new Set([...(prev.excludeIds || []), productId])] };
     });
+  };
+
+  const handleToggleManualOne = (productId: string, nextChecked: boolean) => {
+    clearPdfPreview();
+    setManualIds((prev) =>
+      nextChecked ? [...new Set([...prev, productId])] : prev.filter((id) => id !== productId),
+    );
+  };
+
+  const handleSelectManualBatch = (ids: string[]) => {
+    if (!ids.length) return;
+    clearPdfPreview();
+    setManualIds((prev) => [...new Set([...prev, ...ids])]);
+  };
+
+  const handleDeselectManualBatch = (ids: string[]) => {
+    if (!ids.length) return;
+    const drop = new Set(ids);
+    clearPdfPreview();
+    setManualIds((prev) => prev.filter((id) => !drop.has(id)));
   };
 
   const handleAddSingleProduct = (productId: string) => {
@@ -2215,9 +2268,14 @@ export function CatalogComposerWorkspace({
                   </button>
                 </>
               ) : (
-                <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-800">快速搜索并勾选产品</span>
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div>
+                      <span className="text-xs font-semibold text-slate-900">跨品类可视挑款台</span>
+                      <span className="ml-2 text-[11px] text-slate-500">
+                        切换筛选与搜索会全程保留右侧已选清单
+                      </span>
+                    </div>
                     {manualIds.length > 0 && (
                       <button
                         type="button"
@@ -2226,64 +2284,42 @@ export function CatalogComposerWorkspace({
                           setManualIds([]);
                           clearPdfPreview();
                         }}
-                        className="text-xs text-rose-600 hover:underline"
+                        className="text-xs font-medium text-rose-600 hover:underline"
                       >
                         清空已选 ({manualIds.length})
                       </button>
                     )}
                   </div>
-                  <div className="relative mt-2">
-                    <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-slate-400" />
-                    <input
-                      type="search"
-                      value={pickerSearch}
-                      onChange={(e) => setPickerSearch(e.target.value)}
-                      placeholder="输入货号、品类、标签或名称搜索上架产品…"
-                      className="h-8 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 text-xs text-slate-900 outline-none focus:border-[#0f274a]"
-                    />
-                  </div>
-                  <div className="mt-2.5 max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                    {pickerCandidates.map((p) => {
-                      const picked = manualIdSet.has(p.id);
-                      const label = isClearanceProduct(p) ? p.sku : factoryProductLabel(p, registry);
-                      const price = formatProductPriceRange(p, preview.currencyPlan);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleAddSingleProduct(p.id)}
-                          className={`flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left transition ${
-                            picked ? "border-blue-300 bg-blue-50/70" : "border-slate-200 bg-white hover:bg-slate-50"
-                          }`}
-                        >
-                          <span
-                            className={`flex size-4 shrink-0 items-center justify-center rounded border ${
-                              picked ? "border-[#0f274a] bg-[#0f274a] text-white" : "border-slate-300 bg-white"
-                            }`}
-                          >
-                            {picked && <Check className="size-3" />}
-                          </span>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={factoryImageSrc(p.mainImage, 0, "thumb")}
-                            alt={label}
-                            loading="lazy"
-                            className="size-9 shrink-0 rounded border border-slate-100 bg-white object-contain"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-mono text-xs font-semibold text-slate-900">{label}</div>
-                            <div className="truncate text-[11px] text-slate-500">
-                              {catLabel.get(p.category) || p.category}
-                              {!isClearanceProduct(p) && matLabel.get(p.material) ? ` · ${matLabel.get(p.material)}` : ""}
-                            </div>
-                          </div>
-                          <div className="text-right text-xs font-medium text-slate-800 tabular-nums">
-                            {price.primary}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+
+                  <CatalogFilterBar
+                    value={manualPickerFilters}
+                    onChange={setManualPickerFilters}
+                    result={manualPickerResult}
+                    registry={registry}
+                    availableTags={availableTags}
+                    baseline={manualPickerBaseline}
+                    showBusinessLine
+                    showHideSelected
+                    showSelectedBadges
+                    viewMode={manualViewMode}
+                    onViewModeChange={setManualViewMode}
+                    disabled={working}
+                    compact
+                  />
+
+                  <CatalogVisualPicker
+                    items={manualPickerResult.items}
+                    selectedSet={manualIdSet}
+                    registry={registry}
+                    currencyPlan={preview.currencyPlan}
+                    viewMode={manualViewMode}
+                    disabled={working}
+                    columns={3}
+                    maxHeightClass="max-h-[540px]"
+                    onToggleOne={handleToggleManualOne}
+                    onSelectBatch={handleSelectManualBatch}
+                    onDeselectBatch={handleDeselectManualBatch}
+                  />
                 </div>
               )}
 
@@ -2615,40 +2651,90 @@ export function CatalogComposerWorkspace({
                         收起
                       </button>
                     </div>
-                    <input
-                      type="search"
-                      value={pickerSearch}
-                      onChange={(e) => setPickerSearch(e.target.value)}
-                      placeholder="搜索货号、标题或标签加入画册…"
-                      className="mt-1.5 h-8 w-full rounded-lg border border-blue-200 bg-white px-2.5 text-xs outline-none focus:border-[#0f274a]"
-                    />
-                    <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-                      {pickerCandidates.slice(0, 15).map((p) => {
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="search"
+                        value={pickerSearch}
+                        onChange={(e) => setPickerSearch(e.target.value)}
+                        placeholder="搜货号/标题/标签（支持逗号贴多货号）"
+                        className="h-7 min-w-[140px] flex-1 rounded-lg border border-blue-200 bg-white px-2 text-xs outline-none focus:border-[#0f274a]"
+                      />
+                      <select
+                        aria-label="加选按品类筛"
+                        value={pickerCategory}
+                        onChange={(e) => setPickerCategory(e.target.value)}
+                        className="h-7 rounded-lg border border-blue-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-[#0f274a]"
+                      >
+                        <option value="">全品类</option>
+                        {categories.map((c: any) => (
+                          <option key={c.key} value={c.key}>
+                            {c.zh}
+                          </option>
+                        ))}
+                        <option value="clearance">尾货专区</option>
+                      </select>
+                      {pickerCategory !== "clearance" && (
+                        <select
+                          aria-label="加选按材质筛"
+                          value={pickerMaterial}
+                          onChange={(e) => setPickerMaterial(e.target.value)}
+                          className="h-7 rounded-lg border border-blue-200 bg-white px-1.5 text-[11px] text-slate-700 outline-none focus:border-[#0f274a]"
+                        >
+                          <option value="">全材质</option>
+                          {materials.map((m: any) => (
+                            <option key={m.key} value={m.key}>
+                              {m.key === "pu" ? "PU" : m.zh}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    <div className="mt-2 max-h-52 space-y-1 overflow-y-auto">
+                      {pickerCandidates.slice(0, 24).map((p) => {
                         const alreadyIn = currentIdSet.has(p.id);
                         const label = isClearanceProduct(p) ? p.sku : factoryProductLabel(p, registry);
+                        const price = formatProductPriceRange(p, preview.currencyPlan);
                         return (
                           <div
                             key={p.id}
                             className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1 text-xs"
                           >
-                            <div className="min-w-0 truncate">
-                              <span className="font-mono font-semibold text-slate-900">{label}</span>
-                              <span className="ml-1.5 text-[11px] text-slate-500">{catLabel.get(p.category) || ""}</span>
+                            <div className="flex min-w-0 items-center gap-2">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={factoryImageSrc(p.mainImage, 0, "thumb")}
+                                alt={label}
+                                loading="lazy"
+                                className="size-7 shrink-0 rounded border border-slate-100 bg-white object-contain"
+                              />
+                              <div className="min-w-0 truncate">
+                                <span className="font-mono font-semibold text-slate-900">{label}</span>
+                                <span className="ml-1.5 text-[11px] text-slate-500">
+                                  {catLabel.get(p.category) || ""}
+                                  {!isClearanceProduct(p) && matLabel.get(p.material) ? ` · ${matLabel.get(p.material)}` : ""}
+                                </span>
+                              </div>
                             </div>
-                            {alreadyIn ? (
-                              <span className="shrink-0 text-[11px] text-emerald-700">已在画册中</span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleAddSingleProduct(p.id)}
-                                className="shrink-0 rounded-md bg-[#0f274a] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#173a6e]"
-                              >
-                                + 加入
-                              </button>
-                            )}
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="text-[11px] text-slate-500 tabular-nums">{price.primary}</span>
+                              {alreadyIn ? (
+                                <span className="text-[11px] text-emerald-700">已在画册中</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddSingleProduct(p.id)}
+                                  className="rounded-md bg-[#0f274a] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-[#173a6e]"
+                                >
+                                  + 加入
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}
+                      {pickerCandidates.length === 0 && (
+                        <div className="py-3 text-center text-[11px] text-slate-400">无匹配款式</div>
+                      )}
                     </div>
                   </div>
                 )}
