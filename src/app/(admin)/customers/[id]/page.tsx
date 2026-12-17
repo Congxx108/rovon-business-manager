@@ -6,6 +6,8 @@ import {
   CustomerPanoramicTabs,
   type CustomerPanoramicTabKey,
 } from "@/components/customer-panoramic-tabs";
+import { OrderQuickTrigger } from "@/components/order-quick-drawer";
+import { CopyInlineButton, OrderDocsCell } from "@/components/order-row-controls";
 import { PageHeader } from "@/components/page-header";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { StatusNote } from "@/components/status-note";
@@ -17,13 +19,13 @@ import {
   tableRowClassName,
   tableShellClassName,
 } from "@/components/ui";
-import {
-  getCustomerWorkspace,
-} from "@/lib/data";
+import { getCustomerWorkspace } from "@/lib/data";
 import { classifyFollowDue, whatsAppHrefFromContact } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { formatPaymentCurrency } from "@/lib/payment";
 import { DOCUMENT_TYPES } from "@/lib/trade-documents/model";
+import { tradeDocPdfHref } from "@/lib/trade-documents/order-linkage";
+import { readTradeDocsForOrders } from "@/lib/trade-documents/server";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +54,14 @@ export default async function CustomerDetailPage({
   const { customerResult, ordersResult, followupsResult, panoramic } = workspace;
   const customer = workspace.customerResult.data;
   if (!customer) notFound();
+
+  const docsByOrder = await readTradeDocsForOrders(ordersResult.data);
+  const convertedPiIds = new Set(
+    ordersResult.data
+      .map((o) => o.source_pi_id)
+      .filter((piId): piId is string => typeof piId === "string" && piId.length > 0),
+  );
+
   const waHref = whatsAppHrefFromContact(customer.contact);
   const due = classifyFollowDue(customer.next_follow_date);
   const isProspect = Number(customer.total_orders ?? 0) === 0;
@@ -76,52 +86,64 @@ export default async function CustomerDetailPage({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-slate-950">历史报价与成交价速查</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            自动汇总历史上给该客户做过的 PI / CI 报价及已成交工厂款均价，老客返单或二次询价时一眼对照，避免报价前后打架。
+          <h2 className="text-base font-semibold tracking-tight text-slate-950">历史报价与成交价速查</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            汇总历史 PI / CI 报价及已成交工厂款均价，老客返单或二次询价时一眼对照。
           </p>
         </div>
         <Button
           href={`/trade-documents/new?type=pi&customer=${customer.id}`}
           variant="secondary"
-          className="h-9 px-3 text-xs"
+          className="h-8 px-3 text-xs"
         >
           新建报价 PI
         </Button>
       </div>
       {panoramic.quoteHistory.length > 0 ? (
-        <div className={`mt-4 ${tableShellClassName}`}>
-          <table className="w-full min-w-[920px] text-left text-sm">
+        <div className={`mt-3 ${tableShellClassName}`}>
+          <table className="w-full min-w-[860px] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[11%]" />
+              <col className="w-[17%]" />
+              <col className="w-[14%]" />
+              <col className="w-[21%]" />
+              <col className="w-[8%]" />
+              <col className="w-[12%]" />
+              <col className="w-[9%]" />
+              <col className="w-[8%]" />
+            </colgroup>
             <thead className={tableHeadClassName}>
               <tr>
                 <th className="px-4 py-2.5 font-medium">日期</th>
                 <th className="px-4 py-2.5 font-medium">来源单据</th>
                 <th className="px-4 py-2.5 font-medium">款号 / 型号</th>
                 <th className="px-4 py-2.5 font-medium">品名描述</th>
-                <th className="px-4 py-2.5 text-right font-medium">数量</th>
-                <th className="px-4 py-2.5 text-right font-medium">报价 / 成交均价</th>
-                <th className="px-4 py-2.5 text-right font-medium">工厂目录参考价</th>
+                <th className="px-4 py-2.5 font-medium">数量</th>
+                <th className="px-4 py-2.5 font-medium">报价 / 均价</th>
+                <th className="px-4 py-2.5 font-medium">目录参考</th>
                 <th className="px-4 py-2.5 font-medium">状态</th>
               </tr>
             </thead>
             <tbody>
               {panoramic.quoteHistory.map((row) => (
                 <tr key={row.id} className={tableRowClassName}>
-                  <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">{formatDate(row.date)}</td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-slate-600 tabular-nums">{formatDate(row.date)}</td>
+                  <td className="truncate px-4 py-2.5">
                     <Link href={row.sourceHref} className="font-medium text-blue-700 hover:underline">
                       {row.source} · {row.sourceNo}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.5 font-semibold text-slate-900">{row.skuOrModel}</td>
-                  <td className="max-w-[240px] truncate px-4 py-2.5 text-slate-600" title={row.description}>
+                  <td className="truncate px-4 py-2.5 font-semibold text-slate-900" title={row.skuOrModel}>
+                    {row.skuOrModel}
+                  </td>
+                  <td className="truncate px-4 py-2.5 text-slate-600" title={row.description}>
                     {row.description}
                   </td>
-                  <td className="px-4 py-2.5 text-right whitespace-nowrap tabular-nums">{row.quantity}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-slate-950 whitespace-nowrap tabular-nums">
+                  <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">{row.quantity}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-950 whitespace-nowrap tabular-nums">
                     {row.unitPriceText}
                   </td>
-                  <td className="px-4 py-2.5 text-right text-slate-500 whitespace-nowrap tabular-nums">
+                  <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap tabular-nums">
                     {row.referenceCny !== null ? `¥${row.referenceCny}` : "-"}
                   </td>
                   <td className="px-4 py-2.5 whitespace-nowrap">
@@ -133,7 +155,7 @@ export default async function CustomerDetailPage({
           </table>
         </div>
       ) : (
-        <div className="mt-4">
+        <div className="mt-3">
           <EmptyState message="暂无关联的 PI/CI 报价或工厂货号成交记录。" />
         </div>
       )}
@@ -144,102 +166,105 @@ export default async function CustomerDetailPage({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-slate-950">历史订单列表</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            匹配规则：有联系方式时按联系方式匹配；没有联系方式时按客户名 + 国家/渠道匹配。
+          <h2 className="text-base font-semibold tracking-tight text-slate-950">历史订单列表</h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            点击订单号可就地速览明细、收款与单据链；匹配规则为联系方式优先，次选姓名 + 国家。
           </p>
         </div>
-        <Button href={`/orders/new?customer=${customer.id}`} className="h-9 px-3 text-xs">
+        <Button href={`/orders/new?customer=${customer.id}`} className="h-8 px-3 text-xs">
           新增订单
         </Button>
       </div>
       {ordersResult.data.length ? (
-        <div className={`mt-4 ${tableShellClassName}`}>
-          <table className="w-full min-w-[1500px] table-fixed text-left text-sm [&_td]:whitespace-nowrap">
+        <div className={`mt-3 ${tableShellClassName}`}>
+          <table className="w-full min-w-[960px] table-fixed text-left text-sm">
             <colgroup>
-              <col className="w-[90px]" />
-              <col className="w-[130px]" />
-              <col className="w-[100px]" />
-              <col className="w-[90px]" />
-              <col className="w-[80px]" />
-              <col className="w-[120px]" />
-              <col className="w-[100px]" />
-              <col className="w-[100px]" />
-              <col className="w-[100px]" />
-              <col className="w-[90px]" />
-              <col className="w-[130px]" />
-              <col className="w-[150px]" />
-              <col className="w-[100px]" />
-              <col className="w-[100px]" />
+              <col className="w-[14%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[13%]" />
+              <col className="w-[13%]" />
+              <col className="w-[16%]" />
+              <col className="w-[12%]" />
+              <col className="w-[8%]" />
             </colgroup>
             <thead className={tableHeadClassName}>
               <tr>
-                <th className="px-4 py-3 font-medium">订单日期</th>
-                <th className="px-4 py-3 font-medium">订单编号</th>
-                <th className="px-4 py-3 font-medium">国家/渠道</th>
-                <th className="px-4 py-3 font-medium">产品线</th>
-                <th className="px-4 py-3 text-right font-medium">数量</th>
-                <th className="px-4 py-3 text-right font-medium">销售额RMB</th>
-                <th className="px-4 py-3 font-medium">订单状态</th>
-                <th className="px-4 py-3 font-medium">付款状态</th>
-                <th className="px-4 py-3 font-medium">发货状态</th>
-                <th className="px-4 py-3 font-medium">物流方式</th>
-                <th className="px-4 py-3 font-medium">物流/快运公司</th>
-                <th className="px-4 py-3 font-medium">物流单号/货运单号</th>
-                <th className="px-4 py-3 font-medium">发货日期</th>
-                <th className="px-4 py-3 font-medium">取消/退款</th>
+                <th className="px-4 py-2.5 font-medium">订单编号 / 日期</th>
+                <th className="px-4 py-2.5 font-medium">国家 / 品类</th>
+                <th className="px-4 py-2.5 font-medium">金额 / 数量</th>
+                <th className="px-4 py-2.5 font-medium">付款状态</th>
+                <th className="px-4 py-2.5 font-medium">履约状态</th>
+                <th className="px-4 py-2.5 font-medium">物流信息</th>
+                <th className="px-4 py-2.5 font-medium">外贸单据</th>
+                <th className="px-4 py-2.5 text-right font-medium">操作</th>
               </tr>
             </thead>
             <tbody>
-              {ordersResult.data.map((order) => (
-                <tr key={order.id} className={tableRowClassName}>
-                  <td className="px-4 py-3 tabular-nums">{formatDate(order.order_date)}</td>
-                  <td className="truncate px-4 py-3 font-medium" title={order.order_no}>
-                    <Link href={`/orders/${order.id}/edit`} className="text-blue-700 hover:underline">
-                      {order.order_no}
-                    </Link>
-                  </td>
-                  <td className="truncate px-4 py-3" title={order.country ?? ""}>
-                    {order.country ?? "-"}
-                  </td>
-                  <td className="truncate px-4 py-3" title={order.product_line ?? ""}>
-                    {order.product_line ?? "-"}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatNumber(order.quantity)}</td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums">
-                    {formatRmb(Number(order.sales_amount_rmb ?? 0))}
-                  </td>
-                  <td className="px-4 py-3">{order.order_status}</td>
-                  <td className="px-4 py-3">
-                    {formatPaymentStatus(
-                      order.payment_status,
-                      Number(order.deposit_amount_rmb ?? 0),
-                      order.payment_currency
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <ShippingStatusBadge value={order.shipping_status} />
-                  </td>
-                  <td className="truncate px-4 py-3" title={order.shipping_method ?? ""}>
-                    {order.shipping_method ?? "-"}
-                  </td>
-                  <td className="truncate px-4 py-3" title={order.shipping_company ?? ""}>
-                    {order.shipping_company ?? "-"}
-                  </td>
-                  <td className="truncate px-4 py-3" title={order.tracking_no ?? ""}>
-                    {order.tracking_no ?? "-"}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums">{formatDate(order.shipping_date)}</td>
-                  <td className="px-4 py-3">
-                    {order.is_refund_or_cancelled ? <Badge tone="danger">取消/退款</Badge> : "-"}
-                  </td>
-                </tr>
-              ))}
+              {ordersResult.data.map((order) => {
+                const linkedDocs = docsByOrder.get(order.id) ?? [];
+                const logisticsHeadline = [order.shipping_method, order.shipping_company].filter(Boolean).join(" · ");
+                return (
+                  <tr key={order.id} className={tableRowClassName}>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <OrderQuickTrigger
+                          orderId={order.id}
+                          orderNo={order.order_no}
+                          isCancelled={order.is_refund_or_cancelled}
+                          legacyOrderNo={order.legacy_order_no}
+                        />
+                        {order.is_refund_or_cancelled ? <Badge tone="danger">取消</Badge> : null}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-400 tabular-nums">{formatDate(order.order_date)}</div>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="truncate text-slate-800">{order.country ?? "-"}</div>
+                      <div className="mt-0.5 truncate text-xs text-slate-500">{order.product_line ?? "-"}</div>
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums">
+                      <div className={`font-semibold ${order.is_refund_or_cancelled ? "text-slate-400 line-through" : "text-slate-950"}`}>
+                        {formatRmb(Number(order.sales_amount_rmb ?? 0))}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-500">{formatNumber(order.quantity)} 件</div>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="truncate text-slate-800">
+                        {formatPaymentStatus(order.payment_status, Number(order.deposit_amount_rmb ?? 0))}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-500">{formatPaymentCurrency(order.payment_currency) || "\u00a0"}</div>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <ShippingStatusBadge value={order.shipping_status} />
+                      {order.shipping_date ? (
+                        <div className="mt-1 text-xs text-slate-500 tabular-nums">{formatDate(order.shipping_date)}</div>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-2.5" title={[logisticsHeadline, order.tracking_no].filter(Boolean).join(" / ")}>
+                      <div className="truncate text-slate-800">{logisticsHeadline || "-"}</div>
+                      {order.tracking_no ? (
+                        <div className="group/copy mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                          <span className="truncate font-mono">{order.tracking_no}</span>
+                          <CopyInlineButton value={order.tracking_no} label="复制单号" />
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <OrderDocsCell orderId={order.id} docs={linkedDocs} />
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-7 px-2.5 text-xs">
+                        编辑
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       ) : (
-        <div className="mt-4">
+        <div className="mt-3">
           <EmptyState message="暂无匹配订单" />
         </div>
       )}
@@ -249,7 +274,7 @@ export default async function CustomerDetailPage({
   const assetsPanel = (
     <div className="grid gap-5 lg:grid-cols-2">
       <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold tracking-tight text-slate-950">
               关联外贸单据（{panoramic.tradeDocuments.length}）
@@ -258,59 +283,91 @@ export default async function CustomerDetailPage({
               包含关联订单的及按客户名称/联系方式匹配到的 PI、CI 和装箱单（含未成单 PI）。
             </p>
           </div>
-          <Button
-            href={`/trade-documents/new?type=pi&customer=${customer.id}`}
-            variant="secondary"
-            className="h-8 shrink-0 px-3 text-xs"
-          >
-            制作 PI
-          </Button>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              href={`/trade-documents/new?type=pi&customer=${customer.id}`}
+              variant="secondary"
+              className="h-7 shrink-0 px-2.5 text-xs"
+            >
+              + PI
+            </Button>
+            <Button
+              href={`/trade-documents/new?type=ci&customer=${customer.id}`}
+              variant="secondary"
+              className="h-7 shrink-0 px-2.5 text-xs"
+            >
+              + CI
+            </Button>
+            <Button
+              href={`/trade-documents/new?type=packing&customer=${customer.id}`}
+              variant="secondary"
+              className="h-7 shrink-0 px-2.5 text-xs"
+            >
+              + 装箱单
+            </Button>
+          </div>
         </div>
         {panoramic.tradeDocuments.length > 0 ? (
           <ul className="mt-3 divide-y divide-slate-200/70 rounded-xl border border-slate-200/80 bg-white px-3">
-            {panoramic.tradeDocuments.slice(0, 10).map((doc) => (
-              <li
-                key={doc.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-              >
-                <div className="min-w-0">
-                  <Link
-                    href={`/trade-documents/${doc.id}`}
-                    className="font-semibold text-blue-700 hover:underline"
-                  >
-                    {doc.document_no}
-                  </Link>
-                  <span className="ml-2 text-xs text-slate-500">
-                    {DOCUMENT_TYPES[doc.document_type]} · {formatDate(doc.document_date)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge
-                    tone={
-                      doc.status === "issued"
-                        ? "success"
-                        : doc.status === "void"
-                          ? "danger"
-                          : "neutral"
-                    }
-                  >
-                    {doc.status === "issued"
-                      ? `已出具 v${doc.current_version}`
-                      : doc.status === "void"
-                        ? "已作废"
-                        : "草稿"}
-                  </Badge>
-                  {doc.document_type === "pi" && doc.status !== "void" && !doc.order_id ? (
+            {panoramic.tradeDocuments.slice(0, 12).map((doc) => {
+              const isConverted = Boolean(doc.order_id) || convertedPiIds.has(doc.id);
+              const pdfHref = tradeDocPdfHref({
+                id: doc.id,
+                status: doc.status,
+                current_version: doc.current_version,
+              });
+              return (
+                <li
+                  key={doc.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+                >
+                  <div className="min-w-0">
                     <Link
-                      href={`/orders/new?fromDoc=${doc.id}`}
-                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                      href={`/trade-documents/${doc.id}`}
+                      className="font-mono font-semibold text-blue-700 hover:underline"
                     >
-                      转正式订单
+                      {doc.document_no}
                     </Link>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                    <span className="ml-2 text-xs text-slate-500">
+                      {DOCUMENT_TYPES[doc.document_type]} · {formatDate(doc.document_date)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      tone={
+                        doc.status === "issued"
+                          ? "success"
+                          : doc.status === "void"
+                            ? "danger"
+                            : "neutral"
+                      }
+                    >
+                      {doc.status === "issued"
+                        ? `v${doc.current_version}`
+                        : doc.status === "void"
+                          ? "作废"
+                          : "草稿"}
+                    </Badge>
+                    <a
+                      href={pdfHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      PDF
+                    </a>
+                    {doc.document_type === "pi" && doc.status !== "void" && !isConverted ? (
+                      <Link
+                        href={`/orders/new?fromDoc=${doc.id}`}
+                        className="inline-flex h-6 items-center rounded border border-emerald-200 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        转订单
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <div className="mt-3">
@@ -325,8 +382,8 @@ export default async function CustomerDetailPage({
             <h2 className="text-base font-semibold tracking-tight text-slate-950">
               已发手册链接（{panoramic.shareLinks.length}）
             </h2>
-            <Button href="/catalog?module=catalog" variant="secondary" className="h-8 px-3 text-xs">
-              去产品手册发册
+            <Button href={`/catalog/shares?customer=${customer.id}`} variant="secondary" className="h-8 px-3 text-xs">
+              制作客户画册
             </Button>
           </div>
           {panoramic.shareLinks.length > 0 ? (
@@ -374,7 +431,7 @@ export default async function CustomerDetailPage({
                   key={sku.orderCode}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-2xs"
                 >
-                  <strong className="text-slate-900">{sku.orderCode}</strong>
+                  <strong className="font-mono text-slate-900">#{sku.orderCode}</strong>
                   <span className="ml-1.5 text-slate-500 tabular-nums">
                     {sku.totalQty} 件 · {formatRmb(sku.totalSalesRmb)}
                   </span>
@@ -400,7 +457,37 @@ export default async function CustomerDetailPage({
             ? "意向客户（尚未下首单）：下首单后将按联系方式自动合并转正，保留全部跟进记录与单据。"
             : "客户全景档案：跟进时间线、历史报价/成交价、关联外贸单据、分享手册与历史订单。"
         }
+        actions={
+          <>
+            <Button href={`/orders/new?customer=${customer.id}`}>新增订单</Button>
+            <Button href={`/trade-documents/new?type=pi&customer=${customer.id}`} variant="secondary">
+              制作 PI
+            </Button>
+            {catalogEnabled() ? (
+              <Button href={`/catalog/shares?customer=${customer.id}`} variant="secondary">
+                制作客户画册
+              </Button>
+            ) : null}
+            {waHref ? (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
+              >
+                WhatsApp
+              </a>
+            ) : null}
+            <Button href={`/customers/${customer.id}/edit`} variant="secondary">
+              编辑资料
+            </Button>
+            <Button href="/customers" variant="ghost">
+              返回列表
+            </Button>
+          </>
+        }
       />
+
       <StatusNote
         configured={customerResult.configured}
         error={customerResult.error ?? ordersResult.error ?? followupsResult.error}
@@ -427,83 +514,124 @@ export default async function CustomerDetailPage({
         </div>
       ) : null}
 
-      <div className="mb-5 flex flex-wrap items-center gap-2.5">
-        <Button href={`/orders/new?customer=${customer.id}`}>新增订单</Button>
-        <Button href={`/trade-documents/new?type=pi&customer=${customer.id}`} variant="secondary">
-          制作 PI
-        </Button>
-        {catalogEnabled() && <Button href={`/catalog?module=catalog&customer=${customer.id}`} variant="secondary">制作客户画册</Button>}
-        {waHref ? (
-          <a
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-10 items-center justify-center rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
-          >
-            WhatsApp 直聊
-          </a>
-        ) : null}
-        <Button href={`/customers/${customer.id}/edit`} variant="secondary">
-          编辑资料 / 默认单据
-        </Button>
-        <Button href="/customers" variant="ghost">
-          返回客户列表
-        </Button>
-        {isProspect ? <Badge tone="info">意向未成单</Badge> : null}
-        {due.status === "overdue" ? <Badge tone="danger">{due.label}</Badge> : null}
-        {due.status === "today" ? <Badge tone="warning">{due.label}</Badge> : null}
-      </div>
+      {/* Compact KPI Strip */}
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
+          <div className="text-xs text-slate-500">历史销售额</div>
+          <div className="mt-1 text-xl font-bold text-slate-950 tabular-nums">
+            {formatRmb(Number(customer.total_sales_rmb ?? 0))}
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            {formatNumber(customer.total_orders)} 单 · {formatNumber(customer.total_quantity)} 件
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
+          <div className="text-xs text-slate-500">客户分层与复购</div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className="text-base font-bold text-slate-950">{customer.customer_value_level}</span>
+            <Badge tone={isProspect ? "info" : "success"}>
+              {isProspect ? "意向未成单" : customer.repurchase_status}
+            </Badge>
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500">{customer.repurchase_potential}</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
+          <div className="text-xs text-slate-500">下单节奏</div>
+          <div className="mt-1 text-base font-bold text-slate-950 tabular-nums">
+            最近 {formatDate(customer.last_order_date)}
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+            首单 {formatDate(customer.first_order_date)}
+            {customer.days_since_last_order != null ? ` · 距今 ${customer.days_since_last_order} 天` : ""}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
+          <div className="text-xs text-slate-500">跟进提醒</div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <Badge
+              tone={
+                customer.follow_priority === "优先跟进"
+                  ? "danger"
+                  : customer.follow_priority === "可跟进"
+                    ? "warning"
+                    : "neutral"
+              }
+            >
+              {isProspect ? "意向跟进" : customer.follow_priority}
+            </Badge>
+            {due.status !== "none" ? (
+              <Badge tone={due.status === "overdue" ? "danger" : due.status === "today" ? "warning" : "info"}>
+                {due.label}
+              </Badge>
+            ) : null}
+          </div>
+          <div className="mt-0.5 truncate text-xs text-slate-500" title={customer.follow_suggestion ?? ""}>
+            {customer.next_follow_date
+              ? `下次 ${formatDate(customer.next_follow_date)}`
+              : customer.follow_suggestion || "暂无下次提醒"}
+          </div>
+        </div>
+      </section>
 
-      <section className="grid gap-5 lg:grid-cols-3">
-        <InfoPanel
-          title="基础信息与默认单据"
-          items={[
-            ["联系方式", customer.contact ?? "-"],
-            ["国家/渠道", customer.country ?? "-"],
-            ["主要产品线", customer.main_product_line ?? "-"],
-            ["默认单据抬头", customer.default_buyer_name ?? "-"],
-            ["默认收货地址", customer.default_buyer_address ?? "-"],
-            [
-              "默认币种 / 条款",
-              [customer.default_currency, customer.default_incoterm, customer.default_payment_terms]
+      {/* Compact Two-Column Key-Value Profile Summary */}
+      <section className="mt-3 grid gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-4 text-xs shadow-xs lg:grid-cols-2">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          <div>
+            <dt className="text-slate-400">联系方式</dt>
+            <dd className="group/copy mt-0.5 flex items-center gap-1 font-medium text-slate-900">
+              <span className="truncate">{customer.contact ?? "-"}</span>
+              {customer.contact ? <CopyInlineButton value={customer.contact} label="复制联系方式" /> : null}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">国家 / 渠道</dt>
+            <dd className="mt-0.5 font-medium text-slate-900">{customer.country ?? "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">主要产品线</dt>
+            <dd className="mt-0.5 font-medium text-slate-900">{customer.main_product_line ?? "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">默认单据抬头</dt>
+            <dd className="mt-0.5 truncate font-medium text-slate-900" title={customer.default_buyer_name ?? ""}>
+              {customer.default_buyer_name ?? "-"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">默认币种 / 条款</dt>
+            <dd className="mt-0.5 font-medium text-slate-900">
+              {[customer.default_currency, customer.default_incoterm, customer.default_payment_terms]
                 .filter(Boolean)
-                .join(" · ") || "-",
-            ],
-          ]}
-        />
-        <InfoPanel
-          title="自动统计"
-          items={[
-            [
-              "首单 / 最近下单",
-              `${formatDate(customer.first_order_date)} / ${formatDate(customer.last_order_date)}`,
-            ],
-            ["历史订单数", formatNumber(customer.total_orders)],
-            ["历史购买总数量", formatNumber(customer.total_quantity)],
-            ["历史销售额RMB", formatRmb(Number(customer.total_sales_rmb ?? 0))],
-            ["复购状态", isProspect ? "意向未成单" : customer.repurchase_status],
-            [
-              "价值等级 / 复购潜力",
-              `${customer.customer_value_level} · ${customer.repurchase_potential}`,
-            ],
-          ]}
-        />
-        <InfoPanel
-          title="最新跟进状态"
-          items={[
-            ["跟进优先级", isProspect ? "意向跟进" : customer.follow_priority],
-            ["建议跟进动作", customer.follow_suggestion ?? "-"],
-            ["最后跟进日期", formatDate(customer.last_follow_date)],
-            ["最后跟进结果", customer.last_follow_result ?? "-"],
-            [
-              "下次联系日期",
-              customer.next_follow_date
-                ? `${formatDate(customer.next_follow_date)}${due.label ? `（${due.label}）` : ""}`
-                : "-",
-            ],
-            ["备注", customer.remark ?? "-"],
-          ]}
-        />
+                .join(" · ") || "-"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">默认收货地址</dt>
+            <dd className="mt-0.5 truncate font-medium text-slate-900" title={customer.default_buyer_address ?? ""}>
+              {customer.default_buyer_address ?? "-"}
+            </dd>
+          </div>
+        </dl>
+
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+          <div>
+            <dt className="text-slate-400">最后跟进</dt>
+            <dd className="mt-0.5 font-medium text-slate-900">
+              {formatDate(customer.last_follow_date)}
+              {customer.last_follow_result ? ` · ${customer.last_follow_result}` : ""}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">建议跟进动作</dt>
+            <dd className="mt-0.5 truncate font-medium text-slate-900" title={customer.follow_suggestion ?? ""}>
+              {customer.follow_suggestion ?? "-"}
+            </dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-slate-400">客户备注</dt>
+            <dd className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-slate-700">{customer.remark ?? "-"}</dd>
+          </div>
+        </dl>
       </section>
 
       <CustomerPanoramicTabs
@@ -527,30 +655,8 @@ export default async function CustomerDetailPage({
   );
 }
 
-function InfoPanel({ title, items }: { title: string; items: Array<[string, string]> }) {
-  return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70 transition duration-200 hover:shadow-md hover:shadow-slate-200/70">
-      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-      <div className="mt-4 space-y-2.5">
-        {items.map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2">
-            <div className="text-xs text-slate-500">{label}</div>
-            <div className="mt-0.5 text-sm font-medium text-slate-950 break-words">{value}</div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function formatPaymentStatus(
-  paymentStatus: string,
-  depositAmount: number,
-  paymentCurrency?: string | null
-) {
-  const status =
-    paymentStatus === "定金"
-      ? `定金 ${depositAmount > 0 ? formatRmb(depositAmount) : ""}`.trim()
-      : "已付全款";
-  return paymentCurrency ? `${status} / ${formatPaymentCurrency(paymentCurrency)}` : status;
+function formatPaymentStatus(paymentStatus: string, depositAmount: number) {
+  return paymentStatus === "定金"
+    ? `定金 ${depositAmount > 0 ? formatRmb(depositAmount) : ""}`.trim()
+    : "已付全款";
 }

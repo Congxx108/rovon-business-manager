@@ -251,16 +251,11 @@ body {
 }
 
 .order-list-table {
-  --order-action-width: 176px;
-  min-width: 1338px;
+  min-width: 1220px;
 }
 
 .order-list-table :is(th, td) {
-  padding-inline: 12px;
-}
-
-.order-list-action-col {
-  width: var(--order-action-width);
+  padding-inline: 16px;
 }
 
 .order-list-table th {

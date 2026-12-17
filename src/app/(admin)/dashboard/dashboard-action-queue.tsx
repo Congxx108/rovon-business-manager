@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
 import { MarkShippedForm } from "@/components/mark-shipped-form";
+import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { Badge, Button, tableHeadClassName, tableRowClassName, tableShellClassName } from "@/components/ui";
@@ -27,6 +29,7 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
         ? "shipping"
         : "follow";
   const [activeTab, setActiveTab] = useState<QueueTab>(defaultTab);
+  const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
 
   const tabs: Array<{ key: QueueTab; label: string; count: number; badgeTone?: "danger" | "warning" | "info" }> = [
     {
@@ -93,7 +96,7 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
           {activeTab === "balance" ? (
             <>
-              <span>
+              <span className="tabular-nums">
                 已收定金 <strong className="text-slate-900">{formatRmb(data.pendingBalance.depositTotal)}</strong> · 应收尾款{" "}
                 <strong className="text-rose-700">{formatRmb(data.pendingBalance.balanceTotal)}</strong>
               </span>
@@ -103,18 +106,18 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
             </>
           ) : activeTab === "shipping" ? (
             <>
-              <span>
+              <span className="tabular-nums">
                 待发 <strong className="text-slate-900">{formatNumber(data.pendingShipping.quantityTotal)}</strong> 件 · 总额{" "}
                 <strong className="text-slate-900">{formatRmb(data.pendingShipping.salesTotal)}</strong>（已结清{" "}
                 <strong className="text-emerald-700">{formatNumber(data.pendingShipping.readyCount)}</strong> 笔）
               </span>
-              <Button href="/orders?pendingShipping=1" variant="warning" className="h-8 px-3 text-xs">
+              <Button href="/orders?pendingShipping=1" variant="secondary" className="h-8 px-3 text-xs">
                 查看全部待发货
               </Button>
             </>
           ) : (
             <>
-              <span>
+              <span className="tabular-nums">
                 到期/逾期提醒 <strong className="text-amber-800">{formatNumber(data.dueFollowCustomers.length)}</strong> 位
               </span>
               <Button href="/customers?dueOnly=1" variant="secondary" className="h-8 px-3 text-xs">
@@ -134,16 +137,25 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
             </div>
           ) : null}
           <div className={tableShellClassName}>
-            <table className="w-full min-w-[820px] text-left text-sm">
+            <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+              <colgroup>
+                <col className="w-[15%]" />
+                <col className="w-[21%]" />
+                <col className="w-[13%]" />
+                <col className="w-[14%]" />
+                <col className="w-[12%]" />
+                <col className="w-[11%]" />
+                <col className="w-[14%]" />
+              </colgroup>
               <thead className={tableHeadClassName}>
                 <tr>
-                  <th className="px-3.5 py-2.5 font-medium">订单 / 日期</th>
-                  <th className="px-3.5 py-2.5 font-medium">客户 / 国家</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">订单总额</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">已收</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">应收尾款</th>
-                  <th className="px-3.5 py-2.5 font-medium">发货状态</th>
-                  <th className="px-3.5 py-2.5 font-medium">快捷操作</th>
+                  <th className="px-4 py-2.5 font-medium">订单 / 日期</th>
+                  <th className="px-4 py-2.5 font-medium">客户 / 国家</th>
+                  <th className="px-4 py-2.5 font-medium">订单总额</th>
+                  <th className="px-4 py-2.5 font-medium">已收金额</th>
+                  <th className="px-4 py-2.5 font-medium">应收尾款</th>
+                  <th className="px-4 py-2.5 font-medium">发货状态</th>
+                  <th className="px-4 py-2.5 text-right font-medium">快捷操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,37 +167,41 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                         key={order.id}
                         className={`${tableRowClassName} ${balance.isShippedUnpaid ? "bg-rose-50/60" : ""}`}
                       >
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          <Link href={`/orders/${order.id}/edit`} className="font-semibold text-blue-700 hover:underline">
-                            {order.order_no}
-                          </Link>
-                          <div className="text-xs text-slate-500 tabular-nums">{formatDate(order.order_date)}</div>
+                        <td className="px-4 py-2.5">
+                          <OrderQuickTrigger
+                            orderId={order.id}
+                            orderNo={order.order_no}
+                            isCancelled={false}
+                          />
+                          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">{formatDate(order.order_date)}</div>
                         </td>
-                        <td className="px-3.5 py-2.5">
-                          <div className="max-w-[200px] truncate font-medium text-slate-900" title={order.customer_name ?? ""}>
+                        <td className="px-4 py-2.5">
+                          <div className="truncate font-medium text-slate-900" title={order.customer_name ?? ""}>
                             {order.customer_name}
                           </div>
-                          <div className="text-xs text-slate-500">{order.country ?? "-"}</div>
+                          <div className="mt-0.5 truncate text-xs text-slate-500">{order.country ?? "-"}</div>
                         </td>
-                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap tabular-nums">{formatRmb(balance.effectiveSales)}</td>
-                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap tabular-nums">
+                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-800">
+                          {formatRmb(balance.effectiveSales)}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-700">
                           {formatRmb(balance.paidRmb)}
                           {order.payment_currency ? (
                             <span className="ml-1 text-xs text-slate-500">/{formatPaymentCurrency(order.payment_currency)}</span>
                           ) : null}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-semibold text-rose-700 whitespace-nowrap tabular-nums">
+                        <td className="px-4 py-2.5 font-semibold text-rose-700 whitespace-nowrap tabular-nums">
                           {formatRmb(balance.balanceRmb)}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
                           {balance.isShippedUnpaid ? (
                             <Badge tone="danger">已发未清</Badge>
                           ) : (
                             <ShippingStatusBadge value={order.shipping_status} />
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
                             <RecordPaymentForm
                               key={order.updated_at}
                               orderId={order.id}
@@ -224,16 +240,25 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
 
       {activeTab === "shipping" ? (
         <div className={`mt-3 ${tableShellClassName}`}>
-          <table className="w-full min-w-[820px] text-left text-sm">
+          <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[15%]" />
+              <col className="w-[20%]" />
+              <col className="w-[14%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[11%]" />
+              <col className="w-[16%]" />
+            </colgroup>
             <thead className={tableHeadClassName}>
               <tr>
-                <th className="px-3.5 py-2.5 font-medium">订单 / 日期</th>
-                <th className="px-3.5 py-2.5 font-medium">客户 / 国家</th>
-                <th className="px-3.5 py-2.5 font-medium">产品线 / 数量</th>
-                <th className="px-3.5 py-2.5 text-right font-medium">销售额</th>
-                <th className="px-3.5 py-2.5 font-medium">收款</th>
-                <th className="px-3.5 py-2.5 font-medium">发货状态</th>
-                <th className="px-3.5 py-2.5 font-medium">快捷操作</th>
+                <th className="px-4 py-2.5 font-medium">订单 / 日期</th>
+                <th className="px-4 py-2.5 font-medium">客户 / 国家</th>
+                <th className="px-4 py-2.5 font-medium">品类 / 数量</th>
+                <th className="px-4 py-2.5 font-medium">销售额</th>
+                <th className="px-4 py-2.5 font-medium">收款状态</th>
+                <th className="px-4 py-2.5 font-medium">发货状态</th>
+                <th className="px-4 py-2.5 text-right font-medium">快捷操作</th>
               </tr>
             </thead>
             <tbody>
@@ -242,37 +267,39 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                   const balance = computeOrderBalance(order);
                   return (
                     <tr key={order.id} className={tableRowClassName}>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <Link href={`/orders/${order.id}/edit`} className="font-semibold text-blue-700 hover:underline">
-                          {order.order_no}
-                        </Link>
-                        <div className="text-xs text-slate-500 tabular-nums">{formatDate(order.order_date)}</div>
+                      <td className="px-4 py-2.5">
+                        <OrderQuickTrigger
+                          orderId={order.id}
+                          orderNo={order.order_no}
+                          isCancelled={false}
+                        />
+                        <div className="mt-0.5 text-xs text-slate-500 tabular-nums">{formatDate(order.order_date)}</div>
                       </td>
-                      <td className="px-3.5 py-2.5">
-                        <div className="max-w-[200px] truncate font-medium text-slate-900" title={order.customer_name ?? ""}>
+                      <td className="px-4 py-2.5">
+                        <div className="truncate font-medium text-slate-900" title={order.customer_name ?? ""}>
                           {order.customer_name}
                         </div>
-                        <div className="text-xs text-slate-500">{order.country ?? "-"}</div>
+                        <div className="mt-0.5 truncate text-xs text-slate-500">{order.country ?? "-"}</div>
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <td className="px-4 py-2.5 whitespace-nowrap">
                         <span className="font-medium text-slate-800">{order.product_line ?? "-"}</span>
                         <span className="ml-1.5 text-xs text-slate-500 tabular-nums">× {formatNumber(order.quantity)}</span>
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-medium whitespace-nowrap tabular-nums">
+                      <td className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
                         {formatRmb(Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0))}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <td className="px-4 py-2.5 whitespace-nowrap">
                         {balance.isPendingBalance ? (
                           <Badge tone="warning">待收 {formatRmb(balance.balanceRmb)}</Badge>
                         ) : (
                           <Badge tone="success">已结清</Badge>
                         )}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
+                      <td className="px-4 py-2.5 whitespace-nowrap">
                         <ShippingStatusBadge value={order.shipping_status} />
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {balance.isPendingBalance ? (
                             <RecordPaymentForm
                               key={order.updated_at}
@@ -337,10 +364,11 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
               {data.dueFollowCustomers.slice(0, 6).map((c) => {
                 const due = classifyFollowDue(c.next_follow_date);
                 return (
-                  <Link
+                  <button
                     key={c.id}
-                    href={`/customers/${c.id}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3 py-2 text-xs transition hover:border-blue-300 hover:bg-white"
+                    type="button"
+                    onClick={() => setQuickCustomer({ id: c.id, name: c.name })}
+                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3 py-2 text-left text-xs transition hover:border-blue-300 hover:bg-white"
                   >
                     <div className="min-w-0">
                       <div className="truncate font-semibold text-slate-950">{c.name}</div>
@@ -351,22 +379,32 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                     <Badge tone={due.status === "overdue" ? "danger" : due.status === "today" ? "warning" : "info"}>
                       {due.label}
                     </Badge>
-                  </Link>
+                  </button>
                 );
               })}
             </div>
           ) : null}
 
           <div className={tableShellClassName}>
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[860px] table-fixed text-left text-sm">
+              <colgroup>
+                <col className="w-[21%]" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
+                <col className="w-[13%]" />
+                <col className="w-[11%]" />
+                <col className="w-[17%]" />
+                <col className="w-[12%]" />
+              </colgroup>
               <thead className={tableHeadClassName}>
                 <tr>
-                  <th className="px-3.5 py-2.5 font-medium">客户 / 国家</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">历史销售额</th>
-                  <th className="px-3.5 py-2.5 font-medium">最近下单</th>
-                  <th className="px-3.5 py-2.5 font-medium">下次联系</th>
-                  <th className="px-3.5 py-2.5 font-medium">优先级</th>
-                  <th className="px-3.5 py-2.5 font-medium">建议动作</th>
+                  <th className="px-4 py-2.5 font-medium">客户 / 国家</th>
+                  <th className="px-4 py-2.5 font-medium">历史销售额</th>
+                  <th className="px-4 py-2.5 font-medium">最近下单</th>
+                  <th className="px-4 py-2.5 font-medium">下次联系</th>
+                  <th className="px-4 py-2.5 font-medium">优先级</th>
+                  <th className="px-4 py-2.5 font-medium">建议动作</th>
+                  <th className="px-4 py-2.5 text-right font-medium">快捷操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -375,22 +413,22 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                     const due = classifyFollowDue(customer.next_follow_date);
                     return (
                       <tr key={customer.id} className={tableRowClassName}>
-                        <td className="px-3.5 py-2.5">
-                          <Link href={`/customers/${customer.id}`} className="font-semibold text-blue-700 hover:underline">
+                        <td className="px-4 py-2.5">
+                          <Link href={`/customers/${customer.id}`} className="block truncate font-semibold text-slate-950 hover:text-blue-700 hover:underline">
                             {customer.name}
                           </Link>
-                          <div className="text-xs text-slate-500">{customer.country ?? "-"}</div>
+                          <div className="mt-0.5 truncate text-xs text-slate-500">{customer.country ?? "-"}</div>
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-medium whitespace-nowrap tabular-nums">
+                        <td className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
                           {formatRmb(Number(customer.total_sales_rmb ?? 0))}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap tabular-nums">
-                          <div>{formatDate(customer.last_order_date)}</div>
+                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                          <div className="text-slate-800">{formatDate(customer.last_order_date)}</div>
                           {customer.days_since_last_order != null ? (
                             <div className="text-xs text-slate-500">距今 {customer.days_since_last_order} 天</div>
                           ) : null}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap tabular-nums">
+                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
                           {due.status === "overdue" ? (
                             <Badge tone="danger">{due.label}</Badge>
                           ) : due.status === "today" ? (
@@ -398,21 +436,30 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                           ) : due.status === "soon" ? (
                             <Badge tone="info">{due.label}</Badge>
                           ) : (
-                            formatDate(customer.next_follow_date)
+                            <span className="text-slate-600">{formatDate(customer.next_follow_date)}</span>
                           )}
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
                           <PriorityBadge value={customer.follow_priority} />
                         </td>
-                        <td className="max-w-[220px] truncate px-3.5 py-2.5 text-slate-600" title={customer.follow_suggestion ?? ""}>
+                        <td className="truncate px-4 py-2.5 text-slate-600" title={customer.follow_suggestion ?? ""}>
                           {customer.follow_suggestion ?? "-"}
+                        </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setQuickCustomer({ id: customer.id, name: customer.name })}
+                            className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
+                          >
+                            速览 / 跟进
+                          </button>
                         </td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td className="px-4 py-8 text-center text-slate-500" colSpan={6}>
+                    <td className="px-4 py-8 text-center text-slate-500" colSpan={7}>
                       暂无需要跟进的客户
                     </td>
                   </tr>
@@ -422,6 +469,13 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
           </div>
         </div>
       ) : null}
+
+      <CustomerQuickDrawer
+        key={quickCustomer?.id ?? "closed"}
+        customerId={quickCustomer?.id ?? null}
+        initialName={quickCustomer?.name}
+        onClose={() => setQuickCustomer(null)}
+      />
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
   CheckCircle2,
+  Eye,
   FileText,
   Inbox,
   RefreshCw,
@@ -12,6 +13,8 @@ import {
   ShoppingCart,
   Trash2,
 } from "lucide-react";
+import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
+import { OrderQuickDrawer } from "@/components/order-quick-drawer";
 import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 import { catalogApi, jsonBody } from "./catalog-client-helpers";
 
@@ -99,6 +102,8 @@ export function CatalogInquiriesPanel({
   const [search, setSearch] = useState("");
   const [workingId, setWorkingId] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [quickOrderId, setQuickOrderId] = useState<string | null>(null);
 
   const counts = useMemo(() => {
     const out = { all: inquiries.length, new: 0, quoted: 0, ordered: 0, archived: 0 };
@@ -305,9 +310,13 @@ export function CatalogInquiriesPanel({
                         <span>
                           客户：
                           {row.customerId ? (
-                            <Link href={`/customers/${row.customerId}`} className="font-medium text-blue-700 underline underline-offset-2">
+                            <button
+                              type="button"
+                              onClick={() => setQuickCustomer({ id: row.customerId!, name: row.customerLabel })}
+                              className="cursor-pointer font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900"
+                            >
                               {row.customerLabel}
-                            </Link>
+                            </button>
                           ) : (
                             <strong className="font-medium text-slate-800">{row.customerLabel}</strong>
                           )}
@@ -377,34 +386,49 @@ export function CatalogInquiriesPanel({
                 {/* Actions bar */}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(row.id)}`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0f274a] px-3 text-xs font-semibold text-white transition hover:bg-[#173a6e]"
-                    >
-                      <FileText className="size-3.5" />
-                      一键生成 PI
-                    </Link>
-                    <Link
-                      href={`/orders/new?fromInquiry=${encodeURIComponent(row.id)}`}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
-                    >
-                      <ShoppingCart className="size-3.5" />
-                      一键录订单
-                    </Link>
-                    {row.linkedPiId && (
+                    {row.linkedPiId ? (
                       <Link
                         href={`/trade-documents/${row.linkedPiId}`}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0f274a] px-3 text-xs font-semibold text-white transition hover:bg-[#173a6e]"
                       >
-                        查看关联 PI
+                        <FileText className="size-3.5" />
+                        查看已生成 PI
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(row.id)}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0f274a] px-3 text-xs font-semibold text-white transition hover:bg-[#173a6e]"
+                      >
+                        <FileText className="size-3.5" />
+                        一键生成 PI
                       </Link>
                     )}
-                    {row.linkedOrderId && (
-                      <Link
-                        href={`/orders/${row.linkedOrderId}/edit`}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+
+                    {row.linkedOrderId ? (
+                      <button
+                        type="button"
+                        onClick={() => setQuickOrderId(row.linkedOrderId)}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100"
                       >
-                        查看关联订单
+                        <Eye className="size-3.5" />
+                        速览关联订单
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/orders/new?fromInquiry=${encodeURIComponent(row.id)}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
+                      >
+                        <ShoppingCart className="size-3.5" />
+                        一键录订单
+                      </Link>
+                    )}
+
+                    {row.linkedPiId && (
+                      <Link
+                        href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(row.id)}`}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        另建新 PI
                       </Link>
                     )}
                   </div>
@@ -457,6 +481,18 @@ export function CatalogInquiriesPanel({
           })}
         </div>
       )}
+
+      <CustomerQuickDrawer
+        key={quickCustomer?.id ?? "closed"}
+        customerId={quickCustomer?.id ?? null}
+        initialName={quickCustomer?.name}
+        onClose={() => setQuickCustomer(null)}
+      />
+      <OrderQuickDrawer
+        key={quickOrderId ?? "closed"}
+        orderId={quickOrderId}
+        onClose={() => setQuickOrderId(null)}
+      />
     </section>
   );
 }

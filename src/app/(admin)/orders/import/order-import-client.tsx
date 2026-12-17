@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { FileSpreadsheet, UploadCloud } from "lucide-react";
 import { getOrderImportPreviewAction, importOrdersAction, type OrderImportPreviewState, type OrderImportState } from "@/app/(admin)/orders/import/actions";
 import {
   ORDER_CSV_FIELD_ALIASES,
@@ -18,6 +19,9 @@ export function OrderImportClient() {
   const [parseResult, setParseResult] = useState<CsvParseResult | null>(null);
   const [importPreview, setImportPreview] = useState<OrderImportPreviewState>({ existingOrderNos: [] });
   const [fileError, setFileError] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [defaultCountry, setDefaultCountry] = useState("");
   const [defaultProductLine, setDefaultProductLine] = useState("女包");
   const [state, formAction, pending] = useActionState<OrderImportState | null, FormData>(importOrdersAction, null);
@@ -34,16 +38,16 @@ export function OrderImportClient() {
   const estimatedUpdates = uniqueValidOrderNos.filter((orderNo) => existingOrderNos.has(orderNo)).length;
   const estimatedCreates = uniqueValidOrderNos.length - estimatedUpdates;
 
-  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function processFile(file: File | undefined) {
     setFileError("");
+    setFileName("");
     setRecords([]);
     setParseResult(null);
     setImportPreview({ existingOrderNos: [] });
 
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      setFileError("第三阶段先支持 CSV，请把 Excel 另存为 CSV 后再导入。");
+      setFileError("暂仅支持 CSV 格式，请先将 Excel 表格另存为 CSV 后再导入。");
       return;
     }
 
@@ -54,11 +58,18 @@ export function OrderImportClient() {
         return;
       }
 
+      setFileName(file.name);
       setParseResult(result);
       setRecords(result.records);
     } catch {
       setFileError("CSV 解析失败，请确认文件格式。");
     }
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    void processFile(file);
+    event.target.value = "";
   }
 
   useEffect(() => {
@@ -82,11 +93,44 @@ export function OrderImportClient() {
     <div className="space-y-5">
       <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70">
         <div className="grid gap-4 md:grid-cols-3">
-          <label className={labelClassName}>
-            CSV 文件
-            <input type="file" accept=".csv,text/csv" onChange={handleFileChange} className="mt-2 block w-full text-sm text-slate-700" />
+          <div className="min-w-0">
+            <span className={labelClassName}>CSV 文件</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleFileChange}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void processFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`mt-2 flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed px-3 text-left text-sm transition ${
+                dragging
+                  ? "border-blue-500 bg-blue-50 text-blue-700"
+                  : fileName
+                    ? "border-emerald-300 bg-emerald-50/60 text-emerald-900 hover:bg-emerald-50"
+                    : "border-slate-300 bg-slate-50/70 text-slate-600 hover:border-blue-400 hover:bg-blue-50/40 hover:text-blue-700"
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                {fileName ? <FileSpreadsheet className="size-4 shrink-0 text-emerald-600" /> : <UploadCloud className="size-4 shrink-0 text-slate-400" />}
+                <span className="truncate">{fileName || "点击选择或拖入 CSV 文件"}</span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold text-blue-700">{fileName ? "更换" : "浏览"}</span>
+            </button>
             <DownloadOrderTemplateButton />
-          </label>
+          </div>
           <label className={labelClassName}>
             默认国家/渠道
             <input

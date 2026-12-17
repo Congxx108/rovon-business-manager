@@ -247,13 +247,22 @@ export default async function TradeDocumentsPage({
         />
       ) : (
         <div className={tableShellClassName}>
-          <table className="w-full min-w-[980px] text-sm">
+          <table className="w-full min-w-[1020px] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[20%]" />
+              <col className="w-[10%]" />
+              <col className="w-[20%]" />
+              <col className="w-[14%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[16%]" />
+            </colgroup>
             <thead className={tableHeadClassName}>
               <tr>
                 <th className="px-4 py-3 text-left">单据编号 / 类型</th>
                 <th className="px-4 py-3 text-left">单据日期</th>
                 <th className="px-4 py-3 text-left">买方</th>
-                <th className="px-4 py-3 text-right">金额 / 装箱汇总</th>
+                <th className="px-4 py-3 text-left">金额 / 装箱汇总</th>
                 <th className="px-4 py-3 text-left">状态 / 版本</th>
                 <th className="px-4 py-3 text-left">关联订单</th>
                 <th className="sticky right-0 z-10 border-l border-slate-200/80 bg-slate-50/95 px-4 py-3 text-right shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)]">
@@ -314,12 +323,12 @@ export default async function TradeDocumentsPage({
                       {doc.document_date}
                     </td>
                     <td
-                      className="max-w-[230px] truncate px-4 py-3 text-slate-900"
+                      className="truncate px-4 py-3 text-slate-900"
                       title={buyerName}
                     >
                       {buyerName || <span className="text-slate-400">未填写</span>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                       <div className="font-semibold text-slate-950">{summaryText}</div>
                       {subSummary ? <div className="text-xs text-slate-500">{subSummary}</div> : null}
                     </td>

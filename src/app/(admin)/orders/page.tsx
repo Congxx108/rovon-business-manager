@@ -194,26 +194,26 @@ export default async function OrdersPage({
       <div className={`${tableShellClassName} order-list-shell`}>
         <table className="business-table order-list-table w-full table-fixed text-left text-sm">
           <colgroup>
-            <col className="w-[144px]" />
-            <col className="w-[196px]" />
-            <col className="w-[106px]" />
-            <col className="w-[114px]" />
-            <col className="w-[126px]" />
-            <col className="w-[144px]" />
-            <col className="w-[186px]" />
-            <col className="w-[146px]" />
-            <col className="order-list-action-col" />
+            <col className="w-[10.5%]" />
+            <col className="w-[16.5%]" />
+            <col className="w-[9.5%]" />
+            <col className="w-[9.5%]" />
+            <col className="w-[10%]" />
+            <col className="w-[10.5%]" />
+            <col className="w-[13%]" />
+            <col className="w-[8.5%]" />
+            <col className="w-[12%]" />
           </colgroup>
           <thead className={tableHeadClassName}>
             <tr>
               <th className={stickyLeftHeaderClassName}>订单编号 / 日期</th>
-              <th className="px-3 py-3 font-medium">客户 / 联系方式</th>
-              <th className="px-3 py-3 font-medium">国家 / 品类</th>
-              <th className="px-3 py-3 text-right font-medium">金额 / 数量</th>
-              <th className="px-3 py-3 font-medium">付款状态</th>
-              <th className="px-3 py-3 font-medium">履约状态</th>
-              <th className="px-3 py-3 font-medium">物流信息</th>
-              <th className="px-3 py-3 font-medium">外贸单据</th>
+              <th className="px-4 py-3 font-medium">客户 / 联系方式</th>
+              <th className="px-4 py-3 font-medium">国家 / 品类</th>
+              <th className="px-4 py-3 font-medium">金额 / 数量</th>
+              <th className="px-4 py-3 font-medium">付款状态</th>
+              <th className="px-4 py-3 font-medium">履约状态</th>
+              <th className="px-4 py-3 font-medium">物流信息</th>
+              <th className="px-4 py-3 font-medium">外贸单据</th>
               <th className={stickyRightHeaderClassName}>操作</th>
             </tr>
           </thead>
@@ -245,7 +245,7 @@ export default async function OrdersPage({
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5" title={[order.customer_name, order.contact].filter(Boolean).join(" · ")}>
+                    <td className="px-4 py-2.5" title={[order.customer_name, order.contact].filter(Boolean).join(" · ")}>
                       <div className="min-w-0 leading-snug">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate font-medium text-slate-900">{order.customer_name}</span>
@@ -258,14 +258,14 @@ export default async function OrdersPage({
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5" title={[order.country, order.product_line].filter(Boolean).join(" / ")}>
+                    <td className="px-4 py-2.5" title={[order.country, order.product_line].filter(Boolean).join(" / ")}>
                       <div className="min-w-0 leading-snug">
                         <div className="truncate text-slate-800">{order.country ?? "-"}</div>
                         <div className="mt-0.5 truncate text-xs text-slate-500">{order.product_line ?? "-"}</div>
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5 text-right tabular-nums">
+                    <td className="px-4 py-2.5 tabular-nums">
                       <div className="leading-snug">
                         <div className={`font-semibold ${order.is_refund_or_cancelled ? "text-slate-400 line-through" : "text-slate-950"}`}>
                           {formatRmb(Number(order.sales_amount_rmb))}
@@ -274,7 +274,7 @@ export default async function OrdersPage({
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5">
+                    <td className="px-4 py-2.5">
                       <PaymentSummary
                         status={order.payment_status}
                         depositAmount={Number(order.deposit_amount_rmb ?? 0)}
@@ -284,14 +284,14 @@ export default async function OrdersPage({
                       />
                     </td>
 
-                    <td className="px-3 py-2.5">
+                    <td className="px-4 py-2.5">
                       <div className="flex flex-col items-start gap-1">
                         <ShippingStatusBadge value={order.shipping_status} />
                         <ShippingTimingCaption order={order} />
                       </div>
                     </td>
 
-                    <td className="px-3 py-2.5" title={[logisticsHeadline, order.tracking_no].filter(Boolean).join(" / ")}>
+                    <td className="px-4 py-2.5" title={[logisticsHeadline, order.tracking_no].filter(Boolean).join(" / ")}>
                       {logisticsHeadline || order.tracking_no ? (
                         <div className="min-w-0 leading-snug">
                           <div className="truncate text-slate-800">{logisticsHeadline || "-"}</div>
@@ -305,7 +305,7 @@ export default async function OrdersPage({
                       )}
                     </td>
 
-                    <td className="px-3 py-2.5">
+                    <td className="px-4 py-2.5">
                       <OrderDocsCell orderId={order.id} docs={linkedDocs} />
                     </td>
 

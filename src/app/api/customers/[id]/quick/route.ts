@@ -40,7 +40,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       getCustomerFollowups(customer.id),
       supabase
         .from("trade_documents")
-        .select("id, document_no, document_type, document_date, status, data")
+        .select("id, document_no, document_type, document_date, status, current_version, data")
         .eq("customer_id", customer.id)
         .order("document_date", { ascending: false })
         .limit(5),
@@ -52,6 +52,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       document_type: doc.document_type as string,
       document_date: doc.document_date as string,
       status: doc.status as string,
+      current_version: Number(doc.current_version ?? 0),
       currency: String((doc.data as { currency?: string } | null)?.currency || ""),
     }));
 

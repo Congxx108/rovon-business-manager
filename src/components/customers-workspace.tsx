@@ -1,9 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  ExternalLink,
+  FileText,
+  MessageCircle,
+  MoreHorizontal,
+  Pencil,
+  ShoppingCart,
+} from "lucide-react";
+import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
+import { CopyInlineButton } from "@/components/order-row-controls";
 import {
   Badge,
   Button,
@@ -14,7 +25,7 @@ import {
   tableRowClassName,
   tableShellClassName,
 } from "@/components/ui";
-import { classifyFollowDue } from "@/lib/followups";
+import { classifyFollowDue, whatsAppHrefFromContact } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import type { Customer } from "@/lib/types";
 
@@ -33,18 +44,27 @@ type FilterOptions = {
   countries: string[];
 };
 
-const stickyActionHeaderClassName =
-  "sticky left-0 z-10 border-r border-slate-200 bg-slate-50/95 px-4 py-3 font-medium shadow-[8px_0_16px_-18px_rgba(15,23,42,0.45)]";
+const stickyLeftHeaderClassName =
+  "sticky left-0 z-10 border-r border-slate-200/80 bg-slate-50/95 px-4 py-3 font-medium shadow-[6px_0_12px_-12px_rgba(15,23,42,0.35)]";
 
-const stickyActionCellClassName =
-  "sticky left-0 z-[1] border-r border-slate-100 bg-white px-4 py-3 shadow-[8px_0_16px_-18px_rgba(15,23,42,0.45)] transition-colors";
+const stickyLeftCellClassName =
+  "sticky left-0 z-[1] border-r border-slate-100 bg-white px-4 py-2.5 shadow-[6px_0_12px_-12px_rgba(15,23,42,0.35)] transition-colors group-hover:bg-blue-50/40";
+
+const stickyRightHeaderClassName =
+  "sticky right-0 z-10 border-l border-slate-200/80 bg-slate-50/95 px-4 py-3 text-right font-medium shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)]";
+
+const stickyRightCellClassName =
+  "sticky right-0 z-[1] border-l border-slate-100 bg-white px-4 py-2.5 text-right shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)] transition-colors group-hover:bg-blue-50/40";
 
 export function CustomersWorkspace({
   allCustomers,
   filterOptions,
   recentFollowed,
   dueFollow,
-  counts, page, total, pageSize,
+  counts,
+  page,
+  total,
+  pageSize,
   initialFilters,
 }: {
   allCustomers: Customer[];
@@ -52,13 +72,16 @@ export function CustomersWorkspace({
   recentFollowed: Customer[];
   dueFollow: Customer[];
   counts: { all: number; ordered: number; prospect: number; due: number };
-  page: number; total: number; pageSize: number;
+  page: number;
+  total: number;
+  pageSize: number;
   initialFilters: InitialFilters;
 }) {
   const [stage, setStage] = useState<string>(
     initialFilters.stage === "ordered" || initialFilters.stage === "prospect" ? initialFilters.stage : "",
   );
   const [dueOnly, setDueOnly] = useState<boolean>(initialFilters.dueOnly === "1" || initialFilters.dueOnly === "today");
+  const [showRecentTab, setShowRecentTab] = useState<boolean>(false);
   const [search, setSearch] = useState<string>(initialFilters.search ?? "");
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
@@ -66,15 +89,19 @@ export function CustomersWorkspace({
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
   const router = useRouter();
   const visibleCustomers = allCustomers;
+  const hasFilters = Boolean(search.trim() || followPriority || valueLevel || country || stage || dueOnly);
 
-  function filterUrl(next: {
-    stage: string;
-    dueOnly: boolean;
-    search: string;
-    followPriority: string;
-    valueLevel: string;
-    country: string;
-  }, pageNumber = 1) {
+  function filterUrl(
+    next: {
+      stage: string;
+      dueOnly: boolean;
+      search: string;
+      followPriority: string;
+      valueLevel: string;
+      country: string;
+    },
+    pageNumber = 1,
+  ) {
     const params = new URLSearchParams();
     if (next.stage) params.set("stage", next.stage);
     if (next.dueOnly) params.set("dueOnly", initialFilters.dueOnly === "today" ? "today" : "1");
@@ -87,342 +114,470 @@ export function CustomersWorkspace({
   }
 
   function selectQuickTab(nextStage: string, nextDueOnly: boolean) {
+    setShowRecentTab(false);
     setStage(nextStage);
     setDueOnly(nextDueOnly);
-
-    router.push(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country }), { scroll: false });
+    router.push(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country }), {
+      scroll: false,
+    });
   }
 
   function resetFilters() {
+    setShowRecentTab(false);
     setStage("");
     setDueOnly(false);
     setSearch("");
     setFollowPriority("");
     setValueLevel("");
     setCountry("");
-
-    router.push(filterUrl({ stage: "", dueOnly: false, search: "", followPriority: "", valueLevel: "", country: "" }), { scroll: false });
+    router.push(filterUrl({ stage: "", dueOnly: false, search: "", followPriority: "", valueLevel: "", country: "" }), {
+      scroll: false,
+    });
   }
 
   function handleFilterSubmit(e: React.FormEvent) {
     e.preventDefault();
-
+    setShowRecentTab(false);
     router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }), { scroll: false });
   }
 
-  const activeTabClass =
-    "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-950 px-3.5 text-xs font-semibold text-white shadow-xs transition";
-  const inactiveTabClass =
-    "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:border-slate-400 hover:bg-slate-50";
-  const activeWarningTabClass =
-    "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-100 px-3.5 text-xs font-semibold text-amber-950 shadow-xs transition";
+  const activeTab = showRecentTab
+    ? "recent"
+    : dueOnly
+      ? "due"
+      : stage === "ordered"
+        ? "ordered"
+        : stage === "prospect"
+          ? "prospect"
+          : "all";
+
+  const tabItems: Array<{
+    key: string;
+    label: string;
+    count: number;
+    tone?: "neutral" | "warning";
+    onClick: () => void;
+  }> = [
+    { key: "all", label: "全部客户", count: counts.all, onClick: () => selectQuickTab("", false) },
+    { key: "ordered", label: "已成单", count: counts.ordered, onClick: () => selectQuickTab("ordered", false) },
+    { key: "prospect", label: "意向未成单", count: counts.prospect, onClick: () => selectQuickTab("prospect", false) },
+    {
+      key: "due",
+      label: "到期 / 逾期提醒",
+      count: counts.due,
+      tone: "warning",
+      onClick: () => selectQuickTab("", true),
+    },
+    {
+      key: "recent",
+      label: "近5日已跟进",
+      count: recentFollowed.length,
+      onClick: () => setShowRecentTab(true),
+    },
+  ];
 
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="客户阶段快捷筛选">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!stage && !dueOnly}
-          onClick={() => selectQuickTab("", false)}
-          className={!stage && !dueOnly ? activeTabClass : inactiveTabClass}
-        >
-          <span>全部客户</span>
-          <span className={!stage && !dueOnly ? "text-slate-300" : "text-slate-400"}>({counts.all})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={stage === "ordered" && !dueOnly}
-          onClick={() => selectQuickTab("ordered", false)}
-          className={stage === "ordered" && !dueOnly ? activeTabClass : inactiveTabClass}
-        >
-          <span>已成单客户</span>
-          <span className={stage === "ordered" && !dueOnly ? "text-slate-300" : "text-slate-400"}>({counts.ordered})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={stage === "prospect" && !dueOnly}
-          onClick={() => selectQuickTab("prospect", false)}
-          className={stage === "prospect" && !dueOnly ? activeTabClass : inactiveTabClass}
-        >
-          <span>意向客户（未成单）</span>
-          <span className={stage === "prospect" && !dueOnly ? "text-slate-300" : "text-slate-400"}>({counts.prospect})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={dueOnly}
-          onClick={() => selectQuickTab("", true)}
-          className={dueOnly ? activeWarningTabClass : inactiveTabClass}
-        >
-          <span>到期 / 逾期跟进提醒</span>
-          {counts.due > 0 ? (
-            <span className={dueOnly ? "text-amber-900" : "text-amber-700"}>({counts.due})</span>
-          ) : null}
-        </button>
+        {tabItems.map((tab) => {
+          const isActive = activeTab === tab.key;
+          const activeLook =
+            tab.tone === "warning"
+              ? "border-amber-600 bg-amber-600 text-white shadow-sm"
+              : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
+          const pillClass = isActive
+            ? "bg-white/20 text-white"
+            : tab.tone === "warning" && tab.count > 0
+              ? "bg-amber-100 text-amber-800"
+              : "bg-slate-100 text-slate-600";
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={tab.onClick}
+              className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                isActive
+                  ? activeLook
+                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${pillClass}`}>
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      <FilterBar className="list-filter-panel">
-        <form className="list-filter-form customer-filter-form" onSubmit={handleFilterSubmit}>
-          <label className={`${labelClassName} list-filter-search`}>
-            搜索
-            <input
-              name="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-
-              }}
-              placeholder="客户名 / 联系方式"
-              className={inputClassName}
-            />
-          </label>
-          <label className={labelClassName}>
-            跟进优先级
-            <select
-              name="followPriority"
-              value={followPriority}
-              onChange={(e) => {
-                const next = e.target.value;
-                setFollowPriority(next);
-
-                router.push(filterUrl({ stage, dueOnly, search, followPriority: next, valueLevel, country }), { scroll: false });
-              }}
-              className={inputClassName}
-            >
-              <option value="">全部</option>
-              {filterOptions.followPriorities.map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClassName}>
-            客户价值等级
-            <select
-              name="valueLevel"
-              value={valueLevel}
-              onChange={(e) => {
-                const next = e.target.value;
-                setValueLevel(next);
-
-                router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel: next, country }), { scroll: false });
-              }}
-              className={inputClassName}
-            >
-              <option value="">全部</option>
-              {filterOptions.valueLevels.map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClassName}>
-            国家/渠道
-            <select
-              name="country"
-              value={country}
-              onChange={(e) => {
-                const next = e.target.value;
-                setCountry(next);
-
-                router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next }), { scroll: false });
-              }}
-              className={inputClassName}
-            >
-              <option value="">全部</option>
-              {filterOptions.countries.map((opt) => (
-                <option key={opt} value={opt}>{opt}</option>
-              ))}
-            </select>
-          </label>
-          <div className="list-filter-actions">
-            <Button type="submit">筛选</Button>
-            <Button type="button" variant="secondary" onClick={resetFilters}>清空</Button>
-          </div>
-        </form>
-      </FilterBar>
-
-      {dueFollow.length > 0 ? (
-        <section className="mb-4 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-white to-amber-50/70 p-4 shadow-sm shadow-amber-100/70">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold tracking-tight text-amber-950">
-                到期 / 逾期跟进提醒（{dueFollow.length}）
-              </h2>
-              <p className="mt-0.5 text-xs text-amber-900">
-                已按「下次联系日期」自动筛出已逾期、今日到期及 7 日内到期的客户，点击客户名即可直接追加跟进记录。
-              </p>
+      {dueFollow.length > 0 && !showRecentTab && !dueOnly ? (
+        <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 to-white px-4 py-2.5 text-xs shadow-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="warning">待跟进 {dueFollow.length} 位</Badge>
+            <span className="text-slate-600">优先提醒：</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dueFollow.slice(0, 4).map((c) => {
+                const due = classifyFollowDue(c.next_follow_date);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setQuickCustomer({ id: c.id, name: c.name })}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 transition hover:border-blue-300 hover:text-blue-700"
+                  >
+                    <span className="max-w-[120px] truncate">{c.name}</span>
+                    <span className={due.status === "overdue" ? "font-semibold text-rose-700" : "font-semibold text-amber-700"}>
+                      {due.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-            {dueFollow.slice(0, 6).map((customer) => {
-              const due = classifyFollowDue(customer.next_follow_date);
-              return (
-                <Link
-                  key={customer.id}
-                  href={`/customers/${customer.id}`}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-amber-200/70 bg-white px-3.5 py-2.5 text-sm shadow-xs transition hover:border-blue-300 hover:shadow-sm"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <strong className="truncate text-slate-950">{customer.name}</strong>
-                      {customer.total_orders === 0 ? <Badge tone="info">意向</Badge> : null}
-                    </div>
-                    <div className="mt-0.5 truncate text-xs text-slate-500">
-                      {customer.country ?? "未填国家"} · {customer.last_follow_result || customer.remark || "待跟进"}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <Badge tone={due.status === "overdue" ? "danger" : due.status === "today" ? "warning" : "info"}>
-                      {due.label}
-                    </Badge>
-                    <div className="mt-1 text-[11px] text-slate-400">{formatDate(customer.next_follow_date)}</div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          <button
+            type="button"
+            onClick={() => selectQuickTab("", true)}
+            className="cursor-pointer font-semibold text-amber-900 hover:underline"
+          >
+            查看全部到期提醒 →
+          </button>
         </section>
       ) : null}
 
-      <section className="mb-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm shadow-slate-200/70">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">近5日已跟进客户</h2>
-          <p className="mt-1 text-sm text-slate-500">展示最近5天内有跟进记录的客户，方便回顾什么时候跟进了谁、跟进状态和内容。</p>
-        </div>
-        {recentFollowed.length ? (
-          <div className={`mt-3 ${tableShellClassName}`}>
-            <table className="business-table w-full min-w-[1196px] table-fixed text-left text-sm [&_td]:whitespace-nowrap">
+      {!showRecentTab ? (
+        <>
+          <FilterBar className="list-filter-panel">
+            <form className="list-filter-form customer-filter-form" onSubmit={handleFilterSubmit}>
+              <label className={`${labelClassName} list-filter-search`}>
+                搜索
+                <input
+                  name="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="客户名 / 联系方式"
+                  className={inputClassName}
+                />
+              </label>
+              <label className={labelClassName}>
+                跟进优先级
+                <select
+                  name="followPriority"
+                  value={followPriority}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setFollowPriority(next);
+                    router.push(filterUrl({ stage, dueOnly, search, followPriority: next, valueLevel, country }), {
+                      scroll: false,
+                    });
+                  }}
+                  className={inputClassName}
+                >
+                  <option value="">全部</option>
+                  {filterOptions.followPriorities.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={labelClassName}>
+                客户价值等级
+                <select
+                  name="valueLevel"
+                  value={valueLevel}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setValueLevel(next);
+                    router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel: next, country }), {
+                      scroll: false,
+                    });
+                  }}
+                  className={inputClassName}
+                >
+                  <option value="">全部</option>
+                  {filterOptions.valueLevels.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={labelClassName}>
+                国家/渠道
+                <select
+                  name="country"
+                  value={country}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setCountry(next);
+                    router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next }), {
+                      scroll: false,
+                    });
+                  }}
+                  className={inputClassName}
+                >
+                  <option value="">全部</option>
+                  {filterOptions.countries.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="list-filter-actions">
+                <Button type="submit">筛选</Button>
+                {hasFilters ? (
+                  <Button type="button" variant="secondary" onClick={resetFilters}>
+                    清空
+                  </Button>
+                ) : null}
+              </div>
+            </form>
+          </FilterBar>
+
+          <div className={tableShellClassName}>
+            <table className="w-full min-w-[1160px] table-fixed text-left text-sm">
               <colgroup>
-                <col className="w-[104px]" />
-                <col className="w-[170px]" />
-                <col className="w-[150px]" />
-                <col className="w-[100px]" />
-                <col className="w-[130px]" />
-                <col className="w-[240px]" />
-                <col className="w-[110px]" />
-                <col className="w-[192px]" />
+                <col className="w-[19%]" />
+                <col className="w-[10%]" />
+                <col className="w-[12.5%]" />
+                <col className="w-[11.5%]" />
+                <col className="w-[11.5%]" />
+                <col className="w-[12%]" />
+                <col className="w-[13.5%]" />
+                <col className="w-[10%]" />
               </colgroup>
               <thead className={tableHeadClassName}>
                 <tr>
-                  <th className="px-4 py-3 font-medium">跟进日期</th>
-                  <th className="px-4 py-3 font-medium">客户名</th>
-                  <th className="px-4 py-3 font-medium">联系方式</th>
-                  <th className="px-4 py-3 font-medium">国家/渠道</th>
-                  <th className="px-4 py-3 font-medium">跟进结果/状态</th>
-                  <th className="px-4 py-3 font-medium">跟进内容/备注</th>
-                  <th className="px-4 py-3 font-medium">下次联系日期</th>
-                  <th className="px-4 py-3 font-medium">操作</th>
+                  <th className={stickyLeftHeaderClassName}>客户 / 联系方式</th>
+                  <th className="px-4 py-3 font-medium">国家 / 品类</th>
+                  <th className="px-4 py-3 font-medium">交易汇总</th>
+                  <th className="px-4 py-3 font-medium">下单时间</th>
+                  <th className="px-4 py-3 font-medium">分层 / 复购</th>
+                  <th className="px-4 py-3 font-medium">跟进状态</th>
+                  <th className="px-4 py-3 font-medium">建议动作 / 备注</th>
+                  <th className={stickyRightHeaderClassName}>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {recentFollowed.map((customer) => (
-                  <tr key={customer.id} className={tableRowClassName}>
-                    <td className="px-4 py-3">{formatDate(customer.last_follow_date)}</td>
-                    <td className="truncate px-4 py-3 font-medium" title={customer.name}>
-                      <Link href={`/customers/${customer.id}`} className="block truncate underline underline-offset-4">
-                        {customer.name}
-                      </Link>
-                    </td>
-                    <td className="truncate px-4 py-3" title={customer.contact ?? ""}>{customer.contact ?? "-"}</td>
-                    <td className="truncate px-4 py-3" title={customer.country ?? ""}>{customer.country ?? "-"}</td>
-                    <td className="px-4 py-3">{customer.last_follow_result ? <Badge tone="info">{customer.last_follow_result}</Badge> : "未填写"}</td>
-                    <td className="truncate px-4 py-3 text-slate-600" title={customer.remark ?? ""}>{customer.remark ?? "-"}</td>
-                    <td className="px-4 py-3">{formatDate(customer.next_follow_date)}</td>
-                    <td className="px-4 py-3">
-                      <CustomerActions id={customer.id} name={customer.name} onQuickView={(id, name) => setQuickCustomer({ id, name })} />
+                {visibleCustomers.length ? (
+                  visibleCustomers.map((customer) => {
+                    const isProspect = Number(customer.total_orders ?? 0) === 0;
+                    const due = classifyFollowDue(customer.next_follow_date);
+                    return (
+                      <tr key={customer.id} className={`${tableRowClassName} group bg-white`}>
+                        <td className={stickyLeftCellClassName}>
+                          <div className="min-w-0 leading-snug">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <Link
+                                href={`/customers/${customer.id}`}
+                                className="truncate font-semibold text-slate-950 hover:text-blue-700 hover:underline"
+                                title={customer.name}
+                              >
+                                {customer.name}
+                              </Link>
+                              {isProspect ? <Badge tone="info">意向</Badge> : null}
+                            </div>
+                            <div className="group/copy mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                              <span className="truncate" title={customer.contact ?? ""}>
+                                {customer.contact ?? "-"}
+                              </span>
+                              {customer.contact ? <CopyInlineButton value={customer.contact} label="复制联系方式" /> : null}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-2.5" title={[customer.country, customer.main_product_line].filter(Boolean).join(" / ")}>
+                          <div className="min-w-0 leading-snug">
+                            <div className="truncate text-slate-800">{customer.country ?? "-"}</div>
+                            <div className="mt-0.5 truncate text-xs text-slate-500">{customer.main_product_line ?? "-"}</div>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-2.5 tabular-nums">
+                          {isProspect ? (
+                            <span className="text-xs text-slate-400">尚未成单</span>
+                          ) : (
+                            <div className="leading-snug">
+                              <div className="font-semibold text-slate-950">{formatRmb(Number(customer.total_sales_rmb ?? 0))}</div>
+                              <div className="mt-0.5 text-xs text-slate-500">
+                                {formatNumber(customer.total_orders)} 单 · {formatNumber(customer.total_quantity)} 件
+                              </div>
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-2.5 tabular-nums">
+                          {isProspect ? (
+                            <span className="text-xs text-slate-400">-</span>
+                          ) : (
+                            <div className="leading-snug">
+                              <div className="text-slate-800">{formatDate(customer.last_order_date)}</div>
+                              <div className="mt-0.5 text-xs text-slate-400">
+                                {customer.days_since_last_order != null
+                                  ? `距今 ${customer.days_since_last_order} 天`
+                                  : `首单 ${formatDate(customer.first_order_date)}`}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-2.5">
+                          <div className="min-w-0 leading-snug">
+                            <div className="truncate text-slate-800">
+                              {customer.customer_value_level}
+                              {!isProspect && customer.repurchase_status ? (
+                                <span className="ml-1 text-xs text-slate-500">· {customer.repurchase_status}</span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 truncate text-xs text-slate-500">{customer.repurchase_potential}</div>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-col items-start gap-1">
+                            <PriorityBadge value={customer.follow_priority} />
+                            {due.status === "overdue" ? (
+                              <span className="text-xs font-semibold text-rose-700">{due.label}</span>
+                            ) : due.status === "today" ? (
+                              <span className="text-xs font-semibold text-amber-700">{due.label}</span>
+                            ) : customer.next_follow_date ? (
+                              <span className="text-xs text-slate-500 tabular-nums">{formatDate(customer.next_follow_date)}</span>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        <td
+                          className="px-4 py-2.5"
+                          title={[customer.follow_suggestion, customer.remark].filter(Boolean).join(" / ")}
+                        >
+                          <div className="min-w-0 leading-snug">
+                            <div className="truncate text-slate-700">{customer.follow_suggestion || customer.last_follow_result || "-"}</div>
+                            {customer.remark ? (
+                              <div className="mt-0.5 truncate text-xs text-slate-400">{customer.remark}</div>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        <td className={stickyRightCellClassName}>
+                          <CustomerRowActions
+                            customer={customer}
+                            onQuickView={(id, name) => setQuickCustomer({ id, name })}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td className="px-4 py-10 text-center text-slate-500" colSpan={8}>
+                      当前筛选条件下暂无客户数据
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="mt-3 text-sm text-slate-500">近5日暂无跟进记录</p>
-        )}
-      </section>
 
-      <div className={tableShellClassName}>
-        <table className="business-table w-full min-w-[1756px] table-fixed text-left text-sm [&_td]:whitespace-nowrap">
-          <colgroup>
-            <col className="w-[228px]" />
-            <col className="w-[180px]" />
-            <col className="w-[160px]" />
-            <col className="w-[100px]" />
-            <col className="w-[104px]" />
-            <col className="w-[112px]" />
-            <col className="w-[88px]" />
-            <col className="w-[108px]" />
-            <col className="w-[124px]" />
-            <col className="w-[96px]" />
-            <col className="w-[100px]" />
-            <col className="w-[104px]" />
-            <col className="w-[104px]" />
-            <col className="w-[184px]" />
-          </colgroup>
-          <thead className={tableHeadClassName}>
-            <tr>
-              <th className={stickyActionHeaderClassName}>操作</th>
-              <th className="px-4 py-3 font-medium">客户名</th>
-              <th className="px-4 py-3 font-medium">联系方式</th>
-              <th className="px-4 py-3 font-medium">国家/渠道</th>
-              <th className="px-4 py-3 font-medium">首单日期</th>
-              <th className="px-4 py-3 font-medium">最近下单<br />日期</th>
-              <th className="px-4 py-3 text-right font-medium">历史<br />订单数</th>
-              <th className="px-4 py-3 text-right font-medium">历史购买<br />总数量</th>
-              <th className="px-4 py-3 text-right font-medium">历史销售额<br />RMB</th>
-              <th className="px-4 py-3 font-medium">复购状态</th>
-              <th className="px-4 py-3 font-medium">客户价值<br />等级</th>
-              <th className="px-4 py-3 font-medium">客户复购<br />潜力</th>
-              <th className="px-4 py-3 font-medium">跟进优先级</th>
-              <th className="px-4 py-3 font-medium">建议跟进动作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleCustomers.length ? (
-              visibleCustomers.map((customer) => (
-                <tr key={customer.id} className={tableRowClassName}>
-                  <td className={stickyActionCellClassName}>
-                    <CustomerActions id={customer.id} name={customer.name} onQuickView={(id, name) => setQuickCustomer({ id, name })} />
-                  </td>
-                  <td className="truncate px-4 py-3 font-medium" title={customer.name}>
-                    <Link href={`/customers/${customer.id}`} className="block truncate underline underline-offset-4">
-                      {customer.name}
-                    </Link>
-                  </td>
-                  <td className="truncate px-4 py-3" title={customer.contact ?? ""}>{customer.contact ?? "-"}</td>
-                  <td className="truncate px-4 py-3" title={customer.country ?? ""}>{customer.country ?? "-"}</td>
-                  <td className="px-4 py-3">{formatDate(customer.first_order_date)}</td>
-                  <td className="px-4 py-3">{formatDate(customer.last_order_date)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatNumber(customer.total_orders)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatNumber(customer.total_quantity)}</td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums">{formatRmb(Number(customer.total_sales_rmb ?? 0))}</td>
-                  <td className="px-4 py-3">{customer.repurchase_status}</td>
-                  <td className="px-4 py-3">{customer.customer_value_level}</td>
-                  <td className="px-4 py-3">{customer.repurchase_potential}</td>
-                  <td className="px-4 py-3"><PriorityBadge value={customer.follow_priority} /></td>
-                  <td className="truncate px-4 py-3 text-slate-600" title={customer.follow_suggestion ?? ""}>{customer.follow_suggestion ?? "-"}</td>
-                </tr>
-              ))
-            ) : (
+          {(total > pageSize || page > 1) && (
+            <nav aria-label="客户列表分页" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+              <span>
+                第 {page} 页 · 共 {formatNumber(total)} 位客户
+              </span>
+              <div className="flex gap-2">
+                {page > 1 && (
+                  <Button
+                    href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page - 1)}
+                    variant="secondary"
+                  >
+                    上一页
+                  </Button>
+                )}
+                {page * pageSize < total && (
+                  <Button
+                    href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page + 1)}
+                    variant="secondary"
+                  >
+                    下一页
+                  </Button>
+                )}
+              </div>
+            </nav>
+          )}
+        </>
+      ) : (
+        <section className={tableShellClassName}>
+          <table className="w-full min-w-[980px] table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[11%]" />
+              <col className="w-[21%]" />
+              <col className="w-[11%]" />
+              <col className="w-[14%]" />
+              <col className="w-[22%]" />
+              <col className="w-[11%]" />
+              <col className="w-[10%]" />
+            </colgroup>
+            <thead className={tableHeadClassName}>
               <tr>
-                <td className="px-4 py-8 text-slate-500" colSpan={14}>当前筛选条件下暂无客户数据</td>
+                <th className="px-4 py-3 font-medium">跟进日期</th>
+                <th className="px-4 py-3 font-medium">客户 / 联系方式</th>
+                <th className="px-4 py-3 font-medium">国家 / 渠道</th>
+                <th className="px-4 py-3 font-medium">跟进结果</th>
+                <th className="px-4 py-3 font-medium">备注</th>
+                <th className="px-4 py-3 font-medium">下次联系</th>
+                <th className={stickyRightHeaderClassName}>操作</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {(total > pageSize || page > 1) && (
-        <nav aria-label="客户列表分页" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
-          <span>第 {page} 页 · 共 {total} 位客户</span>
-          <div className="flex gap-2">
-            {page > 1 && <Button href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page - 1)} variant="secondary">上一页</Button>}
-            {page * pageSize < total && <Button href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page + 1)} variant="secondary">下一页</Button>}
-          </div>
-        </nav>
+            </thead>
+            <tbody>
+              {recentFollowed.length ? (
+                recentFollowed.map((customer) => (
+                  <tr key={customer.id} className={`${tableRowClassName} group bg-white`}>
+                    <td className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.last_follow_date)}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="min-w-0 leading-snug">
+                        <Link
+                          href={`/customers/${customer.id}`}
+                          className="block truncate font-semibold text-slate-950 hover:text-blue-700 hover:underline"
+                          title={customer.name}
+                        >
+                          {customer.name}
+                        </Link>
+                        <div className="group/copy mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                          <span className="truncate">{customer.contact ?? "-"}</span>
+                          {customer.contact ? <CopyInlineButton value={customer.contact} label="复制联系方式" /> : null}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="truncate px-4 py-3 text-slate-700">{customer.country ?? "-"}</td>
+                    <td className="px-4 py-3">
+                      {customer.last_follow_result ? <Badge tone="info">{customer.last_follow_result}</Badge> : <span className="text-slate-400">未填写</span>}
+                    </td>
+                    <td className="truncate px-4 py-3 text-slate-600" title={customer.remark ?? ""}>
+                      {customer.remark ?? "-"}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.next_follow_date)}</td>
+                    <td className={stickyRightCellClassName}>
+                      <CustomerRowActions
+                        customer={customer}
+                        onQuickView={(id, name) => setQuickCustomer({ id, name })}
+                      />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td className="px-4 py-10 text-center text-slate-500" colSpan={7}>
+                    近 5 日暂无跟进记录
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
       )}
+
       <CustomerQuickDrawer
         key={quickCustomer?.id ?? "closed"}
         customerId={quickCustomer?.id ?? null}
@@ -433,26 +588,152 @@ export function CustomersWorkspace({
   );
 }
 
-function CustomerActions({
-  id,
-  name,
+function CustomerRowActions({
+  customer,
   onQuickView,
 }: {
-  id: string;
-  name: string;
+  customer: Customer;
   onQuickView: (id: string, name: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState<{ top: number; right: number; above: boolean } | null>(null);
+  const waHref = whatsAppHrefFromContact(customer.contact);
+
+  useEffect(() => {
+    if (!open) return;
+    function updatePos() {
+      const el = anchorRef.current;
+      if (!el) return;
+      const box = el.getBoundingClientRect();
+      const above = window.innerHeight - box.bottom < 240 && box.top > 240;
+      setRect({
+        top: above ? box.top - 6 : box.bottom + 6,
+        right: Math.max(12, window.innerWidth - box.right),
+        above,
+      });
+    }
+    updatePos();
+    const frame = window.requestAnimationFrame(updatePos);
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!anchorRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="flex gap-1.5">
+    <div className="inline-flex items-center justify-end gap-1.5">
       <button
         type="button"
-        onClick={() => onQuickView(id, name)}
+        onClick={() => onQuickView(customer.id, customer.name)}
         className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
       >
         速览
       </button>
-      <Button href={`/customers/${id}`} variant="secondary" className="h-8 px-2.5">详情</Button>
-      <Button href={`/customers/${id}/edit`} variant="secondary" className="h-8 px-2.5">跟进</Button>
+      <button
+        ref={anchorRef}
+        type="button"
+        aria-label={`更多操作 ${customer.name}`}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+      >
+        <MoreHorizontal className="size-4" />
+      </button>
+
+      {open && rect && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={menuRef}
+              style={{
+                position: "fixed",
+                top: rect.top,
+                right: rect.right,
+                transform: rect.above ? "translateY(-100%)" : undefined,
+              }}
+              role="menu"
+              className="z-[130] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
+            >
+              <Link
+                href={`/customers/${customer.id}`}
+                onClick={() => setOpen(false)}
+                role="menuitem"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+              >
+                <ExternalLink className="size-3.5 text-slate-400" />
+                打开客户全景档案
+              </Link>
+              <Link
+                href={`/customers/${customer.id}/edit`}
+                onClick={() => setOpen(false)}
+                role="menuitem"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+              >
+                <Pencil className="size-3.5 text-slate-400" />
+                编辑资料 / 默认单据
+              </Link>
+              {waHref ? (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setOpen(false)}
+                  role="menuitem"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  <MessageCircle className="size-3.5" />
+                  WhatsApp 直聊
+                </a>
+              ) : null}
+              <div className="my-1 border-t border-slate-100" />
+              <Link
+                href={`/orders/new?customer=${customer.id}`}
+                onClick={() => setOpen(false)}
+                role="menuitem"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+              >
+                <ShoppingCart className="size-3.5 text-slate-400" />
+                新建订单
+              </Link>
+              <Link
+                href={`/trade-documents/new?type=pi&customer=${customer.id}`}
+                onClick={() => setOpen(false)}
+                role="menuitem"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+              >
+                <FileText className="size-3.5 text-slate-400" />
+                制作 PI 报价单
+              </Link>
+              <Link
+                href={`/catalog/shares?customer=${customer.id}`}
+                onClick={() => setOpen(false)}
+                role="menuitem"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+              >
+                <BookOpen className="size-3.5 text-slate-400" />
+                制作专属画册
+              </Link>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

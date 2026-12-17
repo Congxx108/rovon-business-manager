@@ -2,6 +2,21 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-17 — 全站后台表格排版节奏统一、客户与工作台连通收口、工具页表格化升级
+
+- **全站综合列表「列宽与对齐节奏」统一（零数据库迁移）**：
+  - 修正 `/orders`、`/trade-documents`、`/customers`、`/customers/[id]`、`/dashboard` 与 `/data-check` 综合台账表中因「左对齐列与右对齐数值列交替」导致的宽空白与相邻列紧贴碰撞问题：所有数据列统一左对齐 + `tabular-nums` + 均衡百分比列宽，仅最右侧操作列右对齐，跨模块视觉节奏完全一致。
+- **客户管理、客户详情、编辑页与速览抽屉全面收口**：
+  - 重构 `/customers` 主表为 8 列「左识右操」紧凑双行表（彻底移除左侧 `228px` 固定操作列与 `1756px` 横滚），将「近5日已跟进客户」收进顶部状态 Tab，到期提醒瘦身为单行可点速览条，右侧「速览 + `⋯` 更多菜单」直达 WhatsApp、新建订单、制作 PI 与专属画册。
+  - 优化 `/customers/[id]` 顶部信息区为紧凑 KPI 条 + 双栏键值摘要，大幅抬升全景 Tab 首屏位置；「历史订单」Tab 同步瘦身为均衡表格并接入 `OrderQuickTrigger` 与 `OrderDocsCell`；外贸单据补齐直达 PDF 预览、CI/装箱单入口与 `source_pi_id` 已转单判定；旧 `/catalog?module=catalog` 链接全部直连 `/catalog/shares`。
+  - 精简 `/customers/[id]/edit` 顶部 10 格只读大盒为单行统计条，默认单据币种/贸易条款/付款条款接入标准候选列表，并补齐「返回客户详情」按钮。
+  - 升级 `CustomerQuickDrawer` 与 `/api/customers/[id]/quick`：外贸单据展示状态/版本徽标与 PDF 直达按钮，修复快捷跟进表单控件垂直错位。
+- **工作台、装柜估算、单据设置与周边页面打磨**：
+  - `/dashboard` 待办队列接入 `OrderQuickTrigger` 与 `CustomerQuickDrawer`，支持不离开工作台直接查看订单明细/单据及登记客户跟进，统一队列按钮样式。
+  - `/trade-documents/calculator` 与 `/trade-documents/settings` 彻底淘汰堆叠大卡片：装柜箱型明细与常用箱规模板全面升级为高密度表格（实时 CBM/毛重计算与行复制）；银行配置改为「左侧账户列表 + 右侧标准表单」（短字段恢复 `<input>`，仅地址/备注用 `<textarea>`），新增未保存状态提示与移除确认。
+  - `CatalogInquiriesPanel` 接入客户与订单速览抽屉，已生成 PI 时主次按钮自动翻转防重复建单；`/orders/import` 升级为拖拽 CSV 上传框并清理旧文案；`/data-check` 修正 Top 10 表头错位、支持点击客户详情及体检指标下钻排查。
+- **同步文档与验证**：同步更新 `AGENT.md`、`CHANGELOG.md`；通过 `tsc --noEmit`、`eslint`（0 错误）、核心回归测试与干净 `next build`。
+
 ## 2026-12-17 — 订单管理 × 外贸单据双向深度连通与单据商品明细表格化重构
 
 - **订单管理列表「左识右操」重构与状态视图 Tab 化（零数据库迁移）**：

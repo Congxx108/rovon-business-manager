@@ -1086,6 +1086,7 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     .sort((a, b) => Number(b.total_sales_rmb ?? 0) - Number(a.total_sales_rmb ?? 0))
     .slice(0, 10)
     .map((customer) => ({
+      id: customer.id,
       name: customer.name ?? "未命名客户",
       contact: customer.contact ?? "",
       country: customer.country ?? "",
@@ -1191,7 +1192,7 @@ export type ImportReviewMetric = {
 export type ImportReviewData = {
   orderSummary: ImportReviewMetric[];
   customerSummary: ImportReviewMetric[];
-  topCustomers: Array<{ name: string; contact: string; country: string; totalSalesRmb: number }>;
+  topCustomers: Array<{ id?: string; name: string; contact: string; country: string; totalSalesRmb: number }>;
 };
 
 export type DataCleanupPreview = {

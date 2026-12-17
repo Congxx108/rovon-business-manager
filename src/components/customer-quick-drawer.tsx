@@ -22,6 +22,7 @@ type QuickDoc = {
   document_type: string;
   document_date: string;
   status: string;
+  current_version?: number;
   currency: string;
 };
 
@@ -236,17 +237,17 @@ export function CustomerQuickDrawer({
               快速登记跟进（不离开列表）
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <select value={channel} onChange={(e) => setChannel(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+              <select value={channel} onChange={(e) => setChannel(e.target.value)} className={`${inputClassName} mt-0! h-8! px-2! text-xs`}>
                 {FOLLOWUP_CHANNELS.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>
-              <select value={actionType} onChange={(e) => setActionType(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+              <select value={actionType} onChange={(e) => setActionType(e.target.value)} className={`${inputClassName} mt-0! h-8! px-2! text-xs`}>
                 {FOLLOWUP_ACTION_TYPES.map((a) => (
                   <option key={a} value={a}>{a}</option>
                 ))}
               </select>
-              <select value={result} onChange={(e) => setResult(e.target.value)} className={`${inputClassName} h-8 text-xs`}>
+              <select value={result} onChange={(e) => setResult(e.target.value)} className={`${inputClassName} mt-0! h-8! px-2! text-xs`}>
                 {FOLLOWUP_RESULT_OPTIONS.map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
@@ -258,16 +259,16 @@ export function CustomerQuickDrawer({
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="输入本次沟通要点（如：已发尼龙旅行包画册，客户看中 1012 等报价）"
-              className={`${textareaClassName} min-h-[60px] text-xs`}
+              className={`${textareaClassName} mt-0! min-h-[60px] text-xs`}
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-slate-600">
-                <span>下次提醒</span>
+              <label className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="shrink-0">下次提醒</span>
                 <input
                   type="date"
                   value={nextFollowDate}
                   onChange={(e) => setNextFollowDate(e.target.value)}
-                  className={`${inputClassName} h-8 w-36 text-xs`}
+                  className={`${inputClassName} mt-0! h-8! w-36! px-2! text-xs`}
                 />
               </label>
               <Button type="submit" disabled={savingFollowup || !summary.trim()} className="h-8 px-3 text-xs">
@@ -333,20 +334,46 @@ export function CustomerQuickDrawer({
             <section>
               <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近外贸单据</h3>
               <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {data.recentDocs.map((doc) => (
-                  <Link
-                    key={doc.id}
-                    href={`/trade-documents/${doc.id}`}
-                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs transition hover:bg-slate-50"
-                  >
-                    <span className="font-medium text-slate-900">
-                      {DOC_TYPE_LABEL[doc.document_type] || doc.document_type} · {doc.document_no}
-                    </span>
-                    <span className="text-slate-500 tabular-nums">
-                      {formatDate(doc.document_date)} {doc.currency ? `· ${doc.currency}` : ""}
-                    </span>
-                  </Link>
-                ))}
+                {data.recentDocs.map((doc) => {
+                  const pdfHref = `/api/trade-documents/${doc.id}/pdf${doc.current_version ? `?version=${doc.current_version}` : ""}`;
+                  return (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          href={`/trade-documents/${doc.id}`}
+                          className="font-medium text-slate-900 hover:text-blue-700 hover:underline"
+                        >
+                          {DOC_TYPE_LABEL[doc.document_type] || doc.document_type} · {doc.document_no}
+                        </Link>
+                        <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                          {formatDate(doc.document_date)} {doc.currency ? `· ${doc.currency}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Badge
+                          tone={doc.status === "issued" ? "success" : doc.status === "void" ? "danger" : "neutral"}
+                        >
+                          {doc.status === "issued"
+                            ? `v${doc.current_version || 1}`
+                            : doc.status === "void"
+                              ? "作废"
+                              : "草稿"}
+                        </Badge>
+                        <a
+                          href={pdfHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          PDF
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : null}
