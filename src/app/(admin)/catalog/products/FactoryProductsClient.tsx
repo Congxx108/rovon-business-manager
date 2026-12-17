@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Download, Loader2, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import {
   defaultFactoryFilters,
@@ -111,6 +111,7 @@ export function FactoryProductsClient({
   const { exportIds, setExportIds, clearExportIds, storageError: selectionStorageError } = useFactorySelectionStorage(userId);
   const [libraryPicking, setLibraryPicking] = useState(initialPicking);
   const [selectionOpen, setSelectionOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
 
   const registry = useMemo(() => taxonomyOf(settings), [settings]);
   const catalogSource = useMemo(() => ({ ...registry, catalogOrder: orderConfig }), [registry, orderConfig]);
@@ -312,6 +313,37 @@ export function FactoryProductsClient({
     );
   }
 
+  async function handleExportCsv() {
+    if (exportingCsv || busy) return;
+    setExportingCsv(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/catalog/factory/products/export", { cache: "no-store" });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error || "导出款式表格失败，请稍后重试。");
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match?.[1] || `rovon-factory-products-${new Date().toISOString().slice(0, 10)}.csv`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setNotice(`已导出 ${factoryProducts.length} 款工厂产品表格（${filename}）。`);
+    } catch (e: any) {
+      setError(e?.message || "导出款式表格失败，请稍后重试。");
+    } finally {
+      setExportingCsv(false);
+    }
+  }
+
   return (
     <ProductImagePreviewProvider enabled={!busy && !editor.draft && !deleteTargets && !selectionOpen} scope="library">
       <div className="factory-app">
@@ -347,6 +379,15 @@ export function FactoryProductsClient({
             <span>一款一个固定货号，长期维护规格与报价。</span>
           </div>
           <div className="f-actions">
+            <button
+              className="f-button"
+              onClick={handleExportCsv}
+              disabled={busy || exportingCsv || !factoryProducts.length}
+              title="导出全部工厂产品纯文字字段表格（不含图片）"
+            >
+              {exportingCsv ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+              {exportingCsv ? "正在导出…" : "导出表格"}
+            </button>
             <button
               className="f-button"
               aria-pressed={libraryPicking}

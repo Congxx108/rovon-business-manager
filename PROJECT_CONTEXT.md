@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-16
+> 最后同步 2026-12-17
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -38,7 +38,7 @@
 | 功能 | 路由 / 入口 | 关键文件 |
 | --- | --- | --- |
 | 独立子路由工作台 | `/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`、`/catalog/taxonomy`、`/catalog/settings`（`/catalog?module=*` 自动服务端重定向兼容旧书签） | `src/app/(admin)/catalog/layout.tsx`、`page.tsx`、`catalog-client-helpers.ts` 及各子路由 `page.tsx` + `*Client.tsx`（按页按需服务端预取，原生浏览器历史栈） |
-| 工厂产品、货号与分类 | `/api/catalog/factory/*` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js`、`r2Storage.js` |
+| 工厂产品、货号与分类 | `/api/catalog/factory/*`、`/api/catalog/factory/products/export` | `src/lib/catalog/factoryCatalog.js`、`factorySku.js`、`factoryRepository.js`、`factoryTaxonomy.js`、`factoryCsvExport.js`、`localStore.js`、`browserImage.js`、`catalogAssetUrl.js`、`r2Storage.js` |
 | 目录预设、客户分享与展厅询盘 | `/api/catalog/factory/presets*`、`/api/catalog/factory/shares*`、`/api/catalog/factory/inquiries*` | `src/app/(admin)/catalog/CatalogPresetsShares.jsx`、`CatalogInquiriesPanel.tsx`、`src/lib/catalog/catalogPresetRepository.js`、`catalogShareRepository.js`、`catalogInquiryRepository.js`、`catalogShareResolver.js`、`shareSecurity.js` |
 | 预设长期发布 | `/api/catalog/factory/presets/[id]/publication` | `GET` 预览草稿，`POST` 首次发布或更新，`PATCH` 暂停或恢复。代码见 `src/app/api/catalog/factory/presets/[id]/publication/route.js` |
 | 对客在线画册 | `/c/[token]`、`/api/share/[token]/*` | `src/app/c/layout.tsx`、`showroom.css`、`src/app/c/[token]/page.tsx`、`ShareCatalogClient.jsx`、`ShowroomDrawers.jsx`、`ShowroomShared.jsx`、`showroomUtils.js`、`FactoryProofModal.jsx`、`shortlistImage.js`、`showroomI18n.js`、分享 API 的 `unlock`、`image`、`brand/[slot]`、`event`、`inquiry`、`pdf` |
