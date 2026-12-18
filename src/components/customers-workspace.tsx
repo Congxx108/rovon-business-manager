@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { ListPosition } from "@/components/list-position";
+import { ListProgress, useListNavigation } from "@/components/list-feedback";
 import {
   BookOpen,
   ExternalLink,
@@ -81,13 +83,13 @@ export function CustomersWorkspace({
     initialFilters.stage === "ordered" || initialFilters.stage === "prospect" ? initialFilters.stage : "",
   );
   const [dueOnly, setDueOnly] = useState<boolean>(initialFilters.dueOnly === "1" || initialFilters.dueOnly === "today");
-  const [showRecentTab, setShowRecentTab] = useState<boolean>(false);
+  const showRecentTab = useSearchParams().get("recent") === "1";
   const [search, setSearch] = useState<string>(initialFilters.search ?? "");
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
   const [country, setCountry] = useState<string>(initialFilters.country ?? "");
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
-  const router = useRouter();
+  const { navigate, pending } = useListNavigation();
   const visibleCustomers = allCustomers;
   const hasFilters = Boolean(search.trim() || followPriority || valueLevel || country || stage || dueOnly);
 
@@ -95,6 +97,7 @@ export function CustomersWorkspace({
     next: {
       stage: string;
       dueOnly: boolean;
+      dueWindow?: "1" | "today";
       search: string;
       followPriority: string;
       valueLevel: string;
@@ -104,7 +107,7 @@ export function CustomersWorkspace({
   ) {
     const params = new URLSearchParams();
     if (next.stage) params.set("stage", next.stage);
-    if (next.dueOnly) params.set("dueOnly", initialFilters.dueOnly === "today" ? "today" : "1");
+    if (next.dueOnly) params.set("dueOnly", next.dueWindow ?? (initialFilters.dueOnly === "today" ? "today" : "1"));
     if (next.search.trim()) params.set("search", next.search.trim());
     if (next.followPriority) params.set("followPriority", next.followPriority);
     if (next.valueLevel) params.set("valueLevel", next.valueLevel);
@@ -114,31 +117,24 @@ export function CustomersWorkspace({
   }
 
   function selectQuickTab(nextStage: string, nextDueOnly: boolean) {
-    setShowRecentTab(false);
     setStage(nextStage);
     setDueOnly(nextDueOnly);
-    router.push(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country }), {
-      scroll: false,
-    });
+    navigate(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country }));
   }
 
   function resetFilters() {
-    setShowRecentTab(false);
     setStage("");
     setDueOnly(false);
     setSearch("");
     setFollowPriority("");
     setValueLevel("");
     setCountry("");
-    router.push(filterUrl({ stage: "", dueOnly: false, search: "", followPriority: "", valueLevel: "", country: "" }), {
-      scroll: false,
-    });
+    navigate(filterUrl({ stage: "", dueOnly: false, search: "", followPriority: "", valueLevel: "", country: "" }));
   }
 
   function handleFilterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setShowRecentTab(false);
-    router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }), { scroll: false });
+    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }));
   }
 
   const activeTab = showRecentTab
@@ -163,8 +159,8 @@ export function CustomersWorkspace({
     { key: "prospect", label: "意向未成单", count: counts.prospect, onClick: () => selectQuickTab("prospect", false) },
     {
       key: "due",
-      label: "到期 / 逾期提醒",
-      count: counts.due,
+      label: initialFilters.dueOnly === "today" ? "今日及逾期" : "7 天内及逾期",
+      count: initialFilters.dueOnly === "today" ? total : counts.due,
       tone: "warning",
       onClick: () => selectQuickTab("", true),
     },
@@ -172,12 +168,18 @@ export function CustomersWorkspace({
       key: "recent",
       label: "近5日已跟进",
       count: recentFollowed.length,
-      onClick: () => setShowRecentTab(true),
+      onClick: () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("recent", "1");
+        window.history.replaceState(null, "", url.pathname + url.search);
+      },
     },
   ];
 
   return (
     <>
+      <ListPosition list="/customers" />
+      <ListProgress pending={pending} />
       <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="客户阶段快捷筛选">
         {tabItems.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -212,10 +214,22 @@ export function CustomersWorkspace({
         })}
       </div>
 
+      {dueOnly && !showRecentTab && (
+        <div className="mb-3 flex flex-wrap gap-3 text-sm text-slate-600">
+          <span>当前匹配 {total} 位</span>
+          <Link
+            href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country,
+              dueWindow: initialFilters.dueOnly === "today" ? "1" : "today" })}
+            className="text-blue-700 hover:underline"
+          >
+            {initialFilters.dueOnly === "today" ? "同时查看未来 7 天" : "只看今日及逾期"}
+          </Link>
+        </div>
+      )}
       {dueFollow.length > 0 && !showRecentTab && !dueOnly ? (
         <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 to-white px-4 py-2.5 text-xs shadow-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">待跟进 {dueFollow.length} 位</Badge>
+            <Badge tone="warning">7 天内及逾期 {counts.due} 位</Badge>
             <span className="text-slate-600">优先提醒：</span>
             <div className="flex flex-wrap items-center gap-1.5">
               {dueFollow.slice(0, 4).map((c) => {
@@ -241,7 +255,7 @@ export function CustomersWorkspace({
             onClick={() => selectQuickTab("", true)}
             className="cursor-pointer font-semibold text-amber-900 hover:underline"
           >
-            查看全部到期提醒 →
+            查看全部提醒 →
           </button>
         </section>
       ) : null}
@@ -268,9 +282,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setFollowPriority(next);
-                    router.push(filterUrl({ stage, dueOnly, search, followPriority: next, valueLevel, country }), {
-                      scroll: false,
-                    });
+                    navigate(filterUrl({ stage, dueOnly, search, followPriority: next, valueLevel, country }));
                   }}
                   className={inputClassName}
                 >
@@ -290,9 +302,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setValueLevel(next);
-                    router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel: next, country }), {
-                      scroll: false,
-                    });
+                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel: next, country }));
                   }}
                   className={inputClassName}
                 >
@@ -312,9 +322,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setCountry(next);
-                    router.push(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next }), {
-                      scroll: false,
-                    });
+                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next }));
                   }}
                   className={inputClassName}
                 >
@@ -337,8 +345,8 @@ export function CustomersWorkspace({
             </form>
           </FilterBar>
 
-          <div className={tableShellClassName}>
-            <table className="w-full min-w-[1160px] table-fixed text-left text-sm">
+          <div className={`customer-list ${tableShellClassName}`}>
+            <table className="w-full table-fixed text-left text-sm">
               <colgroup>
                 <col className="w-[19%]" />
                 <col className="w-[10%]" />
@@ -367,7 +375,7 @@ export function CustomersWorkspace({
                     const isProspect = Number(customer.total_orders ?? 0) === 0;
                     const due = classifyFollowDue(customer.next_follow_date);
                     return (
-                      <tr key={customer.id} className={`${tableRowClassName} group bg-white`}>
+                      <tr data-row-id={customer.id} data-version={customer.updated_at} key={customer.id} className={`${tableRowClassName} group bg-white`}>
                         <td className={stickyLeftCellClassName}>
                           <div className="min-w-0 leading-snug">
                             <div className="flex min-w-0 items-center gap-1.5">
@@ -409,7 +417,7 @@ export function CustomersWorkspace({
                           )}
                         </td>
 
-                        <td className="px-4 py-2.5 tabular-nums">
+                        <td data-label="最近下单" className="px-4 py-2.5 tabular-nums">
                           {isProspect ? (
                             <span className="text-xs text-slate-400">-</span>
                           ) : (
@@ -508,8 +516,8 @@ export function CustomersWorkspace({
           )}
         </>
       ) : (
-        <section className={tableShellClassName}>
-          <table className="w-full min-w-[980px] table-fixed text-left text-sm">
+        <section className={`customer-list ${tableShellClassName}`}>
+          <table className="w-full table-fixed text-left text-sm">
             <colgroup>
               <col className="w-[11%]" />
               <col className="w-[21%]" />
@@ -533,8 +541,8 @@ export function CustomersWorkspace({
             <tbody>
               {recentFollowed.length ? (
                 recentFollowed.map((customer) => (
-                  <tr key={customer.id} className={`${tableRowClassName} group bg-white`}>
-                    <td className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.last_follow_date)}</td>
+                  <tr data-row-id={customer.id} data-version={customer.updated_at} key={customer.id} className={`${tableRowClassName} group bg-white`}>
+                    <td data-label="跟进日期" className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.last_follow_date)}</td>
                     <td className="px-4 py-2.5">
                       <div className="min-w-0 leading-snug">
                         <Link
@@ -557,7 +565,7 @@ export function CustomersWorkspace({
                     <td className="truncate px-4 py-3 text-slate-600" title={customer.remark ?? ""}>
                       {customer.remark ?? "-"}
                     </td>
-                    <td className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.next_follow_date)}</td>
+                    <td data-label="下次联系" className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.next_follow_date)}</td>
                     <td className={stickyRightCellClassName}>
                       <CustomerRowActions
                         customer={customer}
@@ -623,7 +631,7 @@ function CustomerRowActions({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") { setOpen(false); anchorRef.current?.focus({ preventScroll: true }); }
     };
     window.addEventListener("resize", updatePos);
     window.addEventListener("scroll", updatePos, true);
@@ -639,7 +647,7 @@ function CustomerRowActions({
   }, [open]);
 
   return (
-    <div className="inline-flex items-center justify-end gap-1.5">
+    <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
       <button
         type="button"
         onClick={() => onQuickView(customer.id, customer.name)}
@@ -669,7 +677,7 @@ function CustomerRowActions({
                 transform: rect.above ? "translateY(-100%)" : undefined,
               }}
               role="menu"
-              className="z-[130] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
+              className="workspace-menu z-[130] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
             >
               <Link
                 href={`/customers/${customer.id}`}

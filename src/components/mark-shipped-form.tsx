@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { markOrderShipped } from "@/app/(admin)/orders/actions";
+import { rememberOrderRows } from "@/components/order-action-notice";
 import { BusinessDialog } from "@/components/business-dialog";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { todayString } from "@/lib/csv";
@@ -199,7 +200,7 @@ export function MarkShippedForm({
               {waybillError ? <p className="mt-1.5 text-xs text-rose-700">{waybillError}</p> : null}
             </div>
 
-            <form action={action} className="mt-4 space-y-4">
+            <form action={action} onSubmit={() => rememberOrderRows(orderId)} className="mt-4 space-y-4">
               <input type="hidden" name="return_to" value={returnTo} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <div className="min-w-0">

@@ -1,3 +1,4 @@
+import { LogOut } from "lucide-react";
 import { MobileNav, ShellLink, ShellLogout, ShellMain, SideNav } from "@/components/nav-client";
 import { getCurrentUser } from "@/lib/auth";
 import { getPendingShippingCount } from "@/lib/data";
@@ -17,28 +18,20 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
   const showCatalog = catalogAccess ?? (catalogEnabled() && Boolean(user));
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.10),transparent_28rem),linear-gradient(180deg,#f8fafc,#eef3f9)] text-slate-950">
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-slate-200/80 bg-white/90 px-4 py-5 shadow-sm shadow-slate-200/60 backdrop-blur md:flex md:flex-col">
-        <ShellLink href="/dashboard" className="group block shrink-0 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-950 to-blue-950 p-4 text-white shadow-sm shadow-blue-950/20 transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/12 text-sm font-bold ring-1 ring-white/20">R</div>
-            <div>
-              <div className="text-lg font-semibold tracking-wide">ROVON</div>
-              <div className="mt-0.5 text-xs text-blue-100">经营管理系统</div>
-            </div>
-          </div>
+    <div className="workspace min-h-screen">
+      <aside className="workspace-sidebar fixed inset-y-0 left-0 hidden w-64 px-4 py-5 md:flex md:flex-col">
+        <ShellLink href="/dashboard" className="workspace-brand self-start">
+          <Brand />
         </ShellLink>
         <SideNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
         <UserPanel email={email} />
       </aside>
       <div className="md:pl-64">
-        <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 px-4 py-3 shadow-sm shadow-slate-200/60 backdrop-blur md:hidden">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="font-semibold">ROVON 经营管理系统</div>
-              <div className="mt-1 max-w-[220px] truncate text-xs text-slate-500">{email}</div>
-            </div>
-            <ShellLogout buttonClassName="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50">
+        <header className="mobile-header sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-4 pb-2 shadow-sm shadow-slate-200/60 backdrop-blur md:hidden">
+          <div className="flex items-center gap-3 border-b border-slate-100 py-2">
+            <ShellLink href="/dashboard" className="workspace-brand"><Brand /></ShellLink>
+            <div className="ml-auto truncate text-xs text-slate-500" title={email}>{email}</div>
+            <ShellLogout className="shrink-0" buttonClassName="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100">
               退出
             </ShellLogout>
           </div>
@@ -50,13 +43,28 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
   );
 }
 
+function Brand() {
+  return (
+    <>
+      <span className="workspace-wordmark">ROVON</span>
+      <span className="whitespace-nowrap">经营管理系统</span>
+    </>
+  );
+}
+
 function UserPanel({ email }: { email: string }) {
   return (
-    <div className="mt-auto shrink-0 rounded-2xl border border-slate-200 bg-slate-50/90 p-3 shadow-inner shadow-white">
-      <div className="text-xs font-medium text-slate-500">当前登录</div>
-      <div className="mt-1 truncate text-sm font-semibold text-slate-900">{email}</div>
-      <ShellLogout className="mt-3" buttonClassName="inline-flex h-9 w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 active:translate-y-px">
-        退出登录
+    <div className="mt-auto flex shrink-0 items-center gap-2.5 border-t border-slate-200 px-1 pt-4">
+      <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600">
+        {email.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-slate-500">当前登录</div>
+        <div className="mt-0.5 truncate text-[13px]" title={email}>{email}</div>
+      </div>
+      <ShellLogout buttonClassName="flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+        <LogOut className="size-4" aria-hidden />
+        <span className="sr-only">退出登录</span>
       </ShellLogout>
     </div>
   );

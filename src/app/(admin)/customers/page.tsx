@@ -12,6 +12,7 @@ export default async function CustomersPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    recent?: string;
     refreshed?: string;
     error?: string;
     followPriority?: string;
@@ -24,6 +25,7 @@ export default async function CustomersPage({
   }>;
 }) {
   const { refreshed, error, page: pageParam, ...filters } = await searchParams;
+  delete filters.recent;
   const pageSize = 60;
   const requestedPage = Number(pageParam);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;

@@ -23,27 +23,25 @@ type DashboardChartsProps = {
   countrySales: DashboardData["countrySales"];
 };
 
+const chartMotion = { isAnimationActive: "auto", animationBegin: 0, animationDuration: 400 } as const;
 const colors = ["#0f274a", "#2563eb", "#059669", "#d97706", "#7c3aed", "#64748b"];
 
 export function DashboardCharts({ period, monthlySales, countrySales }: DashboardChartsProps) {
   const topCountries = countrySales.slice(0, 10);
   const countryShare = buildCountryShare(countrySales);
   const dateLabel = period.grain === "day" ? "日期" : "月份";
-  const salesDescription = period.grain === "day" ? "按日期汇总有效销售额" : "按月份汇总有效销售额";
-  const quantityDescription = period.grain === "day" ? "按日期汇总订单数量" : "按月份汇总订单数量";
-
   return (
     <div className="space-y-5">
       <section className="grid gap-5 xl:grid-cols-2">
-        <ChartCard title={period.salesChartTitle} description={salesDescription}>
+        <ChartCard title={period.salesChartTitle}>
           {monthlySales.length ? (
             <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={monthlySales} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#e2e8f0" strokeDasharray="4 4" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} minTickGap={18} />
-                <YAxis tickFormatter={(value) => compactMoney(Number(value))} tick={{ fontSize: 12 }} width={68} />
+              <LineChart syncId="sales-period" data={monthlySales} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="#e8ecf2" strokeDasharray="4 4" />
+                <XAxis axisLine={false} tickLine={false} dataKey="month" tick={{ fontSize: 12 }} minTickGap={18} />
+                <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => compactMoney(Number(value))} tick={{ fontSize: 12 }} width={68} />
                 <Tooltip formatter={(value) => formatRmb(Number(value))} labelFormatter={(label) => `${dateLabel}：${label}`} />
-                <Line type="monotone" dataKey="sales" name="销售额" stroke="#0f274a" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                <Line {...chartMotion} type="monotone" dataKey="sales" name="销售额" stroke="#16181b" strokeWidth={2.25} dot={monthlySales.length === 1} activeDot={{ r: 4, strokeWidth: 2, fill: "white", stroke: "#16181b" }} />
               </LineChart>
             </ResponsiveContainer>
           ) : (
@@ -51,15 +49,15 @@ export function DashboardCharts({ period, monthlySales, countrySales }: Dashboar
           )}
         </ChartCard>
 
-        <ChartCard title={period.quantityChartTitle} description={quantityDescription}>
+        <ChartCard title={period.quantityChartTitle}>
           {monthlySales.length ? (
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={monthlySales} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} minTickGap={18} />
-                <YAxis tickFormatter={(value) => formatNumber(Number(value))} tick={{ fontSize: 12 }} width={58} />
-                <Tooltip formatter={(value) => `${formatNumber(Number(value))} 件`} labelFormatter={(label) => `${dateLabel}：${label}`} />
-                <Bar dataKey="quantity" name="数量" fill="#2563eb" radius={[4, 4, 0, 0]} />
+              <BarChart syncId="sales-period" data={monthlySales} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="#e8ecf2" strokeDasharray="4 4" />
+                <XAxis axisLine={false} tickLine={false} dataKey="month" tick={{ fontSize: 12 }} minTickGap={18} />
+                <YAxis axisLine={false} tickLine={false} tickFormatter={(value) => formatNumber(Number(value))} tick={{ fontSize: 12 }} width={68} />
+                <Tooltip cursor={{ fill: "#eff6ff" }} formatter={(value) => `${formatNumber(Number(value))} 件`} labelFormatter={(label) => `${dateLabel}：${label}`} />
+                <Bar {...chartMotion} maxBarSize={48} dataKey="quantity" name="数量" fill="#2563eb" activeBar={{ fill: "#1d4ed8" }} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -77,7 +75,7 @@ export function DashboardCharts({ period, monthlySales, countrySales }: Dashboar
                 <XAxis type="number" tickFormatter={(value) => compactMoney(Number(value))} tick={{ fontSize: 12 }} />
                 <YAxis type="category" dataKey="country" tick={{ fontSize: 12 }} width={92} />
                 <Tooltip formatter={(value) => formatRmb(Number(value))} />
-                <Bar dataKey="sales" name="销售额" fill="#059669" radius={[0, 4, 4, 0]} />
+                <Bar {...chartMotion} maxBarSize={48} dataKey="sales" name="销售额" fill="#059669" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -89,7 +87,7 @@ export function DashboardCharts({ period, monthlySales, countrySales }: Dashboar
           {countryShare.length ? (
             <ResponsiveContainer width="100%" height={320}>
               <PieChart>
-                <Pie data={countryShare} dataKey="sales" nameKey="country" innerRadius={72} outerRadius={112} paddingAngle={2}>
+                <Pie {...chartMotion} data={countryShare} dataKey="sales" nameKey="country" innerRadius={72} outerRadius={112} paddingAngle={2}>
                   {countryShare.map((entry, index) => (
                     <Cell key={entry.country} fill={colors[index % colors.length]} />
                   ))}
@@ -119,8 +117,8 @@ export function DashboardCharts({ period, monthlySales, countrySales }: Dashboar
 
 function ChartCard({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className="polish-fade-in rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70 transition duration-200 hover:shadow-md hover:shadow-slate-200/70">
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+    <section className="min-w-0 rounded-xl border border-slate-200/80 p-3 sm:p-5">
+      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
       {description ? <p className="mt-1 text-sm text-slate-500">{description}</p> : null}
       <div className="mt-4">{children}</div>
     </section>
@@ -155,6 +153,6 @@ function buildCountryShare(countrySales: DashboardData["countrySales"]) {
 }
 
 function compactMoney(value: number) {
-  if (Math.abs(value) >= 10000) return `${formatNumber(Math.round(value / 10000))}万`;
+  if (Math.abs(value) >= 10000) return `${formatNumber(Math.round(value / 100) / 100)}万`;
   return formatNumber(value);
 }

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { FormField } from "@/components/form-field";
+import { CustomerReturnLink } from "@/components/list-position";
 import { PageHeader } from "@/components/page-header";
 import { Badge, Button, FormSection, inputClassName, labelClassName } from "@/components/ui";
 import { updateCustomerFollowFields } from "@/app/(admin)/customers/actions";
@@ -38,9 +39,7 @@ export default async function EditCustomerPage({
             <Button href={`/customers/${id}`} variant="secondary">
               返回客户详情
             </Button>
-            <Button href="/customers" variant="ghost">
-              返回客户列表
-            </Button>
+            <CustomerReturnLink>返回客户列表</CustomerReturnLink>
           </>
         }
       />
@@ -207,9 +206,7 @@ export default async function EditCustomerPage({
           <Button href={`/customers/${id}`} variant="secondary">
             返回客户详情
           </Button>
-          <Button href="/customers" variant="ghost">
-            返回客户列表
-          </Button>
+          <CustomerReturnLink>返回客户列表</CustomerReturnLink>
           <Button type="submit">保存客户资料</Button>
         </div>
       </form>

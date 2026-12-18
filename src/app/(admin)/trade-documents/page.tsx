@@ -1,3 +1,5 @@
+import { FilterForm } from "@/components/list-feedback";
+import { ListPosition } from "@/components/list-position";
 import Link from "next/link";
 import { ArrowRightLeft, FileDown, Plus, Sparkles } from "lucide-react";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
@@ -67,7 +69,7 @@ export default async function TradeDocumentsPage({
   let query = getSupabaseAdminClient()
     .from("trade_documents")
     .select(
-      "id,document_type,document_no,document_date,status,current_version,order_id,data",
+      "id,document_type,document_no,document_date,status,current_version,order_id,data,updated_at",
       { count: "exact" },
     );
   if (isDocumentType(p.type)) query = query.eq("document_type", p.type);
@@ -152,7 +154,7 @@ export default async function TradeDocumentsPage({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {filteredOrderChain.map((slot) => (
+              {filteredOrder.is_refund_or_cancelled ? <Badge>取消 / 退款</Badge> : filteredOrderChain.map((slot) => (
                 <Link
                   key={slot.type}
                   href={slot.createHref}
@@ -181,7 +183,8 @@ export default async function TradeDocumentsPage({
 
       <ExchangeRateStrip />
 
-      <form>
+      <ListPosition list="/trade-documents" />
+      <FilterForm action="/trade-documents" key={JSON.stringify(p)}>
         <FilterBar className="grid gap-3 md:grid-cols-4">
           <label className={labelClassName}>
             单据类型
@@ -228,7 +231,7 @@ export default async function TradeDocumentsPage({
             </Button>
           </div>
         </FilterBar>
-      </form>
+      </FilterForm>
 
       {error ? (
         <div
@@ -240,7 +243,9 @@ export default async function TradeDocumentsPage({
       ) : !data?.length ? (
         <EmptyState
           message={
-            filteredOrder
+            filteredOrder?.is_refund_or_cancelled
+              ? "本单已取消或退款，当前没有匹配的关联单据。"
+              : filteredOrder
               ? `订单 ${filteredOrder.order_no} 暂未制作外贸单据，可点击上方按钮一键生成 PI / CI / 装箱单。`
               : "暂无单据。客户需要时，可独立新建，也可从订单页面进入。"
           }
@@ -305,7 +310,7 @@ export default async function TradeDocumentsPage({
                 });
 
                 return (
-                  <tr key={doc.id} className={`${tableRowClassName} group bg-white`}>
+                  <tr data-row-id={doc.id} data-version={doc.updated_at} key={doc.id} className={`${tableRowClassName} group bg-white`}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className={`inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-semibold ${badge.className}`}>

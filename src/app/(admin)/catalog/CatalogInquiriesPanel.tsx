@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { inquiryPiLabel } from "@/lib/catalog/inquiry-status";
 import { useEffect, useMemo, useState } from "react";
 import {
   Archive,
@@ -57,6 +58,8 @@ export type CatalogInquiryRecord = {
   items: CatalogInquiryItem[];
   status: "new" | "quoted" | "ordered" | "archived";
   linkedPiId: string | null;
+  piStatus?: "draft" | "issued" | "void" | null;
+  piVersion?: number;
   linkedOrderId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -64,7 +67,7 @@ export type CatalogInquiryRecord = {
 
 const STATUS_META: Record<CatalogInquiryRecord["status"], { label: string; badgeClass: string }> = {
   new: { label: "新询盘", badgeClass: "bg-blue-50 text-blue-800 border-blue-200" },
-  quoted: { label: "已报 PI", badgeClass: "bg-amber-50 text-amber-800 border-amber-200" },
+  quoted: { label: "报价跟进", badgeClass: "bg-amber-50 text-amber-800 border-amber-200" },
   ordered: { label: "已转订单", badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200" },
   archived: { label: "已归档", badgeClass: "bg-slate-100 text-slate-600 border-slate-200" },
 };
@@ -206,7 +209,7 @@ export function CatalogInquiriesPanel({
             )}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            客户在在线展厅点击「发 WhatsApp / 复制清单 / 导出清单图」时自动沉淀选品快照；按 #INQ 短码搜索即可一键生成 PI 或直接录订单，零手工二次录入。
+            按 #INQ 查询客户选品。点击 WhatsApp、复制或导出清单会留下选品记录。PI 草稿和已出具状态均不代表报价已发送。
           </p>
         </div>
         <button
@@ -226,7 +229,7 @@ export function CatalogInquiriesPanel({
             [
               ["all", `全部 (${counts.all})`],
               ["new", `新询盘 (${counts.new})`],
-              ["quoted", `已报 PI (${counts.quoted})`],
+              ["quoted", `报价跟进 (${counts.quoted})`],
               ["ordered", `已转订单 (${counts.ordered})`],
               ["archived", `已归档 (${counts.archived})`],
             ] as const
@@ -291,6 +294,11 @@ export function CatalogInquiriesPanel({
                       <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}>
                         {meta.label}
                       </span>
+                      {row.linkedPiId && (
+                        <span className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700">
+                          {inquiryPiLabel(row.piStatus, row.piVersion)}
+                        </span>
+                      )}
                       <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                         {row.orderMode === "oem" ? "定制 Logo (OEM)" : "现货批发"}
                       </span>
@@ -438,11 +446,11 @@ export function CatalogInquiriesPanel({
                       <button
                         type="button"
                         disabled={isWorking || busy}
-                        onClick={() => handleStatus(row.id, "quoted", "已报 PI")}
+                        onClick={() => handleStatus(row.id, "quoted", "报价跟进")}
                         className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                       >
                         <CheckCircle2 className="size-3" />
-                        标为已报价
+                        转入报价跟进
                       </button>
                     )}
                     {row.status !== "archived" ? (

@@ -19,6 +19,28 @@ export function isPendingShippingStatus(value: string | null | undefined) {
   return PENDING_SHIPPING_STATUSES.some((status) => status === normalizeShippingStatus(value));
 }
 
-export function needsShippingInfoReminder(status: string | null | undefined, trackingNo?: string | null, shippingDate?: string | null) {
-  return normalizeShippingStatus(status) === "已发货" && !trackingNo?.trim() && !shippingDate?.trim();
+export function needsShippingInfoReminder(order: {
+  is_refund_or_cancelled: boolean;
+  shipping_status: string | null;
+  tracking_no: string | null;
+  shipping_date: string | null;
+}) {
+  return !order.is_refund_or_cancelled && normalizeShippingStatus(order.shipping_status) === "已发货"
+    && !order.tracking_no?.trim() && !order.shipping_date?.trim();
+}
+
+// The order date is not a promised delivery date. Only active orders have a timer.
+export function shippingCaption(order: {
+  is_refund_or_cancelled: boolean;
+  shipping_status: string | null;
+  shipping_date: string | null;
+  order_date: string | null;
+}, today: string) {
+  if (order.is_refund_or_cancelled) return null;
+  if (order.shipping_status === "已发货") return order.shipping_date || "未填发货日期";
+  if (order.shipping_status === "部分发货") return order.shipping_date || null;
+  if (!isPendingShippingStatus(order.shipping_status) || !order.order_date) return null;
+  const days = (Date.parse(today) - Date.parse(order.order_date)) / 86400000;
+  if (!Number.isInteger(days) || days < 0) return null;
+  return days ? `下单 ${days} 天` : "今日下单";
 }

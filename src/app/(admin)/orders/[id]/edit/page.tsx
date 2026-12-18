@@ -1,4 +1,5 @@
 import { catalogEnabled } from "@/lib/catalog/dataSource";
+import { orderEditHref, orderListReturn } from "@/lib/order-navigation";
 import { notFound } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
@@ -22,10 +23,12 @@ export default async function EditOrderPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; cancelled?: string; shippingWarning?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; cancelled?: string; back?: string; shippingWarning?: string }>;
 }) {
   const { id } = await params;
-  const { error, saved, cancelled, shippingWarning } = await searchParams;
+  const { error, saved, cancelled, shippingWarning, back } = await searchParams;
+  const returnTo = orderListReturn(back) ?? "/orders";
+  const returnLabel = returnTo.startsWith("/dashboard") ? "返回工作台" : "返回订单列表";
   const result = await getOrderById(id);
   const order = result.data;
   if (!order) notFound();
@@ -38,7 +41,7 @@ export default async function EditOrderPage({
   const balance = computeOrderBalance(order);
 
   const saveAction = updateOrderAction.bind(null, id);
-  const cancelAction = markOrderCancelled.bind(null, id);
+  const cancelAction = markOrderCancelled.bind(null, id, returnTo);
 
   return (
     <>
@@ -47,22 +50,23 @@ export default async function EditOrderPage({
         description="修改订单后会自动刷新客户统计。删除订单暂不做物理删除，请使用取消/退款标记。"
         actions={<>
           {order.customer_id ? <Button href={`/customers/${order.customer_id}`} variant="ghost">客户档案</Button> : null}
-          <Button href="/orders" variant="secondary">返回订单列表</Button>
+          <Button href={returnTo} variant="secondary">{returnLabel}</Button>
         </>}
       />
 
-      <OrderDocChainCard orderId={order.id} docs={linkedDocs} />
+      <OrderDocChainCard cancelled={order.is_refund_or_cancelled} orderId={order.id} docs={linkedDocs} />
 
       {orderItemsResult.error ? <Message tone="error" text={`订单明细读取失败：${orderItemsResult.error}`} /> : null}
       {saved ? (
         <Message
           tone="success"
           text={cancelled ? "订单已标记为取消/退款，客户统计已刷新。" : "订单已更新，客户统计已刷新。"}
-          detail={shippingWarning ? "已标记发货，建议补充物流方式、单号或发货日期，避免后续混淆。" : undefined}
+          detail={shippingWarning && !order.is_refund_or_cancelled ? "已标记发货，建议补充物流方式、单号或发货日期，避免后续混淆。" : undefined}
         />
       ) : null}
 
       <OrderFormShell action={saveAction} initialError={error ?? null} initialCountry={order.country ?? ""}>
+        <input type="hidden" name="back" value={returnTo} />
         <FormSection title="基础信息">
           <div className="business-field-grid order-basic-grid">
             <FormField label="订单日期" name="order_date" type="date" required defaultValue={order.order_date} />
@@ -128,7 +132,7 @@ export default async function EditOrderPage({
         </FormSection>
 
         <div className="sticky bottom-0 z-10 -mx-2 mt-6 flex flex-wrap justify-end gap-3 rounded-t-2xl border border-slate-200 bg-white/92 px-3 py-3 shadow-lg shadow-slate-900/5 backdrop-blur">
-          <Button href="/orders" variant="secondary">返回订单列表</Button>
+          <Button href={returnTo} variant="secondary">{returnLabel}</Button>
           <Button type="submit">保存订单</Button>
         </div>
       </OrderFormShell>
@@ -163,7 +167,7 @@ export default async function EditOrderPage({
               defaultCurrency={order.payment_currency}
               defaultRmbMethod={order.rmb_payment_method}
               shippingStatus={order.shipping_status}
-              returnTo={`/orders/${order.id}/edit?saved=1`}
+              returnTo={orderEditHref(order.id, returnTo) + "&saved=1"}
               triggerLabel={balance.isPendingBalance ? "登记收款 / 结清尾款" : "补录收款记录"}
             />}
           </div>
@@ -202,7 +206,7 @@ export default async function EditOrderPage({
                         )}
                       </td>
                       <td className="px-4 py-2.5">
-                        <form action={deleteOrderPayment.bind(null, order.id, row.id)}>
+                        <form action={deleteOrderPayment.bind(null, order.id, row.id, returnTo)}>
                           <button type="submit" className="text-xs font-semibold text-rose-700 hover:underline">
                             删除
                           </button>

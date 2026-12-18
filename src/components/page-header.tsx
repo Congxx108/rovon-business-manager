@@ -1,8 +1,10 @@
-import Link from "next/link";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui";
 
 type PageHeaderProps = {
   title: string;
   description?: string;
+  meta?: React.ReactNode;
   actionHref?: string;
   actionLabel?: string;
   secondaryActionHref?: string;
@@ -10,30 +12,23 @@ type PageHeaderProps = {
   actions?: React.ReactNode;
 };
 
-export function PageHeader({ title, description, actionHref, actionLabel, secondaryActionHref, secondaryActionLabel, actions }: PageHeaderProps) {
+export function PageHeader({ title, description, meta, actionHref, actionLabel, secondaryActionHref, secondaryActionLabel, actions }: PageHeaderProps) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="page-header mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 flex-1 basis-[24rem]">
-        <h1 className="text-[26px] font-semibold tracking-tight text-slate-950">{title}</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[26px]">{title}</h1>
+          {meta}
+        </div>
         {description ? <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">{description}</p> : null}
       </div>
       {actions || (secondaryActionHref && secondaryActionLabel) || (actionHref && actionLabel) ? <div className="flex max-w-full flex-wrap gap-2">
         {actions}
         {secondaryActionHref && secondaryActionLabel ? (
-          <Link
-            href={secondaryActionHref}
-            className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm shadow-slate-200/50 transition hover:border-slate-400 hover:bg-slate-50 active:translate-y-px"
-          >
-            {secondaryActionLabel}
-          </Link>
+          <Button href={secondaryActionHref} variant="secondary">{secondaryActionLabel}</Button>
         ) : null}
         {actionHref && actionLabel ? (
-          <Link
-            href={actionHref}
-            className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#0f274a] px-4 text-sm font-semibold text-white shadow-sm shadow-blue-900/20 transition hover:bg-[#16365f] active:translate-y-px"
-          >
-            {actionLabel}
-          </Link>
+          <Button href={actionHref}><Plus aria-hidden className="mr-1.5 size-4" />{actionLabel}</Button>
         ) : null}
       </div> : null}
     </div>

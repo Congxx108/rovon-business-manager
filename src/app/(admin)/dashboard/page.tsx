@@ -1,9 +1,14 @@
+import { CalendarDays, Info } from "lucide-react";
+import { FilterForm } from "@/components/list-feedback";
+import { ListPosition } from "@/components/list-position";
 import Link from "next/link";
+import { orderListHref } from "@/lib/order-navigation";
+import { OrderActionNotice } from "@/components/order-action-notice";
 import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
 import { StatusNote } from "@/components/status-note";
 import { Button, inputClassName } from "@/components/ui";
-import { DashboardActionQueue } from "@/app/(admin)/dashboard/dashboard-action-queue";
+import { DashboardActionQueue, DashboardPeriodLink, DashboardPeriodReset, DashboardQueueField } from "@/app/(admin)/dashboard/dashboard-action-queue";
 import { DashboardCharts } from "@/app/(admin)/dashboard/dashboard-charts";
 import { formatNumber, formatRmb } from "@/lib/format";
 import { getDashboardData, type DashboardPeriod } from "@/lib/data";
@@ -27,6 +32,7 @@ export default async function DashboardPage({
   const activePeriod = isDashboardPeriod(period) ? period : "default_12m";
   const result = await getDashboardData({ period: activePeriod, startDate, endDate });
   const data = result.data;
+  const today = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "long", day: "numeric", weekday: "long" }).format(new Date());
   const isCustom = data.period.period === "custom";
 
   return (
@@ -34,7 +40,7 @@ export default async function DashboardPage({
         <div>
           <PageHeader
             title="工作台"
-            description="上半区处理当日实时收款、发货与客户跟进；下半区按时间周期复盘销售额与国家分布。"
+            meta={<span className="flex items-center gap-1.5 text-[13px] text-slate-500"><CalendarDays aria-hidden size={15} />{today}</span>}
             actionHref="/orders/new"
             actionLabel="新增订单"
             secondaryActionHref="/trade-documents/new?type=pi"
@@ -42,38 +48,41 @@ export default async function DashboardPage({
           />
           <StatusNote configured={result.configured} error={result.error} />
 
+          <OrderActionNotice />
+          <ListPosition list="/dashboard" />
           <section aria-label="今日实时待办">
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              <Link href="/orders?pendingBalance=1&shippedUnpaid=1" className="rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
+            <div className="ui-panel dashboard-tasks grid grid-cols-2">
+              <Link href={orderListHref("ready")} className="rounded-xl">
                 <StatCard
-                  label="已发未清"
+                  label="已结清待发"
+                  value={formatNumber(data.pendingShipping.readyCount)}
+                  hint={`全部待发 ${formatNumber(data.pendingShipping.count)} 笔`}
+                  linked
+                />
+              </Link>
+              <Link href={orderListHref("shippedUnpaid")} className="rounded-xl">
+                <StatCard
+                  label="已发未结清"
                   value={formatNumber(data.pendingBalance.shippedUnpaidCount)}
-                  hint="高危：已发货未结清订单"
+                  linked
+                  hint={data.pendingBalance.shippedUnpaidCount ? "需优先核对尾款" : "暂无异常订单"}
                   tone={data.pendingBalance.shippedUnpaidCount > 0 ? "danger" : "default"}
                 />
               </Link>
-              <Link href="/orders?pendingBalance=1" className="rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
+              <Link href={orderListHref("pendingBalance")} className="rounded-xl">
                 <StatCard
                   label="待收尾款"
                   value={formatRmb(data.pendingBalance.balanceTotal)}
                   hint={`${formatNumber(data.pendingBalance.count)} 笔定金单`}
-                  tone="warning"
+                  linked
                 />
               </Link>
-              <Link href="/orders?pendingShipping=1&ready=1" className="rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
+              <Link href="/customers?dueOnly=today" className="rounded-xl">
                 <StatCard
-                  label="可安排发货"
-                  value={formatNumber(data.pendingShipping.readyCount)}
-                  hint={`共 ${formatNumber(data.pendingShipping.count)} 笔待发（含未结清）`}
-                  tone="info"
-                />
-              </Link>
-              <Link href="/customers?dueOnly=today" className="rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
-                <StatCard
-                  label="今日到期及逾期跟进"
+                  label="到期及逾期跟进"
+                  linked
                   value={formatNumber(data.dueTodayCount)}
-                  hint="优先联系到期老客与意向客户"
-                  tone={data.dueTodayCount > 0 ? "warning" : "default"}
+                  hint="今日到期及已逾期客户"
                 />
               </Link>
             </div>
@@ -84,13 +93,23 @@ export default async function DashboardPage({
 
         <section
           aria-label="周期经营表现"
-          className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm shadow-slate-200/70 md:p-5"
+          className="ui-panel p-4 md:p-5"
         >
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200/80 pb-4">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight text-slate-950">周期经营表现</h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-lg font-semibold tracking-tight text-slate-950">周期经营表现</h2>
+                <details className="metric-help relative">
+                  <summary aria-label="查看统计口径" className="grid size-6 cursor-pointer list-none place-items-center rounded-full text-slate-500 hover:bg-slate-100">
+                    <Info aria-hidden size={15} />
+                  </summary>
+                  <div className="absolute top-7 -left-24 z-20 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-600 shadow-lg">
+                    按下单日期统计，已排除取消和退款订单。销售额按人民币有效成交额汇总，销售件数为商品数量合计。平均订单金额为销售额除以成交订单数。
+                  </div>
+                </details>
+              </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                统计范围：{data.period.detail}（已排除取消/退款订单）
+                {data.period.detail}
                 {data.period.error ? <span className="ml-2 font-medium text-rose-600">{data.period.error}</span> : null}
               </p>
             </div>
@@ -98,7 +117,7 @@ export default async function DashboardPage({
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100/90 p-1">
                 {periods.map((item) => (
-                  <Link
+                  <DashboardPeriodLink
                     key={item.value}
                     href={item.href}
                     title={item.title}
@@ -109,7 +128,7 @@ export default async function DashboardPage({
                     }`}
                   >
                     {item.label}
-                  </Link>
+                  </DashboardPeriodLink>
                 ))}
               </div>
 
@@ -123,11 +142,12 @@ export default async function DashboardPage({
                 >
                   自定义范围
                 </summary>
-                <form
+                <FilterForm key={activePeriod + (startDate ?? "") + (endDate ?? "")}
                   action="/dashboard"
                   className="mt-2 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:absolute sm:right-0 sm:z-20 sm:w-[340px] sm:bg-white sm:shadow-lg"
                 >
                   <input type="hidden" name="period" value="custom" />
+                  <DashboardQueueField />
                   <label className="min-w-0 flex-1 text-xs font-medium text-slate-600">
                     开始日期
                     <input
@@ -149,25 +169,21 @@ export default async function DashboardPage({
                     />
                   </label>
                   <div className="flex w-full justify-end gap-2 pt-1">
-                    {isCustom ? (
-                      <Button href="/dashboard" variant="secondary" className="h-8 px-3 text-xs">
-                        重置
-                      </Button>
-                    ) : null}
+                    {isCustom && <DashboardPeriodReset />}
                     <Button type="submit" className="h-8 px-3 text-xs">
                       应用范围
                     </Button>
                   </div>
-                </form>
+                </FilterForm>
               </details>
             </div>
           </div>
 
-          <div className="dashboard-summary-grid mt-4 grid gap-3">
-            <StatCard label="总销售额 RMB" value={formatRmb(data.totalSalesRmb)} hint="有效成交额合计" tone="info" />
-            <StatCard label="总订单数" value={formatNumber(data.totalOrders)} hint="有效订单笔数" />
-            <StatCard label="总销售数量" value={formatNumber(data.totalQuantity)} hint="订单商品件数合计" />
-            <StatCard label="平均订单金额" value={formatRmb(data.averageOrderAmountRmb)} hint="总销售额 / 总订单数" />
+          <div className="dashboard-summary-grid mt-4 grid">
+            <StatCard label="销售额（¥）" value={formatRmb(data.totalSalesRmb)} />
+            <StatCard label="成交订单" value={formatNumber(data.totalOrders)} />
+            <StatCard label="销售件数" value={formatNumber(data.totalQuantity)} />
+            <StatCard label="平均订单金额" value={formatRmb(data.averageOrderAmountRmb)} />
           </div>
 
           <div className="mt-4">

@@ -16,6 +16,7 @@ import {
   PanelRightClose,
   Save,
 } from "lucide-react";
+import { detailReturnHref } from "@/components/list-position";
 import { CatalogPicker } from "@/components/catalog-picker";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
 import { OrderCombobox, type OrderOption } from "@/components/order-combobox";
@@ -110,7 +111,7 @@ export function TradeDocumentEditor({
   sourceInquiryId?: string | null;
   initialOrderId?: string;
   initialCustomerId?: string | null;
-  convertedOrder?: { id: string; order_no: string; source_pi_version?: number | null } | null;
+  convertedOrder?: { id: string; order_no: string; source_pi_version?: number | null; is_refund_or_cancelled?: boolean } | null;
   catalogAvailable?: boolean;
   initialFactoryImages?: Record<string, string>;
 }) {
@@ -203,10 +204,10 @@ export function TradeDocumentEditor({
   }, [initialFactoryImages]);
 
   const linkedOrder = useMemo(() => {
-    if (convertedOrder) return { id: convertedOrder.id, order_no: convertedOrder.order_no };
+    if (convertedOrder) return convertedOrder;
     if (orderId) {
       const found = orders.find((o) => o.id === orderId);
-      if (found) return { id: found.id, order_no: found.order_no };
+      if (found) return found;
     }
     return null;
   }, [convertedOrder, orderId, orders]);
@@ -563,7 +564,7 @@ export function TradeDocumentEditor({
         return;
       }
     }
-    router.push("/trade-documents");
+    router.push(detailReturnHref("/trade-documents"));
   }
 
   let total: ReturnType<typeof totals> | null = null;
@@ -673,8 +674,9 @@ export function TradeDocumentEditor({
                 <OrderQuickTrigger
                   orderId={linkedOrder.id}
                   orderNo={linkedOrder.order_no}
-                  isCancelled={false}
+                  isCancelled={Boolean(linkedOrder.is_refund_or_cancelled)}
                 />
+                {linkedOrder.is_refund_or_cancelled && <span>取消 / 退款</span>}
                 {convertedOrder?.source_pi_version ? (
                   <span className="text-[11px] text-slate-400">· PI v{convertedOrder.source_pi_version}</span>
                 ) : null}
@@ -693,7 +695,7 @@ export function TradeDocumentEditor({
               </Link>
             ) : null}
 
-            {saved
+            {saved && !linkedOrder?.is_refund_or_cancelled
               ? downstreamTypes.map((t) => {
                   const isPrimaryDerive =
                     (type === "pi" && (t === "ci" || t === "packing")) ||

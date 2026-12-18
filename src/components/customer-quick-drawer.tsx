@@ -319,7 +319,7 @@ export function CustomerQuickDrawer({
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
                       <div className="font-semibold text-slate-950">{formatRmb(Number(order.sales_amount_rmb || 0))}</div>
-                      <div className="text-slate-500">{order.shipping_status}</div>
+                      <div className="text-slate-500">{order.is_refund_or_cancelled ? "取消 / 退款" : order.shipping_status}</div>
                     </div>
                   </Link>
                 ))}

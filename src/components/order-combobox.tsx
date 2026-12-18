@@ -8,6 +8,7 @@ export type OrderOption = {
   id: string;
   order_no: string;
   customer_name: string;
+  is_refund_or_cancelled?: boolean;
 };
 
 export function OrderCombobox({
@@ -35,8 +36,9 @@ export function OrderCombobox({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return orders.slice(0, 60);
-    return orders
+    const available = orders.filter(order => !order.is_refund_or_cancelled);
+    if (!q) return available.slice(0, 60);
+    return available
       .filter(
         (o) =>
           o.order_no.toLowerCase().includes(q) ||

@@ -2,6 +2,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flashRow } from "@/components/list-position";
 import { useRouter } from "next/navigation";
 import { Download, Loader2, Package, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
 import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
@@ -136,7 +137,9 @@ export function FactoryProductsClient({
   const { categories: FACTORY_CATEGORIES, materials: MATERIALS } = registry;
   const exportSet = useMemo(() => new Set(exportIds), [exportIds]);
 
+  const savedProduct = useRef<string | null>(null);
   const editor = useFactoryProductEditor({
+    onSaved: id => { savedProduct.current = id; },
     registry,
     busyRef,
     setBusy,
@@ -146,6 +149,13 @@ export function FactoryProductsClient({
   });
 
   useBeforeUnloadGuard(editor.dirty || busy);
+  useEffect(() => {
+    if (editor.draft || !savedProduct.current) return;
+    const id = savedProduct.current;
+    savedProduct.current = null;
+    const row = document.querySelector<HTMLTableRowElement>(`tr[data-product-id="${CSS.escape(id)}"]`);
+    if (row) flashRow(row, true);
+  }, [editor.draft, products]);
 
   function updateFilters(next: PickerFilterState) {
     setShown(40);
@@ -618,7 +628,7 @@ export function FactoryProductsClient({
               </thead>
               <tbody>
                 {visible.slice(0, shown).map((p: any) => (
-                  <tr key={p.id}>
+                  <tr data-product-id={p.id} key={p.id}>
                     <td>
                       {libraryPicking ? (
                         <input

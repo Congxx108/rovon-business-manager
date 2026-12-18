@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { recordOrderPayment } from "@/app/(admin)/orders/actions";
+import { rememberOrderRows } from "@/components/order-action-notice";
 import { BusinessDialog } from "@/components/business-dialog";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { todayString } from "@/lib/csv";
@@ -117,7 +118,7 @@ export function RecordPaymentForm({
                   {waivedAmountRmb > 0 ? <SummaryItem label="历史已减免" value={formatRmb(waivedAmountRmb)} /> : null}
                 </div>
 
-                <form action={action} className="mt-5 space-y-4">
+                <form action={action} onSubmit={() => rememberOrderRows(orderId)} className="mt-5 space-y-4">
                   <input type="hidden" name="return_to" value={returnTo} />
                   <input type="hidden" name="payment_id" value={paymentId} />
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

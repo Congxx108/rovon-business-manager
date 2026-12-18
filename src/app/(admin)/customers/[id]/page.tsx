@@ -8,6 +8,7 @@ import {
 } from "@/components/customer-panoramic-tabs";
 import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { CopyInlineButton, OrderDocsCell } from "@/components/order-row-controls";
+import { CustomerReturnLink } from "@/components/list-position";
 import { PageHeader } from "@/components/page-header";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { StatusNote } from "@/components/status-note";
@@ -214,7 +215,6 @@ export default async function CustomerDetailPage({
                           isCancelled={order.is_refund_or_cancelled}
                           legacyOrderNo={order.legacy_order_no}
                         />
-                        {order.is_refund_or_cancelled ? <Badge tone="danger">取消</Badge> : null}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-400 tabular-nums">{formatDate(order.order_date)}</div>
                     </td>
@@ -230,12 +230,12 @@ export default async function CustomerDetailPage({
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="truncate text-slate-800">
-                        {formatPaymentStatus(order.payment_status, Number(order.deposit_amount_rmb ?? 0))}
+                        {order.is_refund_or_cancelled && "原单"}{formatPaymentStatus(order.payment_status, Number(order.deposit_amount_rmb ?? 0))}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-500">{formatPaymentCurrency(order.payment_currency) || "\u00a0"}</div>
                     </td>
                     <td className="px-4 py-2.5">
-                      <ShippingStatusBadge value={order.shipping_status} />
+                      <ShippingStatusBadge value={order.shipping_status} cancelled={order.is_refund_or_cancelled} />
                       {order.shipping_date ? (
                         <div className="mt-1 text-xs text-slate-500 tabular-nums">{formatDate(order.shipping_date)}</div>
                       ) : null}
@@ -250,7 +250,7 @@ export default async function CustomerDetailPage({
                       ) : null}
                     </td>
                     <td className="px-4 py-2.5">
-                      <OrderDocsCell orderId={order.id} docs={linkedDocs} />
+                      <OrderDocsCell cancelled={order.is_refund_or_cancelled} orderId={order.id} docs={linkedDocs} />
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-7 px-2.5 text-xs">
@@ -481,9 +481,7 @@ export default async function CustomerDetailPage({
             <Button href={`/customers/${customer.id}/edit`} variant="secondary">
               编辑资料
             </Button>
-            <Button href="/customers" variant="ghost">
-              返回列表
-            </Button>
+            <CustomerReturnLink>返回列表</CustomerReturnLink>
           </>
         }
       />

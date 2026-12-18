@@ -48,7 +48,7 @@ export async function readDocument(id: string): Promise<TradeDocument> {
 export async function readConvertedPiOrder(id: string) {
   const { data, error } = await getSupabaseAdminClient()
     .from("orders")
-    .select("id,order_no,source_pi_version")
+    .select("id,order_no,source_pi_version,is_refund_or_cancelled")
     .eq("source_pi_id", requireUuid(id))
     .maybeSingle();
   if (error && error.code !== "42703" && error.code !== "PGRST204") {

@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentType } from "react";
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import {
   BarChart3,
   BookOpen,
@@ -11,18 +11,20 @@ import {
   ClipboardList,
   FileText,
   LayoutDashboard,
+  type LucideIcon,
   Package,
   Settings,
   Tag,
   Users,
 } from "lucide-react";
+import { clearListPositions } from "@/components/list-position";
 import { logoutAction } from "@/app/auth/actions";
 import { catalogHref } from "@/lib/catalog/navigation";
 
 type NavItem = {
   href: string;
   label: string;
-  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  icon: LucideIcon;
   badgeCount?: number | null;
 };
 
@@ -107,7 +109,7 @@ export function ShellMain({
 }
 
 export function ShellLink({ href, ...props }: Omit<ComponentPropsWithoutRef<"a">, "href"> & { href: string }) {
-  return <Link {...props} href={href} />;
+  return <Link {...props} onNavigate={clearListPositions} href={href} />;
 }
 
 export function ShellLogout({
@@ -196,12 +198,12 @@ export function SideNav({
   }
 
   return (
-    <nav aria-label="主要导航" className="mb-4 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain p-0.5 -mx-0.5">
+    <nav aria-label="主要导航" className="sidebar-nav mb-4 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain p-0.5 -mx-0.5">
       <div className="space-y-1.5">
         <NavEntry item={dashboardItem} active={activeHref === dashboardItem.href} />
       </div>
 
-      <div className="mt-4 space-y-4">
+      <div className="mt-4 space-y-3">
         {groups.map((group) => {
           const groupHasActive = group.items.some((item) => item.href === activeHref);
           const isOpen = isGroupOpen(group, groupHasActive);
@@ -213,14 +215,14 @@ export function SideNav({
                 onClick={() => toggleGroup(group, groupHasActive)}
                 className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition duration-150 ${
                   groupHasActive && !isOpen
-                    ? "text-blue-700 hover:bg-blue-50/70"
-                    : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                    ? "text-blue-700 hover:bg-blue-50"
+                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                 }`}
               >
                 <span className="flex items-center gap-1.5">
                   {group.label}
                   {groupHasActive && !isOpen ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden />
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-500" aria-hidden />
                   ) : null}
                 </span>
                 <ChevronDown
@@ -228,13 +230,13 @@ export function SideNav({
                   aria-hidden
                 />
               </button>
-              {isOpen ? (
-                <div className="mt-1 space-y-1.5">
+              <div className="nav-fold" inert={!isOpen}>
+                <div className="min-h-0 space-y-0.5 overflow-hidden p-0.5">
                   {group.items.map((item) => (
                     <NavEntry key={item.href} item={item} active={activeHref === item.href} />
                   ))}
                 </div>
-              ) : null}
+              </div>
             </div>
           );
         })}
@@ -260,7 +262,7 @@ export function MobileNav({
   const catalogItems = groups.find((g) => g.id === "catalog")?.items ?? [];
 
   return (
-    <div className="mt-3 space-y-2">
+    <div className="mt-2 space-y-1.5">
       <MobileRibbon items={businessItems} activeHref={activeHref} label="经营导航" />
       {showCatalog && catalogItems.length > 0 ? (
         <MobileRibbon items={catalogItems} activeHref={activeHref} label="商品与获客" />
@@ -277,7 +279,7 @@ function MobileRibbon({ items, activeHref, label }: { items: NavItem[]; activeHr
     }
   }, [activeHref]);
   return (
-    <nav ref={ribbon} aria-label={label} className="flex gap-2 overflow-x-auto pb-1">
+    <nav ref={ribbon} aria-label={label} className="flex gap-1.5 overflow-x-auto">
       {items.map((item) => (
         <NavEntry key={item.href} item={item} active={activeHref === item.href} mobile />
       ))}
@@ -290,7 +292,7 @@ function PendingNavigation() {
   return pending ? (
     <span role="status" aria-label="正在加载页面" className="flex items-center">
       <span className="h-3.5 w-3.5 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
-      <span className="pointer-events-none fixed inset-x-0 top-0 z-[110] h-0.5 bg-blue-600 motion-safe:animate-pulse" />
+      <span className="nav-progress pointer-events-none fixed inset-x-0 top-0 z-[110] h-0.5 bg-blue-500" />
     </span>
   ) : null;
 }
@@ -299,38 +301,22 @@ function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boo
   const Icon = item.icon;
   const hasBadge = typeof item.badgeCount === "number" && item.badgeCount > 0;
   const linkStyle = mobile
-    ? "flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-semibold transition " +
-      (active ? "border-blue-700 bg-blue-700 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")
-    : "group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold transition duration-150 " +
+    ? "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium transition " +
+      (active ? "border-transparent bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")
+    : "nav-entry flex h-11 items-center gap-3 rounded-[10px] px-3.5 text-sm transition duration-150 " +
       (active
-        ? "bg-blue-50 text-blue-700 shadow-inner shadow-blue-100 ring-1 ring-blue-100"
-        : "text-slate-600 hover:bg-slate-100 hover:text-slate-950");
+        ? "bg-blue-50 font-semibold text-blue-700"
+        : "font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-950");
 
   return (
-    <Link href={item.href} aria-current={active ? "page" : undefined} className={linkStyle}>
-      {mobile ? (
-        <Icon className="h-4 w-4 shrink-0" aria-hidden />
-      ) : (
-        <span
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition ${
-            active ? "bg-blue-100" : "bg-slate-100 group-hover:bg-white"
-          }`}
-        >
-          <Icon className="h-4 w-4" aria-hidden />
-        </span>
-      )}
+    <Link href={item.href} onNavigate={clearListPositions} aria-current={active ? "page" : undefined} className={linkStyle}>
+      <Icon className={mobile ? "size-4 shrink-0" : "size-[18px] shrink-0"} strokeWidth={1.75} aria-hidden />
       <span className={mobile ? "" : "min-w-0 flex-1 truncate"}>{item.label}</span>
       <PendingNavigation />
       {hasBadge ? (
         <span
           className={`tabular-nums rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${
-            mobile
-              ? active
-                ? "bg-white/20 text-white"
-                : "bg-amber-100 text-amber-800"
-              : active
-                ? "bg-blue-200/80 text-blue-900"
-                : "bg-amber-100 text-amber-800"
+            active ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600"
           }`}
         >
           {item.badgeCount}

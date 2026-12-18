@@ -32,7 +32,7 @@ export function BusinessDialog({ titleId, onClose, children }: {
       onClick={event => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-900/35 sm:w-[calc(100%-2rem)]"
+      className="workspace-dialog fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-900/35 sm:w-[calc(100%-2rem)]"
     >
       <div className="p-4 pb-0 sm:p-6 sm:pb-0">{children}</div>
     </dialog>,

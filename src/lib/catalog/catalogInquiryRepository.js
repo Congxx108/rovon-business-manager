@@ -55,6 +55,8 @@ function fromRow(row) {
     items: Array.isArray(row.items) ? row.items : [],
     status: VALID_STATUSES.has(row.status) ? row.status : 'new',
     linkedPiId: row.linked_pi_id || null,
+    piStatus: row.pi?.status || null,
+    piVersion: Number(row.pi?.current_version || 0),
     linkedOrderId: row.linked_order_id || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -341,6 +343,17 @@ export async function createCatalogInquiry(share, input, resolvedProducts, setti
   }
 }
 
+// Load only the status and version in the same request, never the PI contents.
+async function readInquiryList(parts) {
+  const query = parts.join('&');
+  try {
+    return await readTable('catalog_inquiries', 'select=*,pi:trade_documents!linked_pi_id(status,current_version)&' + query);
+  } catch (err) {
+    if (!/PGRST20[01]|PGRST204|42703|relationship/i.test(String(err?.message))) throw err;
+    return readTable('catalog_inquiries', 'select=*&' + query);
+  }
+}
+
 export async function listCatalogInquiries(options = {}) {
   const limit = Math.min(200, Math.max(1, Number(options.limit) || 80));
   const statusFilter = options.status && VALID_STATUSES.has(options.status) ? options.status : '';
@@ -354,15 +367,15 @@ export async function listCatalogInquiries(options = {}) {
     try {
       const exactCode = normalizeInquiryShortCode(search);
       if (exactCode) {
-        const parts = ['select=*', `short_code=eq.${encodeURIComponent(exactCode)}`, 'limit=1'];
+        const parts = [`short_code=eq.${encodeURIComponent(exactCode)}`, 'limit=1'];
         if (statusFilter) parts.push(`status=eq.${encodeURIComponent(statusFilter)}`);
-        const rows = await readTable('catalog_inquiries', parts.join('&'));
+        const rows = await readInquiryList(parts);
         return rows.map(fromRow);
       }
       const fetchLimit = search ? Math.max(limit, 300) : limit;
-      const parts = ['select=*', 'order=created_at.desc,id.desc', `limit=${fetchLimit}`];
+      const parts = ['order=created_at.desc,id.desc', `limit=${fetchLimit}`];
       if (statusFilter) parts.push(`status=eq.${encodeURIComponent(statusFilter)}`);
-      const rows = await readTable('catalog_inquiries', parts.join('&'));
+      const rows = await readInquiryList(parts);
       list = rows.map(fromRow);
     } catch (err) {
       if (isMissingInquiryTable(err)) return [];

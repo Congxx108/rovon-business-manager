@@ -1,11 +1,14 @@
 "use client";
 
+import { ArrowRight, CircleAlert } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
-import { MarkShippedForm } from "@/components/mark-shipped-form";
+import { OrderNextAction } from "@/components/order-next-action";
+import { dashboardPeriodHref, dashboardQueue, orderEditHref, orderListHref, type QueueTab } from "@/lib/order-navigation";
+import { LinkProgress } from "@/components/list-feedback";
 import { OrderQuickTrigger } from "@/components/order-quick-drawer";
-import { RecordPaymentForm } from "@/components/record-payment-form";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { Badge, Button, tableHeadClassName, tableRowClassName, tableShellClassName } from "@/components/ui";
 import { classifyFollowDue } from "@/lib/followups";
@@ -13,7 +16,29 @@ import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import type { DashboardData } from "@/lib/data";
 
-type QueueTab = "balance" | "shipping" | "follow";
+// The active queue changes via history.replaceState without re-rendering the server page.
+export function DashboardPeriodLink({ href, title, className, children }: {
+  href: string; title: string; className: string; children: React.ReactNode;
+}) {
+  const queue = dashboardQueue(useSearchParams().get("queue"));
+  const target = dashboardPeriodHref(href, queue);
+  return (
+    <Link href={target} title={title} className={className} scroll={false}>
+      <LinkProgress />
+      {children}
+    </Link>
+  );
+}
+
+export function DashboardPeriodReset() {
+  const queue = dashboardQueue(useSearchParams().get("queue"));
+  return <Button href={dashboardPeriodHref("/dashboard", queue)} variant="secondary" className="h-8 px-3 text-xs">重置</Button>;
+}
+
+export function DashboardQueueField() {
+  const queue = dashboardQueue(useSearchParams().get("queue"));
+  return queue === "shipping" ? null : <input type="hidden" name="queue" value={queue} />;
+}
 
 function PriorityBadge({ value }: { value: string }) {
   if (value === "优先跟进") return <Badge tone="danger">{value}</Badge>;
@@ -22,22 +47,19 @@ function PriorityBadge({ value }: { value: string }) {
 }
 
 export function DashboardActionQueue({ data }: { data: DashboardData }) {
-  const defaultTab: QueueTab =
-    data.pendingBalance.shippedUnpaidCount > 0 || data.pendingBalance.count > 0
-      ? "balance"
-      : data.pendingShipping.count > 0
-        ? "shipping"
-        : "follow";
-  const [activeTab, setActiveTab] = useState<QueueTab>(defaultTab);
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
+  const params = useSearchParams();
+  const activeTab = dashboardQueue(params.get("queue"));
+  const returnTo = "/dashboard" + (params.size ? "?" + params.toString() : "");
+
+  function selectTab(tab: QueueTab) {
+    const next = new URLSearchParams(params.toString());
+    if (tab === "shipping") next.delete("queue");
+    else next.set("queue", tab);
+    window.history.replaceState(null, "", next.size ? "/dashboard?" + next : "/dashboard");
+  }
 
   const tabs: Array<{ key: QueueTab; label: string; count: number; badgeTone?: "danger" | "warning" | "info" }> = [
-    {
-      key: "balance",
-      label: "待收尾款",
-      count: data.pendingBalance.count,
-      badgeTone: data.pendingBalance.shippedUnpaidCount > 0 ? "danger" : "warning",
-    },
     {
       key: "shipping",
       label: "待发货订单",
@@ -45,9 +67,15 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
       badgeTone: "info",
     },
     {
+      key: "balance",
+      label: "待收尾款",
+      count: data.pendingBalance.count,
+      badgeTone: data.pendingBalance.shippedUnpaidCount > 0 ? "danger" : "warning",
+    },
+    {
       key: "follow",
       label: "需跟进客户",
-      count: data.dueFollowCustomers.length || data.followCustomers.length,
+      count: data.dueTodayCount,
       badgeTone: data.dueTodayCount > 0 ? "warning" : undefined,
     },
   ];
@@ -55,27 +83,23 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
   return (
     <section
       aria-label="今日处理队列"
-      className="mt-4 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm shadow-slate-200/70"
+      className="ui-panel dashboard-queue mt-4 p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="待办工作队列切换">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="dashboard-queue-tabs" data-active={activeTab} role="group" aria-label="待办工作队列切换">
           {tabs.map((tab) => {
             const active = activeTab === tab.key;
             return (
               <button
                 key={tab.key}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(tab.key)}
-                className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition ${
-                  active
-                    ? "bg-[#0f274a] text-white shadow-xs"
-                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                }`}
+                aria-pressed={active}
+                onClick={() => selectTab(tab.key)}
+                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold"
               >
                 <span>{tab.label}</span>
                 <span
+                  key={tab.count}
                   className={`tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold leading-none ${
                     active
                       ? "bg-white/20 text-white"
@@ -93,59 +117,61 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+        <div className="dashboard-queue-summary flex flex-wrap items-center gap-3 text-xs text-slate-500">
           {activeTab === "balance" ? (
             <>
               <span className="tabular-nums">
-                已收定金 <strong className="text-slate-900">{formatRmb(data.pendingBalance.depositTotal)}</strong> · 应收尾款{" "}
+                累计已收 <strong className="text-slate-900">{formatRmb(data.pendingBalance.depositTotal)}</strong> · 应收尾款{" "}
                 <strong className="text-rose-700">{formatRmb(data.pendingBalance.balanceTotal)}</strong>
               </span>
-              <Button href="/orders?pendingBalance=1" variant="secondary" className="h-8 px-3 text-xs">
-                查看全部待收尾款
+              <Button href={orderListHref("pendingBalance")} variant="ghost" className="h-8 px-2 text-xs">
+                查看全部待收尾款<ArrowRight className="ml-1.5 size-3.5" aria-hidden />
               </Button>
             </>
           ) : activeTab === "shipping" ? (
             <>
               <span className="tabular-nums">
                 待发 <strong className="text-slate-900">{formatNumber(data.pendingShipping.quantityTotal)}</strong> 件 · 总额{" "}
-                <strong className="text-slate-900">{formatRmb(data.pendingShipping.salesTotal)}</strong>（已结清{" "}
-                <strong className="text-emerald-700">{formatNumber(data.pendingShipping.readyCount)}</strong> 笔）
+                <strong className="text-slate-900">{formatRmb(data.pendingShipping.salesTotal)}</strong><span className="ready-total">（已结清{" "}
+                <strong className="text-emerald-700">{formatNumber(data.pendingShipping.readyCount)}</strong> 笔）</span>
               </span>
-              <Button href="/orders?pendingShipping=1" variant="secondary" className="h-8 px-3 text-xs">
-                查看全部待发货
+              <Button href={orderListHref("pendingShipping")} variant="ghost" className="h-8 px-2 text-xs">
+                查看全部待发货<ArrowRight className="ml-1.5 size-3.5" aria-hidden />
               </Button>
             </>
           ) : (
             <>
               <span className="tabular-nums">
-                到期/逾期提醒 <strong className="text-amber-800">{formatNumber(data.dueFollowCustomers.length)}</strong> 位
+                今日及逾期 <strong className="text-amber-800">{formatNumber(data.dueTodayCount)}</strong> 位
               </span>
-              <Button href="/customers?dueOnly=1" variant="secondary" className="h-8 px-3 text-xs">
-                查看全部跟进提醒
+              <Button href="/customers?dueOnly=today" variant="ghost" className="h-8 px-2 text-xs">
+                查看今日及逾期<ArrowRight className="ml-1.5 size-3.5" aria-hidden />
               </Button>
             </>
           )}
         </div>
       </div>
 
+      {data.pendingBalance.shippedUnpaidCount > 0 ? (
+        <Link href={orderListHref("shippedUnpaid")} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 hover:bg-rose-100">
+          <CircleAlert size={15} aria-hidden />
+          <span>{data.pendingBalance.shippedUnpaidCount} 笔订单已发未结清，请核对尾款</span>
+          <span className="ml-auto">查看订单 →</span>
+        </Link>
+      ) : null}
+
       {activeTab === "balance" ? (
-        <div className="mt-3">
-          {data.pendingBalance.shippedUnpaidCount > 0 ? (
-            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-900">
-              <Badge tone="danger">高危风控</Badge>
-              <span>当前有 {data.pendingBalance.shippedUnpaidCount} 笔订单已发货但尚未结清尾款，请优先核对收款。</span>
-            </div>
-          ) : null}
+        <div className="queue-content mt-3">
           <div className={tableShellClassName}>
-            <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+            <table className="queue-orders w-full min-w-[880px] table-fixed text-left text-sm">
               <colgroup>
-                <col className="w-[15%]" />
-                <col className="w-[21%]" />
+                <col className="w-[16%]" />
+                <col className="w-[17%]" />
                 <col className="w-[13%]" />
                 <col className="w-[14%]" />
                 <col className="w-[12%]" />
-                <col className="w-[11%]" />
-                <col className="w-[14%]" />
+                <col className="w-[13%]" />
+                <col className="w-[15%]" />
               </colgroup>
               <thead className={tableHeadClassName}>
                 <tr>
@@ -164,11 +190,12 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                     const balance = computeOrderBalance(order);
                     return (
                       <tr
-                        key={order.id}
+                        data-order-id={order.id} data-version={order.updated_at} key={order.id + order.updated_at}
                         className={`${tableRowClassName} ${balance.isShippedUnpaid ? "bg-rose-50/60" : ""}`}
                       >
                         <td className="px-4 py-2.5">
                           <OrderQuickTrigger
+                            returnTo={returnTo}
                             orderId={order.id}
                             orderNo={order.order_no}
                             isCancelled={false}
@@ -181,43 +208,29 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                           </div>
                           <div className="mt-0.5 truncate text-xs text-slate-500">{order.country ?? "-"}</div>
                         </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-800">
+                        <td data-label="订单总额" className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-800">
                           {formatRmb(balance.effectiveSales)}
                         </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-700">
+                        <td data-label="累计已收" className="px-4 py-2.5 whitespace-nowrap tabular-nums text-slate-700">
                           {formatRmb(balance.paidRmb)}
                           {order.payment_currency ? (
-                            <span className="ml-1 text-xs text-slate-500">/{formatPaymentCurrency(order.payment_currency)}</span>
+                            <div className="text-xs text-slate-500">收款币种 {formatPaymentCurrency(order.payment_currency)}</div>
                           ) : null}
                         </td>
-                        <td className="px-4 py-2.5 font-semibold text-rose-700 whitespace-nowrap tabular-nums">
+                        <td data-label="应收尾款" className="px-4 py-2.5 font-semibold text-rose-700 whitespace-nowrap tabular-nums">
                           {formatRmb(balance.balanceRmb)}
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap">
                           {balance.isShippedUnpaid ? (
-                            <Badge tone="danger">已发未清</Badge>
+                            <Badge tone="danger">已发未结清</Badge>
                           ) : (
                             <ShippingStatusBadge value={order.shipping_status} />
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <RecordPaymentForm
-                              key={order.updated_at}
-                              orderId={order.id}
-                              orderNo={order.order_no}
-                              customerName={order.customer_name}
-                              country={order.country}
-                              salesAmountRmb={balance.effectiveSales}
-                              paidAmountRmb={balance.paidRmb}
-                              waivedAmountRmb={balance.waivedRmb}
-                              defaultCurrency={order.payment_currency}
-                              defaultRmbMethod={order.rmb_payment_method}
-                              shippingStatus={order.shipping_status}
-                              returnTo="/dashboard"
-                              triggerLabel="收尾款"
-                            />
-                            <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-8 px-2.5 text-xs">
+                            <OrderNextAction order={order} returnTo={returnTo} />
+                            <Button href={orderEditHref(order.id, returnTo)} variant="ghost" className="h-8 px-2.5 text-xs">
                               编辑
                             </Button>
                           </div>
@@ -239,16 +252,16 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
       ) : null}
 
       {activeTab === "shipping" ? (
-        <div className={`mt-3 ${tableShellClassName}`}>
-          <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+        <div className={`queue-content mt-3 ${tableShellClassName}`}>
+          <table className="queue-orders w-full min-w-[880px] table-fixed text-left text-sm">
             <colgroup>
               <col className="w-[15%]" />
-              <col className="w-[20%]" />
+              <col className="w-[17%]" />
               <col className="w-[14%]" />
               <col className="w-[12%]" />
-              <col className="w-[12%]" />
-              <col className="w-[11%]" />
-              <col className="w-[16%]" />
+              <col className="w-[15%]" />
+              <col className="w-[10%]" />
+              <col className="w-[17%]" />
             </colgroup>
             <thead className={tableHeadClassName}>
               <tr>
@@ -266,9 +279,10 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                 data.pendingShipping.orders.map((order) => {
                   const balance = computeOrderBalance(order);
                   return (
-                    <tr key={order.id} className={tableRowClassName}>
+                    <tr data-order-id={order.id} data-version={order.updated_at} key={order.id + order.updated_at} className={tableRowClassName}>
                       <td className="px-4 py-2.5">
                         <OrderQuickTrigger
+                          returnTo={returnTo}
                           orderId={order.id}
                           orderNo={order.order_no}
                           isCancelled={false}
@@ -285,7 +299,7 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                         <span className="font-medium text-slate-800">{order.product_line ?? "-"}</span>
                         <span className="ml-1.5 text-xs text-slate-500 tabular-nums">× {formatNumber(order.quantity)}</span>
                       </td>
-                      <td className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
+                      <td data-label="销售额" className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
                         {formatRmb(Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0))}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">
@@ -300,44 +314,8 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {balance.isPendingBalance ? (
-                            <RecordPaymentForm
-                              key={order.updated_at}
-                              orderId={order.id}
-                              orderNo={order.order_no}
-                              customerName={order.customer_name}
-                              country={order.country}
-                              salesAmountRmb={balance.effectiveSales}
-                              paidAmountRmb={balance.paidRmb}
-                              waivedAmountRmb={balance.waivedRmb}
-                              defaultCurrency={order.payment_currency}
-                              defaultRmbMethod={order.rmb_payment_method}
-                              shippingStatus={order.shipping_status}
-                              returnTo="/dashboard"
-                              triggerLabel="先收尾款"
-                            />
-                          ) : (
-                            <MarkShippedForm
-                              orderId={order.id}
-                              initialShipping={{
-                                shipping_method: order.shipping_method,
-                                shipping_company: order.shipping_company,
-                                tracking_no: order.tracking_no,
-                                shipping_date: order.shipping_date,
-                                shipping_remark: order.shipping_remark,
-                              }}
-                              returnTo="/dashboard"
-                              orderNo={order.order_no}
-                              customerName={order.customer_name}
-                              country={order.country}
-                              quantity={order.quantity}
-                              salesAmountRmb={Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0)}
-                              paymentStatus={order.payment_status}
-                              depositAmountRmb={Number(order.deposit_amount_rmb ?? 0)}
-                              balanceRmb={balance.balanceRmb}
-                            />
-                          )}
-                          <Button href={`/orders/${order.id}/edit`} variant="secondary" className="h-8 px-2.5 text-xs">
+                          <OrderNextAction order={order} returnTo={returnTo} paymentLabel="先收尾款" />
+                          <Button href={orderEditHref(order.id, returnTo)} variant="ghost" className="h-8 px-2.5 text-xs">
                             编辑
                           </Button>
                         </div>
@@ -358,7 +336,11 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
       ) : null}
 
       {activeTab === "follow" ? (
-        <div className="mt-3 space-y-3">
+        <div className="queue-content mt-3 space-y-3">
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>今日、逾期及未来 7 天 · 最多 6 位</span>
+            <Link href="/customers?dueOnly=1" className="text-blue-700">查看全部提醒 →</Link>
+          </div>
           {data.dueFollowCustomers.length > 0 ? (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {data.dueFollowCustomers.slice(0, 6).map((c) => {
@@ -383,10 +365,11 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                 );
               })}
             </div>
-          ) : null}
+          ) : <p className="text-sm text-slate-500">暂无到期或未来 7 天内的提醒</p>}
 
+          <h3 className="text-sm font-semibold">建议联系</h3>
           <div className={tableShellClassName}>
-            <table className="w-full min-w-[860px] table-fixed text-left text-sm">
+            <table className="queue-follow w-full min-w-[860px] table-fixed text-left text-sm">
               <colgroup>
                 <col className="w-[21%]" />
                 <col className="w-[13%]" />
@@ -419,16 +402,16 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                           </Link>
                           <div className="mt-0.5 truncate text-xs text-slate-500">{customer.country ?? "-"}</div>
                         </td>
-                        <td className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
+                        <td data-label="历史销售额" className="px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums text-slate-950">
                           {formatRmb(Number(customer.total_sales_rmb ?? 0))}
                         </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                        <td data-label="最近下单" className="px-4 py-2.5 whitespace-nowrap tabular-nums">
                           <div className="text-slate-800">{formatDate(customer.last_order_date)}</div>
                           {customer.days_since_last_order != null ? (
                             <div className="text-xs text-slate-500">距今 {customer.days_since_last_order} 天</div>
                           ) : null}
                         </td>
-                        <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                        <td data-label="下次联系" className="px-4 py-2.5 whitespace-nowrap tabular-nums">
                           {due.status === "overdue" ? (
                             <Badge tone="danger">{due.label}</Badge>
                           ) : due.status === "today" ? (

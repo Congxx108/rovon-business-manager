@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -21,35 +21,51 @@ export function SlideOverDrawer({
   widthClass?: string;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  function requestClose() {
+    const dialog = ref.current;
+    if (!dialog || dialog.dataset.closing) return;
+    if (!dialog.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
+    dialog.dataset.closing = "true";
+    const exit = dialog.animate([{ transform: getComputedStyle(dialog).transform }, { transform: "translateX(100%)" }],
+      { duration: 170, easing: "ease-in", fill: "forwards" });
+    exit.onfinish = () => { if (dialog.open && ref.current === dialog) onClose(); };
+  }
+
   useEffect(() => {
-    if (!open) return;
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
+    dialog.showModal();
     return () => {
+      dialog.close();
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
+      trigger?.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[120] flex justify-end bg-slate-950/45 backdrop-blur-[1px] transition-opacity duration-200"
-      role="presentation"
-      onClick={onClose}
+    <dialog
+      ref={ref}
+      aria-label={title}
+      aria-modal="true"
+      onCancel={(event) => {
+        // Portaled payment and shipping dialogs are still React descendants.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        requestClose();
+      }}
+      onClick={(event) => { if (event.target === event.currentTarget) requestClose(); }}
+      className={`workspace-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/45 backdrop:backdrop-blur-[1px] ${widthClass}`}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={`flex h-full w-full ${widthClass} flex-col border-l border-slate-200 bg-white shadow-2xl shadow-slate-950/20`}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="flex h-full w-full flex-col border-l border-slate-200">
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-4">
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold tracking-tight text-slate-950">{title}</h2>
@@ -58,7 +74,7 @@ export function SlideOverDrawer({
           <button
             type="button"
             aria-label="关闭抽屉"
-            onClick={onClose}
+            onClick={requestClose}
             className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-950"
           >
             <X className="size-4" />
@@ -73,7 +89,7 @@ export function SlideOverDrawer({
           </footer>
         ) : null}
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }

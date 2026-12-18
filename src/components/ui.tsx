@@ -1,3 +1,4 @@
+import { LinkProgress } from "@/components/list-feedback";
 import Link from "next/link";
 
 type ButtonProps = {
@@ -19,6 +20,7 @@ export function Button({ children, href, type = "button", name, value, variant =
     return (
       <Link href={href} className={classes}>
         {children}
+        <LinkProgress />
       </Link>
     );
   }
@@ -38,15 +40,15 @@ export function Badge({
   tone?: "neutral" | "success" | "warning" | "danger" | "info";
 }) {
   const tones = {
-    neutral: "border-slate-200 bg-slate-100/80 text-slate-700",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    warning: "border-amber-200 bg-amber-50 text-amber-800",
-    danger: "border-rose-200 bg-rose-50 text-rose-700",
-    info: "border-blue-200 bg-blue-50 text-blue-700",
+    neutral: "bg-slate-100/80 text-slate-700",
+    success: "bg-emerald-50 text-emerald-700",
+    warning: "bg-amber-50 text-amber-800",
+    danger: "bg-rose-50 text-rose-700",
+    info: "bg-blue-50 text-blue-700",
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold leading-none ${tones[tone]}`}>
+    <span className={`ui-badge inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium leading-none ${tones[tone]}`}>
       {children}
     </span>
   );
@@ -97,7 +99,7 @@ export function FilterBar({
   children: React.ReactNode;
   className?: string;
 }) {
-  return <div className={`mb-5 rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-sm shadow-slate-200/60 ${className}`}>{children}</div>;
+  return <div className={`ui-panel mb-5 p-4 ${className}`}>{children}</div>;
 }
 
 export const inputClassName =
@@ -108,18 +110,18 @@ export const textareaClassName =
 
 export const labelClassName = "block text-sm font-medium text-slate-700";
 export const sectionCardClassName =
-  "polish-fade-in rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70 transition duration-200 hover:shadow-md hover:shadow-slate-200/70";
+  "ui-panel p-5";
 export const tableShellClassName =
-  "overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/95 shadow-sm shadow-slate-200/70";
+  "ui-panel ui-table overflow-x-auto";
 export const tableHeadClassName =
   "border-b border-slate-200 bg-slate-50/95 text-xs font-semibold uppercase tracking-wide text-slate-500 [&_th]:whitespace-nowrap";
-export const tableRowClassName = "border-b border-slate-100 align-middle transition-colors duration-150 hover:bg-blue-50/40";
+export const tableRowClassName = "border-b border-slate-100 align-middle transition-colors duration-100 last:border-b-0 hover:bg-blue-50/50";
 
 function buttonClassName(variant: NonNullable<ButtonProps["variant"]>) {
   const base =
-    "inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white";
+    "ui-button inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition duration-150 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white";
   const variants = {
-    primary: "bg-[#0f274a] text-white shadow-sm shadow-blue-900/20 hover:bg-[#16365f]",
+    primary: "bg-[var(--primary)] text-white shadow-sm shadow-blue-900/20 hover:bg-[#16365f]",
     secondary: "border border-slate-300 bg-white text-slate-700 shadow-sm shadow-slate-200/50 hover:border-slate-400 hover:bg-slate-50",
     danger: "bg-rose-700 text-white shadow-sm shadow-rose-900/20 hover:bg-rose-600",
     warning: "bg-amber-600 text-white shadow-sm shadow-amber-900/20 hover:bg-amber-500",

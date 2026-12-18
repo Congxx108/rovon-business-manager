@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Eye, Loader2, Paperclip } from "lucide-react";
+import { Loader2, Paperclip } from "lucide-react";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { Badge, Button } from "@/components/ui";
@@ -14,6 +14,8 @@ import {
   type LinkedTradeDocSummary,
 } from "@/lib/trade-documents/order-linkage";
 import Link from "next/link";
+import { OrderNextAction } from "@/components/order-next-action";
+import { orderEditHref } from "@/lib/order-navigation";
 
 type QuickOrderPayload = {
   order: Order;
@@ -28,11 +30,13 @@ export function OrderQuickTrigger({
   orderNo,
   isCancelled,
   legacyOrderNo,
+  returnTo,
 }: {
   orderId: string;
   orderNo: string;
   isCancelled: boolean;
   legacyOrderNo?: string | null;
+  returnTo?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -42,15 +46,14 @@ export function OrderQuickTrigger({
         type="button"
         onClick={() => setOpen(true)}
         title={legacyOrderNo ? `${orderNo}（原编号：${legacyOrderNo}）· 点击速览` : `${orderNo} · 点击速览`}
-        className="group inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 text-left font-medium hover:text-blue-700"
+        className="order-quick-trigger inline-flex min-w-0 max-w-full cursor-pointer items-center font-semibold tabular-nums"
       >
-        <span className={isCancelled ? "truncate line-through text-slate-400" : "truncate underline decoration-slate-300 underline-offset-4 group-hover:decoration-blue-500"}>
+        <span className={isCancelled ? "truncate line-through text-slate-500" : "truncate"}>
           {orderNo}
         </span>
-        <Eye className="size-3 shrink-0 text-slate-400 opacity-0 transition group-hover:opacity-100" />
       </button>
       {open ? (
-        <OrderQuickDrawer orderId={orderId} initialOrderNo={orderNo} onClose={() => setOpen(false)} />
+        <OrderQuickDrawer returnTo={returnTo} orderId={orderId} initialOrderNo={orderNo} onClose={() => setOpen(false)} />
       ) : null}
     </>
   );
@@ -59,10 +62,12 @@ export function OrderQuickTrigger({
 export function OrderQuickDrawer({
   orderId,
   initialOrderNo,
+  returnTo,
   onClose,
 }: {
   orderId: string | null;
   initialOrderNo?: string;
+  returnTo?: string;
   onClose: () => void;
 }) {
   const [loading, setLoading] = useState(Boolean(orderId));
@@ -92,7 +97,7 @@ export function OrderQuickDrawer({
     };
   }, [orderId]);
 
-  const order = data?.order;
+  const order = data?.order?.id === orderId ? data.order : undefined;
   const balance = order ? computeOrderBalance(order) : null;
 
   return (
@@ -108,7 +113,8 @@ export function OrderQuickDrawer({
       footer={
         orderId ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button href={`/orders/${orderId}/edit`} className="h-8 px-3 text-xs">
+            {returnTo && order ? <OrderNextAction order={order} returnTo={returnTo} paymentLabel="登记收款" /> : null}
+            <Button href={orderEditHref(orderId, returnTo)} variant="secondary" className="h-8 px-3 text-xs">
               编辑订单 / 凭证
             </Button>
             <Button href={`/trade-documents?order=${orderId}`} variant="secondary" className="h-8 px-3 text-xs">
@@ -136,15 +142,13 @@ export function OrderQuickDrawer({
         </div>
       ) : null}
 
-      {order && balance ? (
+      {order && balance && data ? (
         <div className="space-y-5">
           {/* Status + Money Summary */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <ShippingStatusBadge value={order.shipping_status} />
-              {order.is_refund_or_cancelled ? (
-                <Badge tone="danger">取消/退款</Badge>
-              ) : balance.isPendingBalance ? (
+              <ShippingStatusBadge value={order.shipping_status} cancelled={order.is_refund_or_cancelled} />
+              {order.is_refund_or_cancelled ? null : balance.isPendingBalance ? (
                 <Badge tone="warning">待收尾款 {formatRmb(balance.balanceRmb)}</Badge>
               ) : (
                 <Badge tone="success">已结清</Badge>
@@ -157,33 +161,41 @@ export function OrderQuickDrawer({
               ) : null}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                <div className="text-[11px] text-slate-500">订单总额</div>
-                <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
-                  {formatRmb(Number(order.sales_amount_rmb || 0))}
-                </div>
-                <div className="text-[11px] text-slate-500 tabular-nums">{formatNumber(order.quantity)} 件</div>
+            {order.is_refund_or_cancelled ? (
+              <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+                <div>原单金额 {formatRmb(Number(order.sales_amount_rmb))} · {formatNumber(order.quantity)} 件</div>
+                <div className="mt-1 text-xs">原付款状态 {order.payment_status || "—"} · 原发货状态 {order.shipping_status || "—"}</div>
+                <p className="mt-2 text-xs text-slate-500">已退出履约队列，退款到账情况需另行核对。</p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                <div className="text-[11px] text-slate-500">累计实收</div>
-                <div className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums">
-                  {formatRmb(balance.paidRmb)}
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                  <div className="text-[11px] text-slate-500">订单总额</div>
+                  <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
+                    {formatRmb(Number(order.sales_amount_rmb || 0))}
+                  </div>
+                  <div className="text-[11px] text-slate-500 tabular-nums">{formatNumber(order.quantity)} 件</div>
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  {formatPaymentCurrency(order.payment_currency) || order.payment_status}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                  <div className="text-[11px] text-slate-500">累计实收</div>
+                  <div className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums">
+                    {formatRmb(balance.paidRmb)}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {formatPaymentCurrency(order.payment_currency) || order.payment_status}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                  <div className="text-[11px] text-slate-500">待收尾款</div>
+                  <div className={`mt-0.5 text-base font-bold tabular-nums ${balance.balanceRmb > 0 ? "text-amber-700" : "text-slate-900"}`}>
+                    {formatRmb(balance.balanceRmb)}
+                  </div>
+                  {balance.waivedRmb > 0 ? (
+                    <div className="text-[11px] text-slate-500">减免 {formatRmb(balance.waivedRmb)}</div>
+                  ) : null}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                <div className="text-[11px] text-slate-500">待收尾款</div>
-                <div className={`mt-0.5 text-base font-bold tabular-nums ${balance.balanceRmb > 0 ? "text-amber-700" : "text-slate-900"}`}>
-                  {formatRmb(balance.balanceRmb)}
-                </div>
-                {balance.waivedRmb > 0 ? (
-                  <div className="text-[11px] text-slate-500">减免 {formatRmb(balance.waivedRmb)}</div>
-                ) : null}
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Line Items */}
@@ -289,8 +301,10 @@ export function OrderQuickDrawer({
               </Link>
             </div>
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {order.is_refund_or_cancelled && !data.tradeDocs.length && <span className="text-xs text-slate-500">暂无关联单据</span>}
               {buildOrderDocChain(order.id, data.tradeDocs).map((slot) => {
                 const doc = slot.primary;
+                if (order.is_refund_or_cancelled && !doc) return null;
                 const isIssued = doc?.status === "issued";
                 const isVoid = doc?.status === "void";
                 return (

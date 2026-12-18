@@ -200,7 +200,8 @@ export async function getOrders(filters: OrderFilters = {}, limit = 200, offset 
 
 export async function getOrderOptions() {
   const { data, error } = await getSupabaseAdminClient().from("orders")
-    .select("id,order_no,customer_name")
+    .select("id,order_no,customer_name,is_refund_or_cancelled")
+    .eq("is_refund_or_cancelled", false)
     .order("order_date", { ascending: false }).order("created_at", { ascending: false }).limit(200);
   if (error) throw new Error("关联订单加载失败，请重试");
   return { data: data ?? [] };
@@ -1067,10 +1068,10 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     return emptyResult(fallback, error instanceof Error ? error.message : "数据检查读取失败");
   }
   const validOrders = orders.filter((order) => !order.is_refund_or_cancelled);
-  const pendingShippingOrders = orders.filter(
-    (order) => !order.is_refund_or_cancelled && PENDING_SHIPPING_STATUSES.includes((order.shipping_status ?? "未发货") as (typeof PENDING_SHIPPING_STATUSES)[number]),
+  const pendingShippingOrders = validOrders.filter(
+    (order) => PENDING_SHIPPING_STATUSES.includes((order.shipping_status ?? "未发货") as (typeof PENDING_SHIPPING_STATUSES)[number]),
   );
-  const shippedOrders = orders.filter((order) => order.shipping_status === "已发货");
+  const shippedOrders = validOrders.filter((order) => order.shipping_status === "已发货");
   const duplicateCustomers = findSuspectedDuplicateCustomers(
     customers.map((c) => ({
       id: String(c.id),
@@ -1138,21 +1139,15 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
       },
       {
         label: "部分发货订单数量",
-        value: orders.filter((order) => order.shipping_status === "部分发货").length,
+        value: validOrders.filter((order) => order.shipping_status === "部分发货").length,
         kind: "number",
-        severity: orders.some((order) => order.shipping_status === "部分发货") ? "warn" : "ok",
+        severity: validOrders.some((order) => order.shipping_status === "部分发货") ? "warn" : "ok",
       },
       {
         label: "备货中订单数量",
-        value: orders.filter((order) => order.shipping_status === "备货中").length,
+        value: validOrders.filter((order) => order.shipping_status === "备货中").length,
         kind: "number",
-        severity: orders.some((order) => order.shipping_status === "备货中") ? "warn" : "ok",
-      },
-      {
-        label: "取消/退款但仍标记为未发货的订单数量",
-        value: orders.filter((order) => order.is_refund_or_cancelled && order.shipping_status === "未发货").length,
-        kind: "number",
-        severity: orders.some((order) => order.is_refund_or_cancelled && order.shipping_status === "未发货") ? "warn" : "ok",
+        severity: validOrders.some((order) => order.shipping_status === "备货中") ? "warn" : "ok",
       },
     ],
     importReview: {

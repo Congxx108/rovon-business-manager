@@ -7,6 +7,7 @@ import {
   normalizeCatalogLine,
   suggestTradeUnitPrice,
 } from "@/lib/catalog/sales-selection";
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
@@ -90,6 +91,7 @@ export default async function NewTradeDocumentPage({
     const result = await getOrderById(requireUuid(orderId));
     if (!result.data) throw new Error("关联订单不存在");
     const order = result.data;
+    if (order.is_refund_or_cancelled) redirect(`/trade-documents?order=${order.id}`);
     customerId = order.customer_id ?? null;
 
     // 1. Inherit buyer defaults from linked customer profile when available.
@@ -283,7 +285,7 @@ export default async function NewTradeDocumentPage({
       const remarkParts = [`Showroom Inquiry: #${inquiry.shortCode}`];
       if (inquiry.destination) remarkParts.push(`Destination: ${inquiry.destination}`);
       data.remark = remarkParts.join(" · ");
-      inquiryNotice = `已从展厅询盘 #${inquiry.shortCode} 自动带入 ${inquiry.totalStyles} 款（共 ${inquiry.totalPcs} 件）及参考报价，保存后将自动把该询盘标记为「已报 PI」。`;
+      inquiryNotice = `已从展厅询盘 #${inquiry.shortCode} 自动带入 ${inquiry.totalStyles} 款（共 ${inquiry.totalPcs} 件）及参考报价，保存后关联 PI，草稿不会出具或发送给客户。`;
       if (unmatched.length) inquiryNotice += " 未能匹配以下规格，请手动核对后保存：" + unmatched.join("、");
     } else {
       inquiryNotice = "未找到对应的展厅询盘记录，已打开空白单据表单。";
@@ -323,6 +325,7 @@ export default async function NewTradeDocumentPage({
   if (selected?.line) data.items = [{ ...emptyItem("item-1"), ...catalogTradeFields(selected.line), catalog_snapshot: selected.line }];
   if (orderId && !orderResult.data.some((x) => x.id === orderId)) {
     const result = await getOrderById(orderId);
+    if (result.data?.is_refund_or_cancelled) redirect(`/trade-documents?order=${result.data.id}`);
     if (result.data) orderResult.data.unshift(result.data);
   }
 

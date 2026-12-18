@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertCircle,
   Check,
   Copy,
   Eye,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
+import { orderEditHref } from "@/lib/order-navigation";
 import { OrderQuickDrawer } from "@/components/order-quick-drawer";
 import {
   DOC_PILL_LABELS,
@@ -30,33 +32,38 @@ export function CopyInlineButton({
   value: string;
   label?: string;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   async function handleCopy(event: React.MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      setStatus("copied");
     } catch {
-      /* Ignore clipboard errors on restricted contexts. */
+      setStatus("failed");
     }
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setStatus("idle"), 1500);
   }
 
+  const message = status === "copied" ? "已复制" : status === "failed" ? "复制失败，请手动复制" : "";
   return (
     <button
       type="button"
       onClick={handleCopy}
-      title={copied ? "已复制" : `${label}：${value}`}
-      aria-label={copied ? "已复制" : `${label} ${value}`}
-      className={`inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded transition ${
-        copied
-          ? "bg-emerald-50 text-emerald-700 opacity-100"
-          : "text-slate-400 opacity-0 hover:bg-slate-200/70 hover:text-slate-700 group-hover/copy:opacity-100 focus-visible:opacity-100"
+      title={message || `${label}：${value}`}
+      aria-label={message || `${label} ${value}`}
+      className={`copy-action inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded transition ${
+        status === "copied" ? "bg-emerald-50 text-emerald-700" :
+        status === "failed" ? "bg-rose-50 text-rose-700" :
+        "text-slate-500 opacity-0 hover:bg-slate-200/70 hover:text-slate-700 group-hover/copy:opacity-100 focus-visible:opacity-100"
       }`}
     >
-      {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+      {status === "copied" ? <Check className="size-3.5" /> : status === "failed" ? <AlertCircle className="size-3.5" /> : <Copy className="size-3" />}
+      <span className="sr-only" role="status">{message}</span>
     </button>
   );
 }
@@ -92,7 +99,7 @@ function usePortalMenu(open: boolean, onClose: () => void, align: "left" | "righ
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") { onClose(); anchorRef.current?.focus({ preventScroll: true }); }
     };
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
@@ -121,9 +128,11 @@ function usePortalMenu(open: boolean, onClose: () => void, align: "left" | "righ
 
 export function OrderDocsCell({
   orderId,
+  cancelled,
   docs,
 }: {
   orderId: string;
+  cancelled: boolean;
   docs: LinkedTradeDocSummary[];
 }) {
   const [open, setOpen] = useState(false);
@@ -159,29 +168,32 @@ export function OrderDocsCell({
           </Link>
         );
       })}
-      <button
-        ref={anchorRef}
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        title={visibleSlots.length ? "新建或查看此订单的外贸单据" : "为此订单快速制作外贸单据"}
-        aria-expanded={open}
-        className={
-          visibleSlots.length
-            ? "inline-flex size-6 cursor-pointer items-center justify-center rounded-md border border-dashed border-slate-300 bg-white text-slate-500 transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700"
-            : "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-dashed border-slate-300 bg-white px-2 text-[11px] font-medium text-slate-600 transition hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700"
-        }
-      >
-        <Plus className="size-3" />
-        {!visibleSlots.length ? <span>制单</span> : null}
-      </button>
+      {cancelled && !visibleSlots.length && <span className="text-slate-400">—</span>}
+      {!cancelled && (
+        <button
+          ref={anchorRef}
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          title={visibleSlots.length ? "新建或查看此订单的外贸单据" : "为此订单快速制作外贸单据"}
+          aria-expanded={open}
+          className={
+            visibleSlots.length
+              ? "inline-flex size-6 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-slate-500 transition hover:border-blue-100 hover:bg-blue-50 hover:text-blue-700"
+              : "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-transparent bg-transparent px-2 text-[11px] font-medium text-slate-600 transition hover:border-blue-100 hover:bg-blue-50 hover:text-blue-700"
+          }
+        >
+          <Plus className="size-3" />
+          {!visibleSlots.length ? <span>制单</span> : null}
+        </button>
+      )}
 
-      {open && ready && typeof document !== "undefined"
+      {!cancelled && open && ready && typeof document !== "undefined"
         ? createPortal(
             <div
               ref={menuRef}
               style={style}
               role="menu"
-              className="z-[130] w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
+              className="workspace-menu z-[130] w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
             >
               <div className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400">快速制单（自动关联本单）</div>
               {chain.map((slot) => (
@@ -227,13 +239,17 @@ export function OrderDocsCell({
 }
 
 export function OrderRowOverflowMenu({
+  returnTo,
   orderId,
+  cancelled,
   orderNo,
   customerId,
   docs,
 }: {
   orderId: string;
+  cancelled: boolean;
   orderNo: string;
+  returnTo: string;
   customerId?: string | null;
   docs: LinkedTradeDocSummary[];
 }) {
@@ -262,13 +278,14 @@ export function OrderRowOverflowMenu({
               ref={menuRef}
               style={style}
               role="menu"
-              className="z-[130] w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
+              className="workspace-menu z-[130] w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15"
             >
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   setOpen(false);
+                  anchorRef.current?.focus({ preventScroll: true });
                   setDrawerOpen(true);
                 }}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950"
@@ -277,7 +294,7 @@ export function OrderRowOverflowMenu({
                 速览订单与单据
               </button>
               <Link
-                href={`/orders/${orderId}/edit`}
+                href={orderEditHref(orderId, returnTo)}
                 onClick={() => setOpen(false)}
                 role="menuitem"
                 className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950"
@@ -298,7 +315,7 @@ export function OrderRowOverflowMenu({
               ) : null}
               <div className="my-1 border-t border-slate-100" />
               <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400">外贸单据</div>
-              {chain.map((slot) => (
+              {!cancelled && chain.map((slot) => (
                 <Link
                   key={slot.type}
                   href={slot.createHref}
@@ -329,7 +346,7 @@ export function OrderRowOverflowMenu({
         : null}
 
       {drawerOpen ? (
-        <OrderQuickDrawer orderId={orderId} initialOrderNo={orderNo} onClose={() => setDrawerOpen(false)} />
+        <OrderQuickDrawer returnTo={returnTo} orderId={orderId} initialOrderNo={orderNo} onClose={() => setDrawerOpen(false)} />
       ) : null}
     </>
   );
@@ -337,10 +354,12 @@ export function OrderRowOverflowMenu({
 
 export function OrderDocChainCard({
   orderId,
+  cancelled,
   docs,
   compact = false,
 }: {
   orderId: string;
+  cancelled: boolean;
   docs: LinkedTradeDocSummary[];
   compact?: boolean;
 }) {
@@ -374,8 +393,10 @@ export function OrderDocChainCard({
       </div>
 
       <div className={`grid gap-2.5 ${compact ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 md:grid-cols-3"}`}>
+        {cancelled && !docs.length && <span className="text-xs text-slate-500">取消 / 退款 · 暂无关联单据</span>}
         {chain.map((slot) => {
           const doc = slot.primary;
+          if (cancelled && !doc) return null;
           const isIssued = doc?.status === "issued";
           const isVoid = doc?.status === "void";
           return (
@@ -444,7 +465,7 @@ export function OrderDocChainCard({
                     >
                       PDF
                     </a>
-                    {isVoid ? (
+                    {isVoid && !cancelled ? (
                       <Link
                         href={slot.createHref}
                         className="ml-auto inline-flex h-7 items-center text-[11px] font-semibold text-blue-700 hover:underline"

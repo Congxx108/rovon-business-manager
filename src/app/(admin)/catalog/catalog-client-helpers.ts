@@ -276,7 +276,7 @@ export function useFactoryProductEditor({
   setProducts: React.Dispatch<React.SetStateAction<any[]>>;
   setNotice: (text: string) => void;
   setError: (text: string) => void;
-  onSaved?: () => void;
+  onSaved?: (id: string) => void;
 }) {
   const [draft, setDraft] = useState<any>(null);
   const [baseline, setBaseline] = useState("");
@@ -459,7 +459,7 @@ export function useFactoryProductEditor({
           jsonBody(draft.id ? "PATCH" : "POST", value),
         );
         setProducts((items) => (items.some((x) => x.id === p.id) ? items.map((x) => (x.id === p.id ? p : x)) : [p, ...items]));
-        onSaved?.();
+        onSaved?.(p.id);
         const resultText = mode === "issue" ? (factorySkuReserved(p) ? " 已预留货号" : " 已发放正式货号") : " 已保存";
         setNotice(`${factoryProductLabel(p, registry)}${resultText}${p.listed ? "，目录已上架" : "，目录未上架"}。`);
         if (mode === "next") {

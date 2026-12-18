@@ -31,6 +31,7 @@
     "test:batch4": "node scripts/test-batch4.mjs",
     "test:business-integrity": "node scripts/test-business-integrity.mjs",
     "test:p0-p1": "node scripts/test-p0-p1-refactor.mjs",
+    "test:workflows": "node scripts/test-workflows.mjs",
     "test:p3-loop": "node scripts/test-p3-loop.mjs"
   },
   "dependencies": {

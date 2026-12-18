@@ -1,5 +1,6 @@
 "use server";
 
+import { orderEditHref, orderListReturn, orderResultHref } from "@/lib/order-navigation";
 import { revalidatePath } from "next/cache";
 import { invalidateDataTags } from "@/lib/cache-tags";
 import { redirect } from "next/navigation";
@@ -8,7 +9,7 @@ import { catalogChoiceKey, isItemId, normalizeCatalogChoice, type CatalogLine } 
 import { refreshCustomersFromOrders } from "@/lib/customers";
 import { hongKongToday } from "@/lib/followups";
 import { computeOrderBalance, PAYMENT_CURRENCIES, PAYMENT_TYPES, RMB_PAYMENT_METHODS } from "@/lib/payment";
-import { needsShippingInfoReminder, normalizeShippingMethod, normalizeShippingStatus } from "@/lib/shipping";
+import { isPendingShippingStatus, needsShippingInfoReminder, normalizeShippingMethod, normalizeShippingStatus } from "@/lib/shipping";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type ParsedOrderItem = {
@@ -28,8 +29,13 @@ function numberValue(formData: FormData, key: string) {
   return value ? Number(value) : 0;
 }
 
-function redirectWithEditOrderError(id: string, message: string): never {
-  redirect(`/orders/${id}/edit?error=${encodeURIComponent(message)}`);
+function redirectWithEditOrderError(id: string, message: string, back?: string | null): never {
+  redirect(editResult(id, back, "error=" + encodeURIComponent(message)));
+}
+
+function editResult(id: string, back: string | null | undefined, query: string) {
+  const href = orderEditHref(id, back);
+  return href + (href.includes("?") ? "&" : "?") + query;
 }
 
 function shippingPayload(formData: FormData) {
@@ -193,7 +199,6 @@ function parseOrderSubmission(
 
   return {
     items,
-    shipping,
     payload: {
       order_no: textValue(formData, "order_no"),
       order_date: orderDate,
@@ -228,7 +233,7 @@ export async function createOrderAction(_prevState: OrderFormState, formData: Fo
   } catch (error) {
     return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
   }
-  const { items, shipping, payload } = parsed;
+  const { items, payload } = parsed;
 
   let insertedOrder: { id: string; order_no: string; alreadyConverted?: boolean };
   try {
@@ -248,7 +253,7 @@ export async function createOrderAction(_prevState: OrderFormState, formData: Fo
     revalidatePath(`/trade-documents/${sourceId}`);
     redirect(`/orders/${insertedOrder.id}/edit?saved=1`);
   }
-  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
+  const warning = needsShippingInfoReminder(payload) ? "&shippingWarning=1" : "";
   const savedOrderNo = `&savedOrderNo=${encodeURIComponent(insertedOrder.order_no)}`;
   if (textValue(formData, "after_save") === "orders") {
     redirect(`/orders?saved=1${savedOrderNo}${warning}`);
@@ -264,7 +269,7 @@ export async function updateOrderAction(id: string, _prevState: OrderFormState, 
   } catch (error) {
     return { error: error instanceof Error ? error.message : "订单校验失败，请检查表单" };
   }
-  const { items, shipping, payload } = parsed;
+  const { items, payload } = parsed;
   try {
     await saveCatalogOrder(id, payload, items, formData);
   } catch (error) {
@@ -275,11 +280,11 @@ export async function updateOrderAction(id: string, _prevState: OrderFormState, 
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
-  const warning = needsShippingInfoReminder(shipping.shipping_status, shipping.tracking_no, shipping.shipping_date) ? "&shippingWarning=1" : "";
-  redirect(`/orders/${id}/edit?saved=1${warning}`);
+  const warning = needsShippingInfoReminder(payload) ? "&shippingWarning=1" : "";
+  redirect(editResult(id, textValue(formData, "back"), "saved=1" + warning));
 }
 
-export async function markOrderCancelled(id: string) {
+export async function markOrderCancelled(id: string, back?: string) {
   await requireUser();
   const supabase = getSupabaseAdminClient();
   const { data: cancelledOrder, error } = await supabase
@@ -292,7 +297,7 @@ export async function markOrderCancelled(id: string) {
     .select("customer_id,contact,customer_name,country")
     .maybeSingle();
 
-  if (error) redirectWithEditOrderError(id, `标记取消/退款失败：${error.message}`);
+  if (error) redirectWithEditOrderError(id, `标记取消/退款失败：${error.message}`, back);
 
   await refreshCustomersFromOrders(
     cancelledOrder
@@ -308,18 +313,19 @@ export async function markOrderCancelled(id: string) {
   revalidatePath("/orders");
   revalidatePath("/customers");
   revalidatePath("/dashboard");
-  redirect(`/orders/${id}/edit?saved=1&cancelled=1`);
+  redirect(editResult(id, back, "saved=1&cancelled=1"));
 }
 
 export async function markOrderShipped(id: string, formData: FormData) {
   await requireUser();
   const supabase = getSupabaseAdminClient();
+  const back = orderListReturn(textValue(formData, "return_to"));
   const current = await supabase.from("orders").select("*").eq("id", id).maybeSingle();
-  if (current.error || !current.data || current.data.is_refund_or_cancelled) {
-    redirectWithEditOrderError(id, "订单不可发货，请核对订单状态");
+  if (current.error || !current.data || current.data.is_refund_or_cancelled || !isPendingShippingStatus(current.data.shipping_status)) {
+    redirectWithEditOrderError(id, "订单不可发货，请核对订单状态", back);
   }
   if (computeOrderBalance(current.data).balanceRmb > 0) {
-    redirectWithEditOrderError(id, "尾款结清后才可发货");
+    redirectWithEditOrderError(id, "尾款结清后才可发货", back);
   }
   const { data, error } = await supabase
     .from("orders")
@@ -337,18 +343,23 @@ export async function markOrderShipped(id: string, formData: FormData) {
     .select("id,shipping_status")
     .maybeSingle();
 
-  if (error) redirectWithEditOrderError(id, `标记已发货失败：${error.message}`);
-  if (!data) redirectWithEditOrderError(id, "订单不可发货，请核对收款及订单状态");
+  if (error) redirectWithEditOrderError(id, `标记已发货失败：${error.message}`, back);
+  if (!data) redirectWithEditOrderError(id, "订单不可发货，请核对收款及订单状态", back);
 
   invalidateDataTags("orders");
   revalidatePath("/orders");
   revalidatePath("/dashboard");
   revalidatePath("/data-check");
-  redirect(orderReturnTo(formData, "/orders?pendingShipping=1"));
+  redirect(orderResultHref(back ?? "/orders?pendingShipping=1", "shipping"));
 }
 
 export async function recordOrderPayment(id: string, formData: FormData) {
   const user = await requireUser();
+  const target = textValue(formData, "return_to");
+  const fromEdit = target?.startsWith("/orders/" + id + "/edit?") ?? false;
+  const back = fromEdit && target
+    ? orderListReturn(new URLSearchParams(target.slice(target.indexOf("?") + 1)).get("back"))
+    : orderListReturn(target);
   const type = normalizeOption(textValue(formData, "payment_type"), PAYMENT_TYPES) ?? "尾款";
   const currency = normalizeOption(textValue(formData, "payment_currency"), PAYMENT_CURRENCIES) ?? "RMB";
   const amount = Number(textValue(formData, "amount_rmb") ?? 0);
@@ -356,10 +367,10 @@ export async function recordOrderPayment(id: string, formData: FormData) {
   const foreign = textValue(formData, "foreign_amount");
   const paymentId = textValue(formData, "payment_id");
   if (![amount, waived].every(value => Number.isFinite(value) && value >= 0) || amount + waived <= 0) {
-    redirectWithEditOrderError(id, "请填写实际到账金额或减免金额");
+    redirectWithEditOrderError(id, "请填写实际到账金额或减免金额", back);
   }
   if (foreign !== null && (!Number.isFinite(Number(foreign)) || Number(foreign) < 0)) {
-    redirectWithEditOrderError(id, "外币实收金额无效");
+    redirectWithEditOrderError(id, "外币实收金额无效", back);
   }
   const { error } = await getSupabaseAdminClient().rpc("record_order_payment", {
     p_order_id: id,
@@ -375,20 +386,20 @@ export async function recordOrderPayment(id: string, formData: FormData) {
     p_waiver_reason: textValue(formData, "waiver_reason"),
     p_actor: user.id,
   });
-  if (error) redirectWithEditOrderError(id, "登记收款失败：" + paymentRpcMessage(error));
+  if (error) redirectWithEditOrderError(id, "登记收款失败：" + paymentRpcMessage(error), back);
   refreshPaymentPages(id);
-  redirect(orderReturnTo(formData, "/orders/" + id + "/edit?saved=1"));
+  redirect(fromEdit || !back ? editResult(id, back, "saved=1") : orderResultHref(back, "payment"));
 }
 
-export async function deleteOrderPayment(orderId: string, paymentId: string) {
+export async function deleteOrderPayment(orderId: string, paymentId: string, back?: string) {
   await requireUser();
   const { error } = await getSupabaseAdminClient().rpc("delete_order_payment", {
     p_order_id: orderId,
     p_payment_id: paymentId,
   });
-  if (error) redirectWithEditOrderError(orderId, "删除收款记录失败：" + paymentRpcMessage(error));
+  if (error) redirectWithEditOrderError(orderId, "删除收款记录失败：" + paymentRpcMessage(error), back);
   refreshPaymentPages(orderId);
-  redirect("/orders/" + orderId + "/edit?saved=1");
+  redirect(editResult(orderId, back, "saved=1"));
 }
 
 function paymentRpcMessage(error: { code: string; message: string }) {
@@ -403,13 +414,6 @@ function refreshPaymentPages(orderId: string) {
   revalidatePath("/dashboard");
   revalidatePath("/data-check");
   revalidatePath("/orders/" + orderId + "/edit");
-}
-
-function orderReturnTo(formData: FormData, fallback: string) {
-  const target = textValue(formData, "return_to");
-  return target && /^\/(?:dashboard|orders)(?:[/?]|$)/.test(target) && !target.includes("\\")
-    ? target
-    : fallback;
 }
 
 export type OrderCustomerSuggestion = {
