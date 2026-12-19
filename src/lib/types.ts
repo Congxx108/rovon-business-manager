@@ -45,6 +45,10 @@ export type OrderItem = {
   sales_amount_rmb: number;
   sort_order: number;
   catalog_snapshot?: CatalogLine | null;
+  business_line?: "factory" | "clearance" | null;
+  manual_code?: string | null;
+  item_description?: string | null;
+  unit_price_rmb?: number | null;
   created_at: string;
   updated_at: string;
 };

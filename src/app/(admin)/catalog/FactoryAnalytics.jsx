@@ -1,4 +1,6 @@
 'use client';
+import Link from 'next/link';
+import { Badge } from '@/components/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Plus, RefreshCw, Settings2, TrendingUp, X } from 'lucide-react';
 import { catalogFetch } from '@/lib/catalog/catalogSession';
@@ -17,6 +19,23 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
   const [drill, setDrill] = useState(null), [page, setPage] = useState(0);
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(() => structuredClone(config.priceBands));
   const [editCategory, setEditCategory] = useState('travel');
+  const [lookup, setLookup] = useState('');
+  const [result, setResult] = useState(null);
+  const requestId = useRef(0);
+  async function searchBuyers(code) {
+    const current = ++requestId.current;
+    setLookup(code);
+    if (!code.trim()) return setResult(null);
+    setResult({ loading: true });
+    try {
+      const response = await catalogFetch('/api/catalog/factory/sales-insights?orderCode=' + encodeURIComponent(code.trim()), { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok || !data.buyers) throw new Error(data.error || '读取失败');
+      if (current === requestId.current) setResult(data);
+    } catch (e) {
+      if (current === requestId.current) setResult({ error: e.message });
+    }
+  }
   const [salesInsights, setSalesInsights] = useState(null);
   const [loadedProducts, setLoadedProducts] = useState(null);
   const salesLoading = loadedProducts !== products;
@@ -147,7 +166,7 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
       <div className="f-section-head">
         <div>
           <h2><span className="f-heading-icon"><TrendingUp size={15} /></span>款号动销与成交价复盘（来自真实订单）</h2>
-          <p className="f-help">基于订单明细中已关联工厂款号的真实成交记录，自动统计畅销款、客户复购数、实际成交折让与 60 天无关联成交滞销提醒。</p>
+          <p className="f-help">基于已关联工厂款或尾货下单号的有效订单，自动统计畅销款、客户复购数、实际成交折让与 60 天无关联成交滞销提醒。</p>
         </div>
         <div className="f-analytics-tabs" role="group" aria-label="动销视图切换">
           <button type="button" className={'f-button ' + (salesTab === 'top' ? 'selected' : '')} onClick={() => setSalesTab('top')}>
@@ -161,6 +180,17 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
           </button>
         </div>
       </div>
+      {salesTab === 'top' && <div className="my-3">
+        <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); searchBuyers(lookup); }}>
+          <input aria-label="查询下单号成交客户" className="h-10 min-w-0 rounded-lg border border-slate-300 px-3 text-sm" value={lookup}
+            onChange={e => setLookup(e.target.value)} placeholder="下单号，如 1001 或 3001-2" maxLength={100} />
+          <button className="f-button" type="submit" disabled={!lookup.trim()}>查成交客户</button>
+          {result && <button className="f-button" type="button" onClick={() => searchBuyers('')}>收起</button>}
+        </form>
+        {result?.loading && <p role="status" className="f-help">正在查询成交记录…</p>}
+        {result?.error && <p role="alert" className="f-help">{result.error}</p>}
+        {result?.buyers && <BuyerList result={result} />}
+      </div>}
       {salesLoading ? <div className="f-empty-inline">正在汇总真实订单款号动销…</div> : !salesInsights ? <div className="f-empty-inline">动销读取失败，请点击刷新重试。</div> : <>
         {salesInsights.linkedOrderItemCount < salesInsights.eligibleItems && <p role="status" className="my-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">仅 {salesInsights.linkedOrderItemCount} / {salesInsights.eligibleItems} 条有效明细已关联款号。统计仅含关联记录，未记录成交不代表没有销售。订单与询盘未逐笔归因。</p>}
         <div className="f-stat-cards f-stat-cards--4">
@@ -189,14 +219,14 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
                 <tbody>
                   {salesInsights.topSkus.map(row => (
                     <tr key={row.key}>
-                      <td><strong className="text-slate-950">{row.orderCode}</strong></td>
+                      <td><button className="font-semibold text-blue-700 hover:underline" type="button" onClick={() => searchBuyers(row.orderCode)}>{row.orderCode}</button></td>
                       <td>{row.title || '-'} {row.specification ? <small className="text-slate-500">（{row.specification}）</small> : null}</td>
                       <td className="f-num">{row.totalQty} 件</td>
                       <td className="f-num"><strong className="text-slate-950">¥{row.totalSalesRmb.toLocaleString('en-US')}</strong></td>
                       <td>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{row.orderCount} 单 · {row.buyerCount} 客</span>
-                          {row.repeatBuyerCount > 0 ? <span className="f-badge f-badge-info">复购 {row.repeatBuyerCount}</span> : null}
+                          {row.repeatBuyerCount > 0 ? <Badge tone="info">复购 {row.repeatBuyerCount}</Badge> : null}
                         </div>
                       </td>
                       <td>
@@ -339,4 +369,18 @@ function Choice({ label: name, value, options, all, disabled, onChange }) {
 }
 function Distribution({ title, rows, total, note, onSelect }) {
   return <section className="f-panel f-section f-distribution"><h2>{title}</h2>{rows.map(r => <button className="f-distribution-row" key={r.key} disabled={!r.count} onClick={() => onSelect(`${title} · ${r.zh}`, r.matches)}><span>{r.zh}</span><strong>{r.count} 款<small>{share(r.count, total)}</small></strong><div className="f-distribution-track"><i style={{ width: share(r.count, total) }} /></div></button>)}{note && <p className="f-help">{note}</p>}</section>;
+}
+
+function BuyerList({ result }) {
+  const qty = result.buyers.reduce((n, b) => n + b.qty, 0);
+  const cents = result.buyers.reduce((n, b) => n + b.cents, 0);
+  return <div className="mt-3 rounded-xl border border-slate-200 p-3 text-sm tabular-nums" aria-live="polite">
+    <strong>{result.orderCode} · {result.buyers.length} 位客户 · {qty} 件 · ¥{(cents / 100).toFixed(2)} {qty ? ' · 均价 ¥' + (cents / qty / 100).toFixed(2) : ''}</strong>
+    {result.buyers.length ? result.buyers.map((b, i) => <div key={b.id || i} className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
+      {b.id ? <Link className="text-blue-700 hover:underline" href={'/customers/' + b.id}>{b.name}</Link> : b.name}
+      <span className="mr-auto text-slate-500">{b.country}</span>
+      {b.orders > 1 && <Badge tone="info">复购</Badge>}
+      <span>{b.orders} 单 · {b.qty} 件 · ¥{(b.cents / 100).toFixed(2)} · 最近 {b.date}</span>
+    </div>) : <p className="f-help">未查到关联订单，请核对完整下单号和规格后缀。</p>}
+  </div>;
 }

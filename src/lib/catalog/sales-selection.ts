@@ -3,6 +3,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type CatalogChoice = { productId: string; suffix: 0 | 1 | 2 };
 
 export type CatalogLine = CatalogChoice & {
+  businessLine?: "factory" | "clearance";
+  imageUrl?: string;
   catalogSku: string;
   orderCode: string;
   title: string;
@@ -20,7 +22,6 @@ export type CatalogCurrencyRate = {
 
 export type CatalogOption = CatalogLine & {
   previousSku: string;
-  imageUrl?: string;
   material?: string;
   materialEnglish?: string;
   weightKg?: number | null;
@@ -64,7 +65,10 @@ export function normalizeCatalogLine(input: unknown): CatalogLine {
       (price !== null && !(typeof price === "number" && Number.isFinite(price) && price > 0))) {
     throw new Error("商品快照格式不正确，请重新选款。");
   }
-  return { ...choice, ...text, referenceCny: price as number | null };
+  const line: CatalogLine = { ...choice, ...text, referenceCny: price as number | null };
+  if (row.businessLine === "factory" || row.businessLine === "clearance") line.businessLine = row.businessLine;
+  if (typeof row.imageUrl === "string" && row.imageUrl && row.imageUrl.length <= 2048) line.imageUrl = row.imageUrl;
+  return line;
 }
 
 export function catalogTradeFields(line: CatalogLine) {

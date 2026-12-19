@@ -180,7 +180,7 @@ export default async function NewTradeDocumentPage({
               ...catalogTradeFields(x.catalog_snapshot),
               catalog_snapshot: x.catalog_snapshot,
             }
-          : { description: x.product_line ?? "" }),
+          : { description: x.item_description || x.product_line || "", model: x.manual_code || "" }),
         quantity: String(x.quantity),
         unit_price: estimatedPrice,
       };

@@ -211,17 +211,18 @@ export function OrderQuickDrawer({
                           #{item.catalog_snapshot.orderCode}
                         </span>
                       ) : null}
-                      <span className="font-medium text-slate-900">{item.product_line || "-"}</span>
+                      {item.manual_code && <strong>{item.manual_code}</strong>}
+                      <span className="font-medium text-slate-900">{item.business_line === "clearance" ? "尾货 · " : item.business_line === "factory" ? "工厂 · " : ""}{item.product_line || "-"}</span>
                     </div>
-                    {item.catalog_snapshot?.title || item.catalog_snapshot?.specification ? (
+                    {item.item_description || item.catalog_snapshot?.title || item.catalog_snapshot?.specification ? (
                       <div className="mt-0.5 truncate text-[11px] text-slate-500">
-                        {[item.catalog_snapshot.title, item.catalog_snapshot.specification].filter(Boolean).join(" · ")}
+                        {[item.item_description, item.catalog_snapshot?.title, item.catalog_snapshot?.specification].filter(Boolean).join(" · ")}
                       </div>
                     ) : null}
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
-                    <div className="font-semibold text-slate-950">{formatRmb(Number(item.sales_amount_rmb || 0))}</div>
-                    <div className="text-slate-500">{formatNumber(item.quantity)} 件</div>
+                    <div className="font-semibold text-slate-950">¥{Number(item.sales_amount_rmb || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2 })}</div>
+                    <div className="text-slate-500">{formatNumber(item.quantity)} 件{item.unit_price_rmb != null && " × ¥" + Number(item.unit_price_rmb).toFixed(2)}</div>
                   </div>
                 </div>
               ))}

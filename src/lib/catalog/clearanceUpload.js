@@ -50,7 +50,7 @@ export async function uploadClearanceBatch(jobs, compress, upload, save, progres
     const ready = batch.filter(job => job.image);
     if (!ready.length) continue;
     try {
-      const result = await save(ready.map(({ id, image, priceCny, stockQty }) => ({ id, image, priceCny, stockQty })));
+      const result = await save(ready.map(({ id, image, priceCny, stockQty, clearanceCategory }) => ({ id, image, priceCny, stockQty, clearanceCategory })));
       if (result.length !== ready.length) throw new Error('未完整返回录入结果');
       saved.push(...result);
     } catch (error) {

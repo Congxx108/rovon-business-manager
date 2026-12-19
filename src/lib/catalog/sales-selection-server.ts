@@ -37,8 +37,9 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
   const [products, { registry }] = await Promise.all([
     ids ? selectedProducts(ids) : readFactoryProducts(), taxonomy,
   ]);
-  const { categories, materials } = registry as {
-    categories: Array<{ key: string; zh: string; en: string }>;
+  const { categories, materials, clearanceCategories } = registry as {
+    clearanceCategories: Array<{ key: string; zh: string; en: string; active: boolean }>;
+    categories: Array<{ key: string; zh: string; en: string; active: boolean }>;
     materials: Array<{ key: string; zh: string; en: string }>;
   };
   const result: CatalogOption[] = [];
@@ -47,7 +48,8 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
     if (product.businessLine === "clearance") {
       const code = String(product.sku || "").trim();
       const cny = Number(product.variants?.[0]?.priceCny);
-      if (!code) continue;
+      const category = clearanceCategories.find(c => c.key === (product.clearanceCategory || "handbag"));
+      if (!code || !category?.active) continue;
       result.push({
         productId: product.id,
         suffix: 0,
@@ -55,8 +57,9 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
         previousSku: "",
         orderCode: code,
         title: product.title || "尾货现货",
-        category: "尾货专区",
-        categoryEnglish: "Clearance Stock",
+        businessLine: "clearance",
+        category: category.zh,
+        categoryEnglish: category.en,
         specification: Number.isInteger(product.stockQty) ? `尾货现货 · 余 ${product.stockQty} 件` : "尾货现货",
         referenceCny: Number.isFinite(cny) && cny > 0 ? cny : null,
         imageUrl: product.mainImage || "",
@@ -69,7 +72,7 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
     if (product.businessLine !== "factory" ||
         !isFactorySku(product.sku) || !factorySpecsLocked(product) || !validFactorySpecs(product)) continue;
     const category = categories.find((value) => value.key === product.category);
-    if (!category) continue;
+    if (!category || category.active === false) continue;
     const material = materials?.find((value) => value.key === product.material);
     for (const variant of product.variants) {
       const orderCode = factoryOrderCode(product, variant);
@@ -85,6 +88,7 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
         previousSku: product.legacySku || "",
         orderCode,
         title: product.title || "",
+        businessLine: "factory",
         category: category.zh,
         categoryEnglish: category.en,
         specification: [variant.name, size].filter(Boolean).join(" · "),
@@ -99,20 +103,14 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
   return ids ? result : result.sort((a, b) => a.orderCode.localeCompare(b.orderCode));
 }
 
-const LEGACY_PRODUCT_LINES = ["女包", "书包", "男包", "混合", "其他"];
-
-export async function orderProductLineOptions(): Promise<string[]> {
+export async function orderProductLineOptions() {
   try {
     const { registry } = await readTaxonomySettings();
-    const categories = Array.isArray((registry as { categories?: unknown[] })?.categories)
-      ? (registry as { categories: Array<{ zh?: string; active?: boolean }> }).categories
-      : [];
-    const dynamicLines = categories
-      .filter((c) => c && c.active !== false && typeof c.zh === "string" && c.zh.trim())
-      .map((c) => c.zh!.trim());
-    return Array.from(new Set([...dynamicLines, "尾货专区", ...LEGACY_PRODUCT_LINES]));
+    const active = (rows: { zh: string; active: boolean }[]) => rows.filter(row => row.active).map(row => row.zh);
+    const groups = registry as Record<"categories" | "clearanceCategories", { zh: string; active: boolean }[]>;
+    return { factory: active(groups.categories), clearance: active(groups.clearanceCategories) };
   } catch {
-    return [...LEGACY_PRODUCT_LINES];
+    return { factory: [], clearance: [] };
   }
 }
 

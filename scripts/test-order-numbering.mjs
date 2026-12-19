@@ -130,7 +130,7 @@ const client={
  };return builder;}
 };
 function load(relative){if(cache.has(relative))return cache.get(relative);const exports={};cache.set(relative,exports);let output=ts.transpileModule(requireSource(relative),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
- const localRequire=id=>id==='next/cache'?{revalidatePath:()=>{}}:id==='next/navigation'?{redirect:url=>{throw new Error('REDIRECT:'+url);}}:id==='@/lib/auth'?{requireUser:async()=>{if(!previewAuthenticated)throw new Error('REDIRECT:/login');return{id:'TEST user'};}}:id==='@/lib/customers'?{refreshCustomersFromOrders:async()=>{refreshes++;}}:id==='@/lib/supabase/admin'?{getSupabaseAdminClient:()=>client}:id==='@/lib/catalog/sales-selection-server'?{catalogSnapshots:async(choices,previous)=>choices.map((choice,index)=>{if(!choice)return null;if(previous[index]?.suffix===choice.suffix&&previous[index]?.productId===choice.productId)return previous[index];if(latestCatalog?.suffix===choice.suffix&&latestCatalog?.productId===choice.productId)return latestCatalog;throw new Error('SKU unavailable');})}:id.startsWith('@/')?load('src/'+id.slice(2)+'.ts'):{};
+ const localRequire=id=>id==='next/cache'?{revalidatePath:()=>{}}:id==='next/navigation'?{redirect:url=>{throw new Error('REDIRECT:'+url);}}:id==='@/lib/auth'?{requireUser:async()=>{if(!previewAuthenticated)throw new Error('REDIRECT:/login');return{id:'TEST user'};}}:id==='@/lib/customers'?{refreshCustomersFromOrders:async()=>{refreshes++;}}:id==='@/lib/supabase/admin'?{getSupabaseAdminClient:()=>client}:id==='@/lib/catalog/sales-selection-server'?{orderProductLineOptions:async()=>({factory:['胸腰包'],clearance:['女包']}),catalogSnapshots:async(choices,previous)=>choices.map((choice,index)=>{if(!choice)return null;if(previous[index]?.suffix===choice.suffix&&previous[index]?.productId===choice.productId)return previous[index];if(latestCatalog?.suffix===choice.suffix&&latestCatalog?.productId===choice.productId)return latestCatalog;throw new Error('SKU unavailable');})}:id.startsWith('@/')?load('src/'+id.slice(2)+'.ts'):{};
  new Function('require','exports',output)(localRequire,exports);return exports;}
 const sources=new Map();for(const relative of ['src/app/(admin)/orders/import/actions.ts','src/lib/order-numbers.ts','src/lib/imports.ts','src/lib/csv.ts','src/lib/payment.ts','src/lib/shipping.ts','src/lib/countries.ts','src/lib/country-detection.ts'])sources.set(relative,await fs.readFile(path.join(root,relative),'utf8'));
 function requireSource(relative){return sources.get(relative)??readFileSync(path.join(root,relative),'utf8');}
@@ -153,7 +153,8 @@ assert.equal(refreshes,3);
 console.log('PASS actual import actions: preview identifies both old/new keys; old CSV updates original ID/items; numberless import generates short number and can be reimported; mixed aliases are rejected before writes.');
 await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261211082907_save_catalog_order_lines.sql'),'utf8'));
 const saveActions=load('src/app/(admin)/orders/actions.ts');
-const orderForm=()=>{const f=new FormData();for(const [key,value] of Object.entries({order_no:'',order_date:'2026-10-12',customer_name:'TEST create action',contact:'TEST WhatsApp',country:'TEST country',item_product_line:'女包',item_quantity:'11',item_sales_amount_rmb:'220',payment_status:'定金',deposit_amount_rmb:'50',payment_currency:'RMB',rmb_payment_method:'微信',payment_remark:'TEST payment',shipping_status:'未发货',shipping_method:'快运',shipping_company:'TEST company',tracking_no:'TEST tracking',shipping_date:'2026-10-15',shipping_remark:'TEST ready info',remark:'TEST remark',after_save:'orders'}))f.set(key,value);return f;};
+await db.exec(await fs.readFile(path.join(root,'supabase/migrations/20261219003158_order_line_pricing_and_source.sql'),'utf8'));
+const orderForm=()=>{const f=new FormData();for(const [key,value] of Object.entries({order_no:'',order_date:'2026-10-12',customer_name:'TEST create action',contact:'TEST WhatsApp',country:'TEST country',item_business_line:'clearance',item_catalog_choice:'',item_id:'',item_manual_code:'',item_description:'',item_unit_price_rmb:'',item_product_line:'女包',item_quantity:'11',item_sales_amount_rmb:'220',payment_status:'定金',deposit_amount_rmb:'50',payment_currency:'RMB',rmb_payment_method:'微信',payment_remark:'TEST payment',shipping_status:'未发货',shipping_method:'快运',shipping_company:'TEST company',tracking_no:'TEST tracking',shipping_date:'2026-10-15',shipping_remark:'TEST ready info',remark:'TEST remark',after_save:'orders'}))f.set(key,value);return f;};
 await assert.rejects(saveActions.createOrderAction({error:null},orderForm()),/REDIRECT:\/orders\?saved=1/);
 const created=(await db.query("select * from orders where customer_name='TEST create action'")).rows[0];
 assert.match(created.order_no,/^R2610-\d{3}$/);assert.equal(created.shipping_status,'未发货');assert.equal(created.tracking_no,'TEST tracking');assert.equal(Number(created.deposit_amount_rmb),50);
@@ -215,6 +216,35 @@ await assert.rejects(saveActions.createOrderAction({error:null},skuForm),/REDIRE
 const linked=(await db.query("select *,updated_at::text as exact_version from orders where customer_name='TEST link catalog'")).rows[0];
 const firstLine=(await db.query('select * from order_items where order_id=$1',[linked.id])).rows[0];
 assert.deepEqual(firstLine.catalog_snapshot,sampleCatalog);
+assert.equal(firstLine.product_line, '胸腰包', 'source data overrides any client-supplied category');
+assert.equal(linked.product_line, '胸腰包');
+assert.equal(firstLine.business_line, 'factory');
+const mixed=orderForm();
+mixed.set('customer_name','TEST mixed lines');
+mixed.set('item_manual_code','SAMPLE-1');
+mixed.set('item_description','客户来样');
+mixed.set('item_quantity','3');
+mixed.set('item_sales_amount_rmb','100');
+for (const [key,value] of Object.entries({item_product_line:'胸腰包',item_business_line:'factory',item_catalog_choice:skuForm.get('item_catalog_choice'),item_id:'',item_manual_code:'',item_description:'',item_quantity:'7',item_unit_price_rmb:'12.35',item_sales_amount_rmb:'86.45'})) mixed.append(key,value);
+await assert.rejects(saveActions.createOrderAction({error:null},mixed),/REDIRECT:.*saved=1/);
+const sampleLines=(await db.query("select i.*, o.product_line as header, o.sales_amount_rmb as sales from orders o join order_items i on o.id=i.order_id where customer_name='TEST mixed lines' order by sort_order")).rows;
+assert.equal(sampleLines[0].header,'混合');
+assert.equal(Number(sampleLines[0].sales),186.45);
+assert.equal(sampleLines[0].manual_code,'SAMPLE-1');
+assert.equal(sampleLines[0].item_description,'客户来样');
+assert.equal(sampleLines[0].unit_price_rmb,null);
+assert.equal(Number(sampleLines[1].unit_price_rmb),12.35);
+assert.equal(sampleLines[1].catalog_snapshot.referenceCny,52);
+for(const [key,value] of [['item_product_line','混合'],['item_product_line','其他'],['item_product_line','书包'],['item_unit_price_rmb','99'],['item_quantity','0'],['item_quantity','1.5'],['pending_item_search','1001']]) {
+  const invalid=orderForm();invalid.set(key,value);
+  assert.ok((await saveActions.createOrderAction({error:null},invalid)).error, key+' '+value);
+}
+const search = load('src/lib/catalog/catalog-search.ts').catalogMatches;
+const bagOptions = [{...sampleCatalog,previousSku:'OLD-2'}, {...sampleCatalog,previousSku:'',suffix:1,orderCode:'4001-1'}, {...sampleCatalog,previousSku:'',catalogSku:'ROVON-028',orderCode:'ROVON-028',suffix:0}];
+assert.equal(search(bagOptions,'CW-4001').rows.length,2);
+assert.deepEqual(search(bagOptions,'4001-1, ROVON-028 4001-1').rows.map(r=>r.orderCode),['4001-1','ROVON-028']);
+assert.deepEqual(search(bagOptions,'CW4001-2、BAD').missing,['bad']);
+assert.deepEqual(search(bagOptions,'CW-4001 ROVON-028').ambiguous,['cw-4001']);
 assert.equal(Number(linked.sales_amount_rmb),220,'reference price must not overwrite the deal');
 latestCatalog=null;
 skuForm.set('item_id',firstLine.id);

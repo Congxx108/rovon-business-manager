@@ -56,6 +56,21 @@ export default function FactoryTaxonomy({ config, products, templates, busy, onS
       </section>;
     })}
     {validation && <p role="alert" className="f-filter-error">{validation}</p>}
+    <section className="f-panel f-section" aria-label="尾货品类管理">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2>尾货品类</h2>
+        <button className="f-button" disabled={busy || draft.clearanceCategories.length >= 50} onClick={() => add('clearanceCategories')}><Plus size={16}/>新增尾货品类</button>
+      </div>
+      <p className="f-help">供尾货入库、订单和单据选款使用，不占工厂号段。原有尾货沿用女包品类。已保存的品类可停用。</p>
+      <fieldset disabled={busy}>{draft.clearanceCategories.map((row,i) => (
+        <div key={row.key} className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="f-field">中文名称<input maxLength={30} value={row.zh} onChange={e => update('clearanceCategories',i,{zh:e.target.value})}/></label>
+          <label className="f-field">英文名称<input maxLength={64} value={row.en} onChange={e => update('clearanceCategories',i,{en:e.target.value})}/></label>
+          <label className="flex h-10 items-center gap-2"><input type="checkbox" checked={row.active} onChange={e => update('clearanceCategories',i,{active:e.target.checked})}/>启用</label>
+          {!config.registry.clearanceCategories.some(c => c.key === row.key) && <button className="f-button" onClick={() => setDraft(d => ({...d,clearanceCategories:d.clearanceCategories.filter(c => c.key !== row.key)}))}>移除</button>}
+        </div>
+      ))}</fieldset>
+    </section>
     <div className="f-taxonomy-save"><div className="f-panel f-actions"><button className="f-button primary" disabled={busy || !dirty || !!validation} onClick={() => onSave(normalizeTaxonomy(draft))}>保存品类与材质</button><button className="f-button" disabled={busy || !dirty} onClick={() => setDraft(structuredClone(config.registry))}>放弃修改</button><span>{dirty ? '有未保存修改' : '分类配置已同步'}</span></div></div>
     <p className="f-help">纹理仅作为装饰参考，不代表产品实物材质。男／女／中性／未设置在产品录入中逐款选择。</p>
   </div>;

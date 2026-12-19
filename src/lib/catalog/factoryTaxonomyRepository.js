@@ -24,6 +24,9 @@ export function saveTaxonomySettings(input) {
   return factoryWriteLock(async () => {
     const registry = normalizeTaxonomy(input.registry), previous = await readFreshTaxonomy();
     if (input.updatedAt !== previous.updatedAt) throw Object.assign(new Error('品类与材质已在其他窗口更新，请刷新后重试。'), { status: 409 });
+    if (previous.registry.clearanceCategories.some(row => !registry.clearanceCategories.some(c => c.key === row.key))) {
+      throw new Error('尾货品类仅支持停用，以保留已入库款式的品类归属。');
+    }
     await validateCustomTextureFiles(registry, previous.registry);
     const products = isSupabaseMode() ? await readProductCategories() : await readFactoryProducts();
     if (!isSupabaseMode()) {

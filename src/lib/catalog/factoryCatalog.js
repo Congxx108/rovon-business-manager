@@ -121,6 +121,7 @@ function optionalStockQty(value) {
 export function normalizeClearanceProduct(input, previous) {
   const sku = english(input.sku, 32, '尾货编号').toUpperCase();
   if (sku && !/^[A-Z0-9][A-Z0-9._/-]*$/.test(sku)) throw new Error('尾货编号不能包含空格，仅支持字母、数字、点、斜杠、下划线和短横线。');
+  const clearanceCategory = input.clearanceCategory ?? previous?.clearanceCategory ?? 'handbag';
   const rawPrice = Object.hasOwn(input, 'priceCny') ? input.priceCny : input.variants?.[0]?.priceCny ?? previous?.variants?.[0]?.priceCny;
   const priceCny = optionalNumber(rawPrice, '人民币价格');
   const rawImages = Array.isArray(input.images) ? input.images : (input.mainImage ? [input.mainImage] : previous?.images || []);
@@ -136,6 +137,7 @@ export function normalizeClearanceProduct(input, previous) {
   const tags = normalizeProductTags(Object.hasOwn(input, 'tags') ? input.tags : previous?.tags);
   return {
     businessLine: 'clearance',
+    clearanceCategory,
     sku,
     title: String(input.title ?? previous?.title ?? '').trim().slice(0, 100),
     category: 'clearance',

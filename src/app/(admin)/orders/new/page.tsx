@@ -16,7 +16,7 @@ import { todayString } from "@/lib/csv";
 import { getCustomerById } from "@/lib/data";
 import { roundRmb } from "@/lib/payment";
 import { SHIPPING_METHODS, SHIPPING_STATUSES } from "@/lib/shipping";
-import type { OrderItem } from "@/lib/types";
+import { orderCategory, type OrderDraft } from "@/lib/order-lines";
 import { readConvertedPiOrder, readDocument, requireUuid } from "@/lib/trade-documents/server";
 
 export default async function NewOrderPage({
@@ -53,8 +53,8 @@ export default async function NewOrderPage({
   let sourcePi: { id: string; revision: number } | null = null;
   let sourceInquiryId: string | null = null;
   let convertedOrderId: string | null = null;
-  let prefillItems: Array<Pick<OrderItem, "id" | "product_line" | "quantity" | "sales_amount_rmb" | "catalog_snapshot">> | undefined =
-    selected?.line ? [{ id: "", product_line: selected.line.category || "", quantity: 0, sales_amount_rmb: 0, catalog_snapshot: selected.line }] : undefined;
+  let prefillItems: OrderDraft[] | undefined =
+    selected?.line ? [{ id: "", product_line: orderCategory(selected.line), quantity: 0, unit_price_rmb: selected.line.referenceCny, sales_amount_rmb: 0, catalog_snapshot: selected.line }] : undefined;
 
   if (fromDoc) {
     try {
@@ -86,7 +86,11 @@ export default async function NewOrderPage({
         const estRmb = qty > 0 && unitPrice > 0 && rateToCny > 0 ? roundRmb(qty * unitPrice * rateToCny) : 0;
         return {
           id: "",
-          product_line: item.catalog_snapshot?.category || "",
+          product_line: item.catalog_snapshot ? orderCategory(item.catalog_snapshot) : "",
+          manual_code: item.catalog_snapshot ? null : item.model?.slice(0, 100),
+          item_description: item.catalog_snapshot ? null : (item.description || item.chinese_name)?.slice(0, 240),
+          unit_price_rmb: rateToCny > 0 && unitPrice > 0 && Math.round(roundRmb(unitPrice * rateToCny) * 100) * qty === Math.round(estRmb * 100)
+            ? roundRmb(unitPrice * rateToCny) : null,
           quantity: qty,
           sales_amount_rmb: estRmb,
           catalog_snapshot: item.catalog_snapshot ?? null,
@@ -150,7 +154,9 @@ export default async function NewOrderPage({
         }
         return {
           id: "",
-          product_line: snap?.category || it.category || "",
+          product_line: snap ? orderCategory(snap) : "",
+          manual_code: snap ? null : it.orderCode,
+          unit_price_rmb: refCny,
           quantity: qty,
           sales_amount_rmb: estRmb,
           catalog_snapshot: snap,
@@ -219,7 +225,7 @@ export default async function NewOrderPage({
             <OrderNumberFields key={savedOrderNo ?? "new-order"} initialDate={orderDate} initialPreview={initialPreview} />
             <CustomerAutocompleteFields
               defaultCustomerId={prefillCustomerId}
-              key={fromDoc || fromInquiry || customerId || "blank-customer"}
+              key={savedOrderNo || fromDoc || fromInquiry || customerId || "blank-customer"}
               defaultCustomerName={prefillCustomerName}
               defaultContact={prefillContact}
               defaultCountry={prefillCountry}
@@ -227,9 +233,9 @@ export default async function NewOrderPage({
           </div>
         </FormSection>
 
-        <FormSection title="产品与金额">
+        <FormSection title="商品明细">
           <OrderItemsInput
-            key={fromDoc ? `doc:${fromDoc}` : fromInquiry ? `inq:${fromInquiry}` : product ? `${product}:${suffix}` : "manual"}
+            key={savedOrderNo || (fromDoc ? `doc:${fromDoc}` : fromInquiry ? `inq:${fromInquiry}` : product ? `${product}:${suffix}` : "manual")}
             catalogAvailable={catalogEnabled()}
             defaultItems={prefillItems}
             productLineOptions={productLineOptions}

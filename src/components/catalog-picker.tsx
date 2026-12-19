@@ -8,36 +8,16 @@ import {
   type CatalogCurrencyRate,
   type CatalogOption,
 } from "@/lib/catalog/sales-selection";
+import { catalogMatches, pasteCodes } from "@/lib/catalog/catalog-search";
 import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 
-export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMultiple = false }: {
-  open: boolean;
-  onClose: () => void;
-  onPick: (options: CatalogOption[], currencies: CatalogCurrencyRate[]) => void;
-  max?: number;
-  defaultMultiple?: boolean;
-}) {
-  const [selected, setSelected] = useState<CatalogOption[]>([]);
-  const [manualMultiple, setManualMultiple] = useState<boolean | null>(null);
-  const multiple = max > 1 && (manualMultiple ?? defaultMultiple);
-  const [limit, setLimit] = useState(40);
+export function useCatalogOptions(enabled: boolean) {
   const [version, setVersion] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [materialFilter, setMaterialFilter] = useState("");
   const [options, setOptions] = useState<CatalogOption[] | null>(null);
   const [currencies, setCurrencies] = useState<CatalogCurrencyRate[]>([]);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, [open]);
-
-  const load = open && options === null;
+  const load = enabled && options === null;
   useEffect(() => {
     if (!load) return;
     const controller = new AbortController();
@@ -60,41 +40,57 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
   function refresh() {
     setOptions(null);
     setError("");
-    setSelected([]);
     setVersion(v => v + 1);
   }
+
+  return { options, currencies, error, refresh };
+}
+
+export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMultiple = false, catalog }: {
+  catalog?: ReturnType<typeof useCatalogOptions>;
+  open: boolean;
+  onClose: () => void;
+  onPick: (options: CatalogOption[], currencies: CatalogCurrencyRate[]) => void;
+  max?: number;
+  defaultMultiple?: boolean;
+}) {
+  const [selected, setSelected] = useState<CatalogOption[]>([]);
+  const [manualMultiple, setManualMultiple] = useState<boolean | null>(null);
+  const multiple = max > 1 && (manualMultiple ?? defaultMultiple);
+  const [limit, setLimit] = useState(40);
+  const [source, setSource] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [materialFilter, setMaterialFilter] = useState("");
+  const local = useCatalogOptions(open && !catalog);
+  const { options, currencies, error, refresh } = catalog ?? local;
+  useEffect(() => {
+    if (!open) return;
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, [open]);
+
   function close() {
     setSelected([]);
+    setQuery("");
+    setCategoryFilter("");
+    setMaterialFilter("");
+    setSource("");
+    dialog.current?.scrollTo(0, 0);
+    setLimit(40);
     setManualMultiple(null);
     onClose();
   }
 
-  const categories = useMemo(
-    () => Array.from(new Set((options ?? []).map(o => o.category).filter(Boolean))),
-    [options],
-  );
-  const materials = useMemo(
-    () => Array.from(new Set((options ?? []).map(o => o.material || "").filter(Boolean))),
-    [options],
-  );
-
+  const visible = useMemo(() => (options ?? []).filter(o => !source || o.businessLine === source), [options, source]);
+  const categories = [...new Set(visible.map(o => o.category).filter(Boolean))];
+  const materials = [...new Set(visible.map(o => o.material || "").filter(Boolean))];
   if (!open) return null;
-  const key = query.trim().toLowerCase();
-  const matching = (options ?? []).filter(option => {
-    if (categoryFilter && option.category !== categoryFilter) return false;
-    if (materialFilter && option.material !== materialFilter) return false;
-    if (!key) return true;
-    const compact = key.replace(/\s+/g, "");
-    const exactVariant = /^(?:[a-z]{2,6}-?)?\d{4}-[12]$/.test(compact);
-    if (exactVariant) {
-      return compact === option.orderCode || compact ===
-        (option.catalogSku + "-" + option.suffix).toLowerCase() ||
-        compact === (option.catalogSku.replace("-", "") + "-" + option.suffix).toLowerCase() ||
-        key === option.previousSku.toLowerCase();
-    }
-    return [option.orderCode, option.catalogSku, option.title, option.previousSku, option.category, option.material ?? ""]
-      .some(value => value.toLowerCase().includes(key));
-  });
+  const { rows: matching, missing, ambiguous } = catalogMatches(visible.filter(o =>
+    (!categoryFilter || o.category === categoryFilter) && (!materialFilter || o.material === materialFilter)), query);
+  const canSelectAll = multiple && matching.length > 1 && !ambiguous.length && !missing.length && /[\s,，、;；]/.test(query.trim()) && /\d/.test(query);
 
   return createPortal(
     <dialog
@@ -109,7 +105,7 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
           <p className="mt-0.5 text-xs text-slate-500">支持按货号、下单号、品名搜索，或按品类和材质快速筛选。</p>
         </div>
         <div className="flex gap-2">
-          <Button type="button" variant="ghost" disabled={!!selected.length} onClick={refresh}>刷新</Button>
+          <Button type="button" variant="ghost" disabled={!!selected.length} onClick={() => { setCategoryFilter(""); setMaterialFilter(""); refresh(); }}>刷新</Button>
           {max > 1 && <Button type="button" variant="secondary" onClick={() => { setManualMultiple(!multiple); setSelected([]); }}>
             {multiple ? "退出多选" : "多选"}
           </Button>}
@@ -123,14 +119,20 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
         <span>搜索货号、下单号或品名</span>
         <input
           autoFocus
-          type="search"
-          placeholder="例如 1001、TR-1001、3001-1 或品名关键词"
+          type="search" onPaste={e => pasteCodes(e, setQuery)}
+          placeholder="可粘贴多个货号，用逗号或空格分隔"
           value={query}
           onChange={event => setQuery(event.target.value)}
           className={inputClassName}
         />
       </label>
 
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <span className="text-xs font-medium text-slate-500">货源</span>
+        {[["", "全部"], ["factory", "工厂款"], ["clearance", "尾货"]].map(([key, label]) =>
+          <FilterPill key={key} active={source === key} onClick={() => { setSource(key); setCategoryFilter(""); setMaterialFilter(""); }}>{label}</FilterPill>
+        )}
+      </div>
       {categories.length > 1 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-medium text-slate-500">品类：</span>
@@ -155,12 +157,16 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
         </div>
       )}
 
+      {missing.length > 0 && <p className="mt-2 break-all text-xs text-amber-800">未匹配 {missing.join("、")}，请检查货号和筛选条件。</p>}
+      {ambiguous.length > 0 && <p className="mt-2 text-xs text-amber-800">{ambiguous.join("、")} 有多个规格，请逐个勾选。</p>}
+      {canSelectAll && <Button variant="secondary" className="mt-2" disabled={new Set([...selected, ...matching]).size > max}
+        onClick={() => setSelected([...new Set([...selected, ...matching])])}>选中全部匹配结果</Button>}
       {error ? <p className="mt-4 text-sm text-red-700" role="alert">{error}</p> :
         options === null ? <p className="mt-4 text-sm" role="status">正在读取已上架款式…</p> :
         matching.length === 0 ? <p className="mt-4 text-sm" role="status">没有找到符合条件的款式。</p> :
         <>
           <p className="mt-3 text-xs text-slate-600" role="status">
-            找到 <strong>{matching.length}</strong> 个规格{multiple ? "，首款填入当前行，其余追加到末尾" : ""}
+            找到 <strong>{matching.length}</strong> 个规格{multiple ? "，可跨货源勾选" : ""}
           </p>
           <ul className="mt-2 divide-y divide-slate-200 rounded-xl border border-slate-200">
             {matching.slice(0, limit).map(option => (
@@ -171,7 +177,7 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
                   aria-pressed={multiple ? selected.includes(option) : undefined}
                   disabled={multiple && selected.length >= max && !selected.includes(option)}
                   onClick={() => {
-                    if (!multiple) return onPick([option], currencies);
+                    if (!multiple) { onPick([option], currencies); close(); return; }
                     setSelected(rows => rows.includes(option) ? rows.filter(x => x !== option) : [...rows, option]);
                   }}
                 >
@@ -194,7 +200,7 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
                       <div className="flex flex-wrap items-center gap-1.5">
                         <strong className="text-slate-950">{option.orderCode}</strong>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                          {option.catalogSku}
+                          {option.businessLine === "clearance" ? "尾货" : "工厂"} · {option.category}{option.catalogSku !== option.orderCode && " · " + option.catalogSku}
                         </span>
                         {option.material ? (
                           <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700">
@@ -228,6 +234,7 @@ function FilterPill({ active, onClick, children }: { active: boolean; onClick: (
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
         active

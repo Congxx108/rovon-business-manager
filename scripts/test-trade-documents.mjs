@@ -352,10 +352,24 @@ const selection = readFixtureModule("src/lib/catalog/sales-selection-server.ts",
   } },
   "@/lib/catalog/factoryRepository": { readFactoryProducts: async () => [linkedProduct], readFactoryProductsByIds: async ids => ids.includes(linkedProduct.id) ? [linkedProduct] : [] },
   "@/lib/catalog/factoryTaxonomyRepository": { readTaxonomySettings: async () => ({
-    registry: { categories: [{ key: "chest", skuPrefix: "CW", zh: "胸腰包", en: "Chest Bags" }] },
+    registry: {
+      categories: [{ key: "chest", skuPrefix: "CW", zh: "胸腰包", en: "Chest Bags", active: true }, {key:"off",zh:"历史品类",active:false}],
+      clearanceCategories: [{key:"handbag",zh:"女包",en:"Handbags",active:true}],
+    },
   }) },
 });
+assert.deepEqual(await selection.orderProductLineOptions(), {factory:["胸腰包"],clearance:["女包"]});
 const candidate = await selection.catalogSalesOptions();
+const original = structuredClone(linkedProduct);
+Object.assign(linkedProduct, { businessLine: "clearance", sku: "ROVON-001" });
+const [clearance] = await selection.catalogSalesOptions();
+assert.equal(clearance.category, "女包");
+assert.equal(clearance.businessLine, "clearance");
+assert.equal(clearance.orderCode, "ROVON-001");
+Object.assign(linkedProduct, original, { category: "off" });
+assert.equal((await selection.catalogSalesOptions()).length, 0);
+Object.assign(linkedProduct, original);
+assert.equal(candidate[0].businessLine, "factory");
 assert.deepEqual(candidate.map(option => option.orderCode), ["4001-1","4001-2"]);
 const orderItemId = randomUUID();
 await db.exec("create table public.order_items(id uuid primary key,order_id uuid,catalog_snapshot jsonb)");

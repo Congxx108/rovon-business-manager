@@ -1,5 +1,7 @@
 'use client';
 
+import { Badge } from '@/components/ui';
+import { DEFAULT_CLEARANCE } from '@/lib/catalog/factoryTaxonomy';
 import { uploadClearanceBatch } from '@/lib/catalog/clearanceUpload';
 import { useMemo, useRef, useState } from 'react';
 import { ImagePlus, Link2, Loader2, Package, Search, Star, Trash2, Upload } from 'lucide-react';
@@ -36,14 +38,15 @@ async function uploadImages(files) {
   return api('/api/catalog/factory/images', { method: 'POST', body: form });
 }
 
-function ClearanceCard({ item, rate, busy, onSave, onDelete, onToggleListed, onToggleBestSeller }) {
+function ClearanceCard({ item, categories, rate, busy, onSave, onDelete, onToggleListed, onToggleBestSeller }) {
+  const [clearanceCategory, setCategory] = useState(item.clearanceCategory || 'handbag');
   const [sku, setSku] = useState(item.sku || '');
   const [price, setPrice] = useState(item.variants?.[0]?.priceCny ?? '');
   const [stockQty, setStockQty] = useState(item.stockQty ?? '');
   const [title, setTitle] = useState(item.title || '');
   const [saving, setSaving] = useState(false);
 
-  const dirty =
+  const dirty = clearanceCategory !== (item.clearanceCategory || 'handbag') ||
     sku.trim().toUpperCase() !== String(item.sku || '').toUpperCase() ||
     String(price ?? '') !== String(item.variants?.[0]?.priceCny ?? '') ||
     String(stockQty ?? '') !== String(item.stockQty ?? '') ||
@@ -63,6 +66,7 @@ function ClearanceCard({ item, rate, busy, onSave, onDelete, onToggleListed, onT
     setSaving(true);
     try {
       await onSave(item, {
+        clearanceCategory,
         sku: sku.trim().toUpperCase(),
         priceCny: price === '' ? null : Number(price),
         stockQty: stockQty === '' ? null : Number(stockQty),
@@ -94,20 +98,8 @@ function ClearanceCard({ item, rate, busy, onSave, onDelete, onToggleListed, onT
           </div>
         )}
         <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
-          <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-xs ${
-              item.listed
-                ? 'bg-emerald-600/90 text-white'
-                : 'bg-slate-800/80 text-slate-100'
-            }`}
-          >
-            {item.listed ? '已上架' : '已下架'}
-          </span>
-          {item.isBestSeller && (
-            <span className="rounded-full bg-amber-400/95 px-2 py-0.5 text-[11px] font-semibold text-amber-950 shadow-xs">
-              Best Seller
-            </span>
-          )}
+          <Badge tone={item.listed ? 'success' : 'neutral'}>{item.listed ? '已上架' : '已下架'}</Badge>
+          {item.isBestSeller && <Badge tone="warning">主推</Badge>}
         </div>
         <button
           type="button"
@@ -122,6 +114,11 @@ function ClearanceCard({ item, rate, busy, onSave, onDelete, onToggleListed, onT
 
       <div className="flex flex-1 flex-col gap-2.5 p-3">
         <div className="grid grid-cols-2 gap-2">
+          {categories.length > 1 && <label className="text-xs text-slate-600">尾货品类
+            <select className="block w-full rounded-lg border border-slate-200 p-2" value={clearanceCategory} onChange={e => setCategory(e.target.value)}>
+              {categories.map(c => <option key={c.key} value={c.key} disabled={!c.active}>{c.zh}{!c.active && '（已停用）'}</option>)}
+            </select>
+          </label>}
           <label className="text-[11px] font-medium text-slate-500">
             尾货编号
             <input
@@ -227,6 +224,8 @@ export default function ClearanceCatalog({
 }) {
   const [retryJobs, setRetryJobs] = useState([]);
   const fileInputRef = useRef(null);
+  const categories = settings?.registry?.clearanceCategories ?? DEFAULT_CLEARANCE;
+  const [batchCategory, setBatchCategory] = useState(categories.find(c => c.active)?.key);
   const [defaultPrice, setDefaultPrice] = useState('');
   const [defaultStockQty, setDefaultStockQty] = useState('');
   const [search, setSearch] = useState('');
@@ -275,7 +274,7 @@ export default function ClearanceCatalog({
       return;
     }
 
-    await runUpload(files.map(file => ({ file, id: crypto.randomUUID(), priceCny: parsedPrice, stockQty: parsedStock })));
+    await runUpload(files.map(file => ({ file, id: crypto.randomUUID(), clearanceCategory: batchCategory, priceCny: parsedPrice, stockQty: parsedStock })));
   }
 
   async function runUpload(jobs) {
@@ -372,6 +371,11 @@ export default function ClearanceCatalog({
 
       <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-xs">
         <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-medium text-slate-600">尾货品类
+            <select value={batchCategory} disabled={uploadState.running} onChange={e => setBatchCategory(e.target.value)} className="mt-1 block h-10 rounded-lg border border-slate-200 px-3 text-sm">
+              {categories.filter(c => c.active).map(c => <option key={c.key} value={c.key}>{c.zh}</option>)}
+            </select>
+          </label>
           <label className="text-xs font-medium text-slate-600">
             批量默认价（RMB，选填）
             <input
@@ -467,6 +471,7 @@ export default function ClearanceCatalog({
           {visible.map(item => (
             <ClearanceCard
               key={`${item.id}:${item.updatedAt}`}
+              categories={categories}
               item={item}
               rate={settings?.exchangeRate}
               busy={busy || uploadState.running}

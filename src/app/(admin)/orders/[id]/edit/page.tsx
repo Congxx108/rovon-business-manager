@@ -75,7 +75,7 @@ export default async function EditOrderPage({
           </div>
         </FormSection>
 
-        <FormSection title="产品与金额">
+        <FormSection title="商品明细">
           <input type="hidden" name="order_updated_at" value={order.updated_at} />
           <OrderItemsInput
             defaultItems={orderItemsResult.data}

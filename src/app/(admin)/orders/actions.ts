@@ -1,5 +1,6 @@
 "use server";
 
+import { catalogOrigin, checkedAmount, orderCategory } from "@/lib/order-lines";
 import { orderEditHref, orderListReturn, orderResultHref } from "@/lib/order-navigation";
 import { revalidatePath } from "next/cache";
 import { invalidateDataTags } from "@/lib/cache-tags";
@@ -17,6 +18,10 @@ type ParsedOrderItem = {
   quantity: number;
   sales_amount_rmb: number;
   sort_order: number;
+  business_line: "factory" | "clearance" | null;
+  manual_code: string | null;
+  item_description: string | null;
+  unit_price_rmb: number | null;
 };
 
 function textValue(formData: FormData, key: string) {
@@ -68,18 +73,36 @@ function normalizeOption<T extends readonly string[]>(value: string | null, opti
 }
 
 function orderItemsFromFormData(formData: FormData) {
+  if (textValue(formData, "pending_item_search")) throw new Error("还有未确认的搜索结果，请先加入订单或收起搜索");
   const productLines = formData.getAll("item_product_line");
   const quantities = formData.getAll("item_quantity");
   const salesAmounts = formData.getAll("item_sales_amount_rmb");
 
-  return productLines
-    .map((value, index): ParsedOrderItem => ({
-      product_line: typeof value === "string" && value.trim() ? value.trim() : "",
-      quantity: typeof quantities[index] === "string" && quantities[index].trim() ? Number(quantities[index]) : 0,
-      sales_amount_rmb: typeof salesAmounts[index] === "string" && salesAmounts[index].trim() ? Number(salesAmounts[index]) : 0,
+  const sources = formData.getAll("item_business_line");
+  const codes = formData.getAll("item_manual_code");
+  const descriptions = formData.getAll("item_description");
+  const units = formData.getAll("item_unit_price_rmb");
+  if ([quantities, salesAmounts, sources, codes, descriptions, units, formData.getAll("item_id"), formData.getAll("item_catalog_choice")]
+    .some(values => values.length !== productLines.length)) throw new Error("订单明细不完整，请刷新页面后重试");
+  return productLines.map((value, index): ParsedOrderItem => {
+    const source = sources[index];
+    const code = String(codes[index]).trim();
+    const description = String(descriptions[index]).trim();
+    if (code.length > 100 || description.length > 240) throw new Error("临时款号或产品描述过长");
+    if (!String(quantities[index]).trim() || !String(salesAmounts[index]).trim()) throw new Error("请填写数量和成交金额");
+    const quantity = Number(quantities[index]);
+    const unit = units[index] === "" ? null : Number(units[index]);
+    return {
+      product_line: String(value).trim(),
+      quantity,
+      sales_amount_rmb: checkedAmount(quantity, unit, Number(salesAmounts[index])),
       sort_order: index,
-    }))
-    .filter((item) => item.product_line || item.quantity > 0 || item.sales_amount_rmb > 0);
+      business_line: source === "factory" || source === "clearance" ? source : null,
+      manual_code: code || null,
+      item_description: description || null,
+      unit_price_rmb: unit,
+    };
+  });
 }
 
 function validateOrderItems(items: ParsedOrderItem[], onError: (message: string) => never) {
@@ -93,11 +116,11 @@ function validateOrderItems(items: ParsedOrderItem[], onError: (message: string)
 }
 
 function orderItemsSummary(items: ParsedOrderItem[]) {
-  const productLines = Array.from(new Set(items.map((item) => item.product_line).filter(Boolean)));
+  const productLines = new Set(items.map(item => [item.business_line, item.product_line].join(":")));
   return {
-    productLine: productLines.length === 1 ? productLines[0] : "混合",
+    productLine: productLines.size === 1 ? items[0].product_line : "混合",
     quantity: items.reduce((sum, item) => sum + item.quantity, 0),
-    salesAmountRmb: items.reduce((sum, item) => sum + item.sales_amount_rmb, 0),
+    salesAmountRmb: items.reduce((sum, item) => sum + Math.round(item.sales_amount_rmb * 100), 0) / 100,
   };
 }
 
@@ -115,16 +138,19 @@ async function saveCatalogOrder(
   if ((customerId && !isItemId(customerId)) || (sourceId && !isItemId(sourceId))) {
     throw new Error("客户或来源单据标识无效");
   }
-  if (submitted.length && submitted.length !== formData.getAll("item_product_line").length) throw new Error("产品明细选款不完整，请刷新后重试");
   const choices = items.map(item => {
     const choice = submitted[item.sort_order];
     return typeof choice === "string" && choice ? normalizeCatalogChoice(JSON.parse(choice)) : null;
   });
   const previous = new Map<string, CatalogLine>();
-  if (id && choices.some(Boolean)) {
-    const { data, error } = await supabase.from("order_items").select("id,catalog_snapshot").eq("order_id", id);
+  const history = new Map<string, Pick<ParsedOrderItem, "business_line" | "product_line" | "quantity">>();
+  if (id && ids.some(Boolean)) {
+    const { data, error } = await supabase.from("order_items").select("*").eq("order_id", id);
     if (error) throw new Error(error.message);
-    for (const row of data ?? []) if (row.catalog_snapshot) previous.set(row.id, row.catalog_snapshot);
+    for (const row of data ?? []) {
+      if (row.catalog_snapshot) previous.set(row.id, row.catalog_snapshot);
+      history.set(row.id, row);
+    }
   }
   const existingIds = items.map(item => {
     const rowId = ids[item.sort_order];
@@ -147,11 +173,34 @@ async function saveCatalogOrder(
         return choice ? sourceSnapshots.get(catalogChoiceKey(choice)) ?? null : null;
       }),
     ) : [];
+  const options = choices.includes(null)
+    ? await (await import("@/lib/catalog/sales-selection-server")).orderProductLineOptions() : null;
+  const lines = items.map((item, index) => {
+    const rowId = existingIds[index];
+    const old = rowId ? history.get(rowId) : undefined;
+    const snap = snapshots[index] ?? null;
+    const prior = rowId ? previous.get(rowId) : null;
+    const retained = prior && snap && catalogChoiceKey(prior) === catalogChoiceKey(snap);
+    if (!item.quantity && old?.quantity !== 0) throw new Error("第 " + (index + 1) + " 行数量必须大于 0");
+    if (snap) {
+      item.product_line = retained && old ? old.product_line : orderCategory(snap);
+      item.business_line = retained && old ? old.business_line ?? null : catalogOrigin(snap);
+      item.manual_code = null;
+      item.item_description = null;
+    } else {
+      const unchanged = old && !prior && old.product_line === item.product_line &&
+        (old.business_line ?? null) === item.business_line;
+      if (!unchanged && (!item.business_line || !options?.[item.business_line].includes(item.product_line))) {
+        throw new Error("第 " + (index + 1) + " 行请选择当前启用的货源和品类");
+      }
+    }
+    return { ...item, id: rowId, catalog_snapshot: snap };
+  });
   const argumentsToSave = {
     p_order_id: id,
     p_expected_at: id ? textValue(formData, "order_updated_at") : null,
-    p_order: values,
-    p_items: items.map((item, index) => ({ ...item, id: existingIds[index], catalog_snapshot: snapshots[index] ?? null })),
+    p_order: { ...values, product_line: orderItemsSummary(lines).productLine },
+    p_items: lines,
   };
   const inquiryId = !id ? textValue(formData, "source_inquiry_id") : null;
   const { data, error } = await supabase.rpc("save_order_workspace", {

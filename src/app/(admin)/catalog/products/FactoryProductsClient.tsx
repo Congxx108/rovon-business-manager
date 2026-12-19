@@ -2,6 +2,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "@/components/ui";
 import { flashRow } from "@/components/list-position";
 import { useRouter } from "next/navigation";
 import { Download, Loader2, Package, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
@@ -315,7 +316,7 @@ export function FactoryProductsClient({
     try {
       const updated = await catalogApi(`/api/catalog/factory/products/${p.id}`, jsonBody("PATCH", { action: "bestseller", isBestSeller: !p.isBestSeller, updatedAt: p.updatedAt }));
       setProducts((items) => items.map((x) => (x.id === p.id ? updated : x)));
-      setNotice(`${factoryProductLabel(p, registry) || p.title || "该款式"} 已${updated.isBestSeller ? "设为 Best Seller" : "取消 Best Seller"}。`);
+      setNotice(`${factoryProductLabel(p, registry) || p.title || "该款式"} 已${updated.isBestSeller ? "设为主推" : "取消主推"}。`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败");
     } finally {
@@ -658,9 +659,7 @@ export function FactoryProductsClient({
                           <strong>
                             {factoryProductLabel(p, registry)}
                             {p.isBestSeller && (
-                              <span className="ml-1.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-semibold tracking-wide text-amber-900">
-                                Best Seller
-                              </span>
+                              <span className="ml-1.5"><Badge tone="warning">主推</Badge></span>
                             )}
                           </strong>
                           <small>
@@ -671,12 +670,7 @@ export function FactoryProductsClient({
                           {productTags(p).length > 0 && (
                             <div className="mt-1 flex flex-wrap gap-1">
                               {productTags(p).map((tag: string) => (
-                                <span
-                                  key={tag}
-                                  className="inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-800 border border-indigo-200/70"
-                                >
-                                  {tag}
-                                </span>
+                                <Badge key={tag} tone="info">{tag}</Badge>
                               ))}
                             </div>
                           )}
@@ -690,9 +684,9 @@ export function FactoryProductsClient({
                       <PriceCell p={p} rate={settings.exchangeRate} search={filters.search} registry={registry} />
                     </td>
                     <td>
-                      <span className={p.listed && !p.deletionPending ? "f-badge" : "f-badge off"}>
+                      <Badge tone={p.deletionPending ? "warning" : p.listed ? "success" : "neutral"}>
                         {p.deletionPending ? "待完成删除" : p.listed ? "已上架" : "未上架"}
-                      </span>
+                      </Badge>
                     </td>
                     <td>
                       <div className="f-actions">

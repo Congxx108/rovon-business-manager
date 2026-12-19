@@ -131,9 +131,11 @@ export async function saveClearanceBatch(items) {
   if (!Array.isArray(items) || !items.length || items.length > 20 || new Set(items.map(x => x.id)).size !== items.length) {
     throw new Error('每批需要 1 至 20 个不同的录入编号。');
   }
-  const rows = items.map(({ id, image, priceCny, stockQty }) => {
+  const { registry } = await readTaxonomySettings();
+  const rows = items.map(({ id, image, priceCny, stockQty, clearanceCategory = 'handbag' }) => {
+    if (!registry.clearanceCategories.some(c => c.key === clearanceCategory && c.active)) throw new Error('请选择启用的尾货品类。');
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) || !validImage(image)) throw new Error('录入编号或图片无效。');
-    const data = normalizeFactoryProduct({ businessLine: 'clearance', mainImage: image, images: [image], priceCny, stockQty }, null, null);
+    const data = normalizeFactoryProduct({ businessLine: 'clearance', clearanceCategory, mainImage: image, images: [image], priceCny, stockQty }, null, null);
     return { ...data, id, imageHistory: [image] };
   });
   if (isSupabaseMode()) {
@@ -235,6 +237,9 @@ export async function saveFactoryProduct(input, id = '', existing) {
     if (previous && input.updatedAt !== previous.updatedAt) throw Object.assign(new Error('该款已被其他窗口更新，请重新打开后编辑。'), { status: 409 });
     const isClearance = input.businessLine === 'clearance' || previous?.businessLine === 'clearance';
     if (isClearance) {
+      const { registry } = await readTaxonomySettings();
+      const category = input.clearanceCategory ?? previous?.clearanceCategory ?? 'handbag';
+      if (!registry.clearanceCategories.some(c => c.key === category && (c.active || (previous && category === (previous.clearanceCategory || 'handbag'))))) throw new Error('请选择启用的尾货品类。');
       const fields = normalizeFactoryProduct({ ...input, businessLine: 'clearance', sku: input.sku ?? previous?.sku ?? '' }, null, previous);
       if (!fields.sku) fields.sku = nextClearanceSku(products);
       if (fields.sku && products.some(p => p.id !== id && String(p.sku || "").toUpperCase() === fields.sku)) {

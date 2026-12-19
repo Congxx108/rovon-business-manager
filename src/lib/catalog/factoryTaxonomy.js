@@ -17,12 +17,13 @@ export const FONT_PRESETS = [
   { key: 'coated_oxford', zh: 'Bodoni Moda / Manrope' },
   { key: 'oxford', zh: 'Fraunces / Manrope' }, { key: 'nylon', zh: 'Manrope' }
 ];
-export const defaultTaxonomy = () => ({ categories: structuredClone(DEFAULT_CATEGORIES), materials: structuredClone(DEFAULT_MATERIALS) });
+export const DEFAULT_CLEARANCE = [{ key: 'handbag', zh: '女包', en: 'Handbags', active: true }];
+export const defaultTaxonomy = () => ({ clearanceCategories: structuredClone(DEFAULT_CLEARANCE), categories: structuredClone(DEFAULT_CATEGORIES), materials: structuredClone(DEFAULT_MATERIALS) });
 export const taxonomyOf = source => source?.registry || (source?.categories && source?.materials ? source : defaultTaxonomy());
 export function normalizeTaxonomy(input = defaultTaxonomy()) {
   const result = {};
-  for (const field of ['categories', 'materials']) {
-    const rows = input?.[field];
+  for (const field of ['categories', 'materials', 'clearanceCategories']) {
+    const rows = input?.[field] ?? (field === 'clearanceCategories' ? DEFAULT_CLEARANCE : null);
     if (!Array.isArray(rows) || !rows.length || rows.length > 50) throw new Error('品类和材质各需 1 至 50 项。');
     result[field] = rows.map(row => {
       if (!row || !/^[a-z][a-z0-9_]{0,31}$/.test(row.key) || ['__proto__', 'prototype', 'constructor'].includes(row.key)) throw new Error('分类标识无效，请重新添加。');
@@ -39,7 +40,7 @@ export function normalizeTaxonomy(input = defaultTaxonomy()) {
           if (!/^[A-Z]{2,6}$/.test(skuPrefix) || !skuRanges.length || !skuRanges.includes(skuActiveRange)) throw new Error(`请为${zh}填写 2–6 位英文缩写、分配号段并选择当前发号段。`);
           Object.assign(item, { skuPrefix, skuRanges, skuActiveRange });
         }
-      } else {
+      } else if (field === 'materials') {
         item.fontPreset = row.fontPreset ?? 'default'; item.texture = row.texture ?? '';
         if (!FONT_PRESETS.some(p => p.key === item.fontPreset)) throw new Error('材质字体选项无效。');
         if (item.texture && typeof item.texture === 'object') item.texture = normalizeCustomTexture(item.texture);

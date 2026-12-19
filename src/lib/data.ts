@@ -610,6 +610,7 @@ function formatCustomerHistory(customer: Customer, orders: Order[], matchedDocs:
   }
 
   const skuMap = new Map<string, CustomerPurchasedSku>();
+  const countedSkuOrders = new Set<string>();
 
   for (const item of orderItems) {
     const order = orderById.get(item.order_id);
@@ -632,11 +633,14 @@ function formatCustomerHistory(customer: Customer, orders: Order[], matchedDocs:
       });
 
       const key = snap.orderCode;
+      const purchase = JSON.stringify([key, order.id]);
+      const firstInOrder = !countedSkuOrders.has(purchase);
+      countedSkuOrders.add(purchase);
       const prev = skuMap.get(key);
       if (prev) {
         prev.totalQty += Number(item.quantity ?? 0);
         prev.totalSalesRmb = roundRmb(prev.totalSalesRmb + Number(item.sales_amount_rmb ?? 0));
-        prev.orderCount += 1;
+        if (firstInOrder) prev.orderCount += 1;
         if (order.order_date > prev.lastOrderDate) prev.lastOrderDate = order.order_date;
       } else {
         skuMap.set(key, {

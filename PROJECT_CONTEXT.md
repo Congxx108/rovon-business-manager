@@ -110,6 +110,7 @@
 31. `20261214160000_showroom_sku_demand_rpc.sql` — 新增 `catalog_share_views_product_click_idx` 部分索引与 `service_role` 专用聚合 RPC `get_showroom_sku_demand()`，将展厅询盘/点击需求统计下推数据库单 RTT 完成。
 32. `20261214160100_catalog_publication_conflict_status.sql` — 发布冲突使用 PT409，保留 HTTP 409。
 33. `20261216050000_catalog_operations.sql` — 新增订单提交标识和非空唯一索引。七个函数只供服务端调用。订单列表使用 order_list_page，客户详情使用 customer_workspace，动销使用 catalog_sales_dashboard。save_order_workspace 在订单事务内更新客户统计及询盘，save_inquiry_pi 同步 PI 关联。insert_clearance_batch 按图片请求编号去重，record_catalog_view 原子核销查看次数并记事件。部署应用前先完成迁移，旧记录不回填。
+34. `20261219003158_order_line_pricing_and_source.sql` — order_items 追加可空的 business_line、manual_code、item_description、unit_price_rmb。单价为空时以原始行总额为准。save_order_with_catalog_items 在原事务内写入这些字段，保护新明细不被汇总 CSV 覆盖，不回填旧行。
 
 ## 4. 核心业务计算口径
 
@@ -125,7 +126,7 @@
 - **发货状态**。数据库校验部分发货和已发货的状态切换。未结清或已取消的订单不可标记发货。存量已发未清订单可在 Dashboard 核对。未取消/退款且处于未发货、备货中或部分发货的订单计入待发货。本地物流允许物流单号留空。
 - **订单展示与回跳**。履约状态先判断取消/退款，`src/lib/shipping.ts` 的 `shippingCaption` 仅对有效未发货和备货中订单计算下单天数。部分发货显示已有日期，不推断约定交期。已取消订单的原始物流和收款历史保留，关联单据仍可查阅。`list-feedback.tsx` 负责列表切换反馈，`list-position.tsx` 仅在当前标签页内存保存列表位置，刷新或切换侧栏不保证恢复。
 - **工作台和订单导航**：工作台默认处理待发货，切换队列由 `queue` 记录。订单状态和筛选回跳见 `src/lib/order-navigation.ts`。工作台及订单页共用 `OrderNextAction`，从这两个页面打开的订单速览也可登记收款或发货。
-- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`，彻底移除 `window` 自定义事件总线），校验或保存出错时原位保留全部已填字段；产品类目下拉由 `orderProductLineOptions()` 动态读取工厂启用品类 + 尾货专区并兼容历史老品类，选款及 PI 转单直接填入精确品类，缺失外币汇率时给出明确提示。
+- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`，彻底移除 `window` 自定义事件总线），校验或保存出错时原位保留全部已填字段；明细按下单号与规格录入，服务端从商品快照确认货源和品类。无货号行按 `orderProductLineOptions()` 校验启用的工厂品类和独立的尾货品类，历史行可保留原值。尾货沿用业务线 clearance，明细品类来自 registry.clearanceCategories 和商品的 clearanceCategory（缺省 handbag）。PI 缺外币汇率时需人工核价。
 - **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
 
 ### 4.3 客户跟进、全景档案与去重

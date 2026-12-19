@@ -160,7 +160,9 @@ export function buildInquirySnapshot(share, input, resolvedProducts, settings, r
     const validCny = Number.isFinite(priceCny) && priceCny > 0 ? priceCny : null;
     const primaryStr = validCny !== null && currencyPlan?.primary ? formatCurrencyPrice(validCny, currencyPlan.primary) : '';
     const primaryNum = primaryStr ? Number(String(primaryStr).replace(/,/g, '')) : null;
-    const categoryInfo = categoryByKey.get(product.category);
+    const categoryInfo = product.businessLine === 'clearance'
+      ? registry?.clearanceCategories?.find(c => c.key === (product.clearanceCategory || 'handbag')) ?? { zh: '女包', en: 'Handbags' }
+      : categoryByKey.get(product.category);
 
     const existing = mergedByKey.get(key);
     if (existing) {
