@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { invalidateDataTags } from "@/lib/cache-tags";
-import { getCustomerById, getCustomerFollowups, getOrdersForCustomer } from "@/lib/data";
+import { getCustomerById, getCustomerFollowups, getCustomerInquiries, getOrdersForCustomer } from "@/lib/data";
 import {
   FOLLOWUP_ACTION_TYPES,
   FOLLOWUP_CHANNELS,
@@ -35,7 +35,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const customer = custRes.data;
     const supabase = getSupabaseAdminClient();
 
-    const [ordersRes, followupsRes, docsRes] = await Promise.all([
+    const [ordersRes, followupsRes, docsRes, recentInquiries] = await Promise.all([
       getOrdersForCustomer(customer, 5),
       getCustomerFollowups(customer.id),
       supabase
@@ -44,6 +44,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         .eq("customer_id", customer.id)
         .order("document_date", { ascending: false })
         .limit(5),
+      getCustomerInquiries(customer.id, customer.contact, 5),
     ]);
 
     const recentDocs = (docsRes.data ?? []).map((doc) => ({
@@ -62,6 +63,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         recentOrders: (ordersRes.data ?? []).slice(0, 5),
         recentFollowups: (followupsRes.data ?? []).slice(0, 6),
         recentDocs,
+        recentInquiries,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

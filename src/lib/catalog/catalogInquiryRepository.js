@@ -442,6 +442,9 @@ export async function updateCatalogInquiry(id, patch = {}) {
   }
   const linkedPiId = patch.linkedPiId !== undefined ? (patch.linkedPiId && UUID_RE.test(patch.linkedPiId) ? patch.linkedPiId : null) : undefined;
   const linkedOrderId = patch.linkedOrderId !== undefined ? (patch.linkedOrderId && UUID_RE.test(patch.linkedOrderId) ? patch.linkedOrderId : null) : undefined;
+  const customerId = patch.customerId !== undefined ? (patch.customerId && UUID_RE.test(patch.customerId) ? patch.customerId : null) : undefined;
+  const customerLabel = patch.customerLabel !== undefined ? String(patch.customerLabel || '').trim().slice(0, 80) : undefined;
+  const customerContact = patch.customerContact !== undefined ? String(patch.customerContact || '').trim().slice(0, 80) : undefined;
 
   if (!isSupabaseMode()) {
     return locked(async () => {
@@ -453,6 +456,9 @@ export async function updateCatalogInquiry(id, patch = {}) {
         ...(nextStatus !== undefined ? { status: nextStatus } : {}),
         ...(linkedPiId !== undefined ? { linkedPiId } : {}),
         ...(linkedOrderId !== undefined ? { linkedOrderId } : {}),
+        ...(customerId !== undefined ? { customerId } : {}),
+        ...(customerLabel !== undefined ? { customerLabel } : {}),
+        ...(customerContact !== undefined ? { customerContact } : {}),
         updatedAt: now,
       };
       list[idx] = updated;
@@ -466,6 +472,9 @@ export async function updateCatalogInquiry(id, patch = {}) {
     ...(nextStatus !== undefined ? { status: nextStatus } : {}),
     ...(linkedPiId !== undefined ? { linked_pi_id: linkedPiId } : {}),
     ...(linkedOrderId !== undefined ? { linked_order_id: linkedOrderId } : {}),
+    ...(customerId !== undefined ? { customer_id: customerId } : {}),
+    ...(customerLabel !== undefined ? { customer_label: customerLabel } : {}),
+    ...(customerContact !== undefined ? { customer_contact: customerContact } : {}),
   };
   try {
     const rows = await patchRows('catalog_inquiries', `id=eq.${encodeURIComponent(id)}`, dbPatch);

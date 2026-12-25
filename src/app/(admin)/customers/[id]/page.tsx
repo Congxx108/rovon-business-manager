@@ -21,7 +21,13 @@ import {
   tableShellClassName,
 } from "@/components/ui";
 import { getCustomerWorkspace } from "@/lib/data";
-import { classifyFollowDue, whatsAppHrefFromContact } from "@/lib/followups";
+import {
+  classifyFollowDue,
+  computeAverageRepurchaseCycleDays,
+  normalizeSecondaryContacts,
+  whatsAppHrefFromContact,
+} from "@/lib/followups";
+import { inquiryPiLabel } from "@/lib/catalog/inquiry-status";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { formatPaymentCurrency } from "@/lib/payment";
 import { DOCUMENT_TYPES } from "@/lib/trade-documents/model";
@@ -66,6 +72,17 @@ export default async function CustomerDetailPage({
   const waHref = whatsAppHrefFromContact(customer.contact);
   const due = classifyFollowDue(customer.next_follow_date);
   const isProspect = Number(customer.total_orders ?? 0) === 0;
+  const secondaryContacts = normalizeSecondaryContacts(customer.secondary_contacts);
+  const avgCycle = computeAverageRepurchaseCycleDays(
+    customer.first_order_date,
+    customer.last_order_date,
+    customer.total_orders,
+  );
+  const overCycle =
+    avgCycle != null &&
+    customer.days_since_last_order != null &&
+    customer.days_since_last_order > avgCycle &&
+    customer.follow_priority !== "不再跟进";
   const initialTab = followupSaved ? "timeline" : resolveInitialTab(tab);
 
   const timelinePanel = (
@@ -379,6 +396,110 @@ export default async function CustomerDetailPage({
       <div className="space-y-4">
         <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-slate-950">
+                展厅选品询盘（{panoramic.inquiries.length}）
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                客户通过画册提交的 #INQ 选品单，支持直接转 PI 或录订单。
+              </p>
+            </div>
+            <Button href="/catalog/shares?tab=inquiries" variant="secondary" className="h-7 px-2.5 text-xs">
+              全部询盘台
+            </Button>
+          </div>
+          {panoramic.inquiries.length > 0 ? (
+            <div className="mt-3 space-y-2.5">
+              {panoramic.inquiries.slice(0, 8).map((inq) => {
+                const statusMap: Record<string, { label: string; tone: "info" | "warning" | "success" | "neutral" }> = {
+                  new: { label: "新询盘", tone: "info" },
+                  quoted: { label: "报价跟进", tone: "warning" },
+                  ordered: { label: "已转订单", tone: "success" },
+                  archived: { label: "已归档", tone: "neutral" },
+                };
+                const st = statusMap[inq.status] ?? statusMap.new;
+                return (
+                  <div
+                    key={inq.id}
+                    className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="font-mono text-slate-950">#{inq.shortCode}</strong>
+                        <Badge tone={st.tone}>{st.label}</Badge>
+                        {inq.linkedPiId ? (
+                          <Badge>{inquiryPiLabel(inq.piStatus, inq.piVersion)}</Badge>
+                        ) : null}
+                        <Badge>{inq.orderMode === "oem" ? "OEM定制" : "现货批发"}</Badge>
+                        <span className="text-slate-400 tabular-nums">{formatDate(inq.createdAt)}</span>
+                      </div>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {inq.totalStyles} 款 · {formatNumber(inq.totalPcs)} 件
+                        {inq.estPrimaryTotal !== null
+                          ? ` · ${inq.currencyPrimary} ${inq.estPrimaryTotal.toLocaleString("en-US")}`
+                          : ""}
+                      </span>
+                    </div>
+                    {inq.items.length > 0 ? (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-600">
+                        {inq.items.slice(0, 6).map((it, idx) => (
+                          <span
+                            key={`${it.orderCode}-${idx}`}
+                            className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono"
+                          >
+                            #{it.orderCode}×{it.qty}
+                          </span>
+                        ))}
+                        {inq.items.length > 6 ? (
+                          <span className="self-center text-slate-400">等 {inq.items.length} 款</span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {inq.linkedPiId ? (
+                        <Link
+                          href={`/trade-documents/${inq.linkedPiId}`}
+                          className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-2 font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          查看 PI
+                        </Link>
+                      ) : (
+                        <Link
+                          href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(inq.id)}`}
+                          className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-2 font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          生成 PI
+                        </Link>
+                      )}
+                      {inq.linkedOrderId ? (
+                        <Link
+                          href={`/orders/${inq.linkedOrderId}/edit`}
+                          className="inline-flex h-6 items-center rounded border border-emerald-200 bg-emerald-50 px-2 font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          查看订单
+                        </Link>
+                      ) : (
+                        <Link
+                          href={`/orders/new?fromInquiry=${encodeURIComponent(inq.id)}`}
+                          className="inline-flex h-6 items-center rounded border border-slate-200 bg-slate-50 px-2 font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          录订单
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-3 rounded-xl border border-dashed border-slate-300 bg-white/70 px-3 py-5 text-center text-xs text-slate-500">
+              暂无关联到该客户的展厅选品询盘（#INQ）。
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold tracking-tight text-slate-950">
               已发手册链接（{panoramic.shareLinks.length}）
             </h2>
@@ -538,9 +659,10 @@ export default async function CustomerDetailPage({
           <div className="mt-1 text-base font-bold text-slate-950 tabular-nums">
             最近 {formatDate(customer.last_order_date)}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
+          <div className={`mt-0.5 text-xs tabular-nums ${overCycle ? "font-medium text-amber-700" : "text-slate-500"}`}>
             首单 {formatDate(customer.first_order_date)}
             {customer.days_since_last_order != null ? ` · 距今 ${customer.days_since_last_order} 天` : ""}
+            {avgCycle != null ? ` · 惯常约 ${avgCycle} 天复购` : ""}
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
@@ -626,10 +748,52 @@ export default async function CustomerDetailPage({
             </dd>
           </div>
           <div className="col-span-2">
+            <dt className="text-slate-400">常用国内货代 / 仓库</dt>
+            <dd className="group/copy mt-0.5 flex items-start gap-1 text-slate-700">
+              <span className="line-clamp-2 whitespace-pre-wrap">{customer.shipping_warehouse || "-"}</span>
+              {customer.shipping_warehouse ? (
+                <CopyInlineButton value={customer.shipping_warehouse} label="复制货代仓信息" />
+              ) : null}
+            </dd>
+          </div>
+          <div className="col-span-2">
             <dt className="text-slate-400">客户备注</dt>
             <dd className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-slate-700">{customer.remark ?? "-"}</dd>
           </div>
         </dl>
+
+        {secondaryContacts.length > 0 ? (
+          <div className="col-span-full border-t border-slate-100 pt-3">
+            <div className="text-slate-400">副联系人 / 多渠道账号（{secondaryContacts.length}）</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {secondaryContacts.map((sc) => {
+                const scWa = sc.channel === "WhatsApp" || sc.channel === "电话" ? whatsAppHrefFromContact(sc.value) : null;
+                return (
+                  <div
+                    key={sc.id}
+                    className="group/copy inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs text-slate-800"
+                  >
+                    <Badge tone="neutral">{sc.role}</Badge>
+                    <span className="text-slate-400">{sc.channel}</span>
+                    <span className="font-medium text-slate-900">{sc.value}</span>
+                    {sc.note ? <span className="text-slate-500">({sc.note})</span> : null}
+                    <CopyInlineButton value={sc.value} label={`复制 ${sc.role} 联系方式`} />
+                    {scWa ? (
+                      <a
+                        href={scWa}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-emerald-700 hover:underline"
+                      >
+                        WA
+                      </a>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <CustomerPanoramicTabs
@@ -640,6 +804,7 @@ export default async function CustomerDetailPage({
           orders: ordersResult.data.length,
           assets:
             panoramic.tradeDocuments.length +
+            panoramic.inquiries.length +
             panoramic.shareLinks.length +
             panoramic.purchasedSkus.length,
         }}

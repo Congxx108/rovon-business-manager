@@ -1,4 +1,8 @@
 import { notFound } from "next/navigation";
+import {
+  CustomerPrimaryIdentityFields,
+  CustomerSecondaryContactsEditor,
+} from "@/components/customer-contacts-editor";
 import { FormField } from "@/components/form-field";
 import { CustomerReturnLink } from "@/components/list-position";
 import { PageHeader } from "@/components/page-header";
@@ -6,12 +10,11 @@ import { Badge, Button, FormSection, inputClassName, labelClassName } from "@/co
 import { updateCustomerFollowFields } from "@/app/(admin)/customers/actions";
 import { getCustomerById } from "@/lib/data";
 import { countryOptionsWithCurrent } from "@/lib/countries";
+import { FOLLOWUP_RESULT_OPTIONS } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { DEFAULT_SETTINGS, TRADE_SELECT_OPTIONS } from "@/lib/trade-documents/model";
 
 export const dynamic = "force-dynamic";
-
-const followResultOptions = ["已联系-有兴趣", "已联系-暂不需要", "未回复", "已下新单", "不再跟进", "其他"];
 
 export default async function EditCustomerPage({
   params,
@@ -33,7 +36,7 @@ export default async function EditCustomerPage({
     <>
       <PageHeader
         title={`编辑客户 · ${customer.name}`}
-        description="维护客户名称、国家/渠道、默认外贸单据资料和人工跟进字段；订单统计自动汇总且保持只读。"
+        description="维护客户主/副联系方式、常用国内货代仓、默认外贸单据资料和人工跟进字段；订单统计自动汇总且保持只读。"
         actions={
           <>
             <Button href={`/customers/${id}`} variant="secondary">
@@ -59,6 +62,7 @@ export default async function EditCustomerPage({
         <span className="tabular-nums">
           首单 / 最近 <strong className="text-slate-800">{formatDate(customer.first_order_date)}</strong> /{" "}
           <strong className="text-slate-800">{formatDate(customer.last_order_date)}</strong>
+          {customer.days_since_last_order != null ? `（距今 ${customer.days_since_last_order} 天）` : ""}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge>{customer.customer_value_level}</Badge>
@@ -79,31 +83,31 @@ export default async function EditCustomerPage({
 
       <form action={saveAction} className="business-form space-y-4">
         <FormSection
-          title="基础信息"
-          description="客户名和国家/渠道可人工修正；联系方式保持只读，避免影响历史订单归属。"
+          title="基础身份与主联系方式"
+          description="支持安全修正客户名、主联系方式与国家/渠道；更改主联系方式时系统会先锚定历史订单和单据归属。"
         >
-          <div className="customer-identity-grid">
-            <label className={labelClassName}>
-              客户名<span className="ml-1 text-rose-600">*</span>
-              <input name="name" required defaultValue={customer.name} className={inputClassName} />
-            </label>
-            <div className="min-w-0">
-              <div className={labelClassName}>联系方式（只读）</div>
-              <div className="mt-2 flex h-10 items-center truncate rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">
-                {customer.contact ?? "-"}
-              </div>
-            </div>
-            <label className={labelClassName}>
-              国家/渠道
-              <select name="country" defaultValue={customer.country ?? ""} className={inputClassName}>
-                <option value="">未填写</option>
-                {countryOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <CustomerPrimaryIdentityFields
+            initialName={customer.name}
+            initialContact={customer.contact ?? ""}
+            initialCountry={customer.country ?? ""}
+            countryOptions={countryOptions}
+          />
+        </FormSection>
+
+        <FormSection
+          title="副联系人 / 多渠道账号与常用货代仓"
+          description="集中记录客户备用 WhatsApp、老板/采购/财务账号及国内货代仓库地址，方便发货和多人协作查找。"
+        >
+          <CustomerSecondaryContactsEditor initialContacts={customer.secondary_contacts} />
+          <div className="mt-4">
+            <FormField
+              label="常用国内货代 / 仓库与唛头"
+              name="shipping_warehouse"
+              textarea
+              rows={2}
+              placeholder="例如：广州三元里 XX 货代仓（联系人张生 138xxxx），外箱唛头 ROVON-LAGOS"
+              defaultValue={customer.shipping_warehouse ?? ""}
+            />
           </div>
         </FormSection>
 
@@ -176,7 +180,7 @@ export default async function EditCustomerPage({
 
         <FormSection
           title="人工跟进摘要与提醒"
-          description="用于快速修改提醒日期与备注；如需记录带渠道的完整跟进日志，建议在客户详情页「跟进时间线」追加。"
+          description="用于快速修改提醒日期与备注；标记「不再跟进」将自动移出工作台推荐队列。完整沟通脉络建议在详情页时间线追加。"
         >
           <div className="business-field-grid">
             <FormField label="最后跟进日期" name="last_follow_date" type="date" defaultValue={customer.last_follow_date ?? ""} />
@@ -188,7 +192,11 @@ export default async function EditCustomerPage({
                 className={inputClassName}
               >
                 <option value="">未填写</option>
-                {followResultOptions.map((option) => (
+                {customer.last_follow_result &&
+                !(FOLLOWUP_RESULT_OPTIONS as readonly string[]).includes(customer.last_follow_result) ? (
+                  <option value={customer.last_follow_result}>{customer.last_follow_result}</option>
+                ) : null}
+                {FOLLOWUP_RESULT_OPTIONS.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>

@@ -10,6 +10,7 @@ import {
   FOLLOWUP_CHANNELS,
   buildCustomerMatchKey,
   hongKongToday,
+  normalizeSecondaryContacts,
 } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -198,6 +199,7 @@ export async function addCustomerFollowup(customerId: string, formData: FormData
     redirect("/customers/" + customerId + "?error=" + encodeURIComponent("保存跟进失败：" + message));
   }
 
+  invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath(`/customers/${customerId}`);
   revalidatePath(`/customers/${customerId}/edit`);
@@ -216,6 +218,7 @@ export async function deleteCustomerFollowup(customerId: string, followupId: str
     redirect("/customers/" + customerId + "?error=" + encodeURIComponent("删除跟进失败：" + error.message));
   }
 
+  invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath(`/customers/${customerId}`);
   revalidatePath("/dashboard");
@@ -230,39 +233,90 @@ export async function updateCustomerFollowFields(id: string, formData: FormData)
     redirect(`/customers/${id}/edit?error=${encodeURIComponent("保存失败：客户名不能为空")}`);
   }
 
-  const basePayload = {
-    name,
-    country: textValue(formData, "country"),
-    last_follow_date: textValue(formData, "last_follow_date"),
-    last_follow_result: textValue(formData, "last_follow_result"),
-    next_follow_date: textValue(formData, "next_follow_date"),
-    remark: textValue(formData, "remark"),
-  };
+  const contact = textValue(formData, "contact");
+  const country = textValue(formData, "country");
+  const lastFollowDate = textValue(formData, "last_follow_date");
+  const lastFollowResult = textValue(formData, "last_follow_result");
+  const nextFollowDate = textValue(formData, "next_follow_date");
+  const remark = textValue(formData, "remark");
+  const defaultBuyerName = textValue(formData, "default_buyer_name");
+  const defaultBuyerAddress = textValue(formData, "default_buyer_address");
+  const defaultCurrency = textValue(formData, "default_currency");
+  const defaultIncoterm = textValue(formData, "default_incoterm");
+  const defaultPaymentTerms = textValue(formData, "default_payment_terms");
+  const shippingWarehouse = textValue(formData, "shipping_warehouse");
 
-  const extendedPayload = {
-    ...basePayload,
-    default_buyer_name: textValue(formData, "default_buyer_name"),
-    default_buyer_address: textValue(formData, "default_buyer_address"),
-    default_currency: textValue(formData, "default_currency"),
-    default_incoterm: textValue(formData, "default_incoterm"),
-    default_payment_terms: textValue(formData, "default_payment_terms"),
-  };
-
-  let { error } = await supabase
-    .from("customers")
-    .update(extendedPayload)
-    .eq("id", id);
-
-  if (error && isMissingDefaultTradeCol(error.message)) {
-    ({ error } = await supabase.from("customers").update(basePayload).eq("id", id));
+  let secondaryContacts = [] as ReturnType<typeof normalizeSecondaryContacts>;
+  const rawContacts = formData.get("secondary_contacts_json");
+  if (typeof rawContacts === "string" && rawContacts.trim()) {
+    try {
+      secondaryContacts = normalizeSecondaryContacts(JSON.parse(rawContacts));
+    } catch {
+      redirect(`/customers/${id}/edit?error=${encodeURIComponent("保存失败：副联系人数据格式异常")}`);
+    }
   }
 
-  if (error) {
-    redirect(`/customers/${id}/edit?error=${encodeURIComponent(`保存失败：${error.message}`)}`);
+  const { error: rpcError } = await supabase.rpc("update_customer_profile", {
+    p_customer_id: id,
+    p_name: name,
+    p_contact: contact,
+    p_country: country,
+    p_last_follow_date: lastFollowDate,
+    p_last_follow_result: lastFollowResult,
+    p_next_follow_date: nextFollowDate,
+    p_remark: remark,
+    p_default_buyer_name: defaultBuyerName,
+    p_default_buyer_address: defaultBuyerAddress,
+    p_default_currency: defaultCurrency,
+    p_default_incoterm: defaultIncoterm,
+    p_default_payment_terms: defaultPaymentTerms,
+    p_secondary_contacts: secondaryContacts,
+    p_shipping_warehouse: shippingWarehouse,
+  });
+
+  if (rpcError) {
+    const missingRpc = rpcError.code === "PGRST202" || rpcError.code === "42883";
+    if (!missingRpc) {
+      redirect(`/customers/${id}/edit?error=${encodeURIComponent(`保存失败：${rpcError.message}`)}`);
+    }
+
+    const basePayload = {
+      name,
+      country,
+      last_follow_date: lastFollowDate,
+      last_follow_result: lastFollowResult,
+      next_follow_date: nextFollowDate,
+      remark,
+    };
+
+    const extendedPayload = {
+      ...basePayload,
+      default_buyer_name: defaultBuyerName,
+      default_buyer_address: defaultBuyerAddress,
+      default_currency: defaultCurrency,
+      default_incoterm: defaultIncoterm,
+      default_payment_terms: defaultPaymentTerms,
+    };
+
+    let { error } = await supabase
+      .from("customers")
+      .update(extendedPayload)
+      .eq("id", id);
+
+    if (error && isMissingDefaultTradeCol(error.message)) {
+      ({ error } = await supabase.from("customers").update(basePayload).eq("id", id));
+    }
+
+    if (error) {
+      redirect(`/customers/${id}/edit?error=${encodeURIComponent(`保存失败：${error.message}`)}`);
+    }
   }
 
+  invalidateDataTags("customers");
   revalidatePath("/customers");
   revalidatePath(`/customers/${id}`);
+  revalidatePath(`/customers/${id}/edit`);
   revalidatePath("/dashboard");
+  revalidatePath("/data-check");
   redirect(`/customers/${id}/edit?saved=1`);
 }

@@ -11,10 +11,12 @@ import {
   FOLLOWUP_ACTION_TYPES,
   FOLLOWUP_CHANNELS,
   FOLLOWUP_RESULT_OPTIONS,
+  normalizeSecondaryContacts,
   whatsAppHrefFromContact,
 } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import type { Customer, CustomerFollowup, Order } from "@/lib/types";
+import type { CustomerInquiryRecord } from "@/lib/data";
 
 type QuickDoc = {
   id: string;
@@ -31,6 +33,7 @@ type QuickPayload = {
   recentOrders: Order[];
   recentFollowups: CustomerFollowup[];
   recentDocs: QuickDoc[];
+  recentInquiries?: CustomerInquiryRecord[];
 };
 
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -122,6 +125,8 @@ export function CustomerQuickDrawer({
   const customer = data?.customer;
   const due = customer ? classifyFollowDue(customer.next_follow_date) : null;
   const waHref = customer ? whatsAppHrefFromContact(customer.contact) : null;
+  const secondaryContacts = customer ? normalizeSecondaryContacts(customer.secondary_contacts) : [];
+  const recentInquiries = data?.recentInquiries ?? [];
 
   return (
     <SlideOverDrawer
@@ -222,6 +227,34 @@ export function CustomerQuickDrawer({
                 </div>
               </div>
             </div>
+
+            {customer.shipping_warehouse ? (
+              <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 text-xs whitespace-pre-wrap text-slate-700">
+                货代/仓库：{customer.shipping_warehouse}
+              </p>
+            ) : null}
+
+            {secondaryContacts.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {secondaryContacts.map((sc) => {
+                  const scWa = sc.channel === "WhatsApp" || sc.channel === "电话" ? whatsAppHrefFromContact(sc.value) : null;
+                  return (
+                    <span
+                      key={sc.id}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700"
+                    >
+                      <strong className="text-slate-900">{sc.role}</strong>
+                      <span>{sc.value}</span>
+                      {scWa ? (
+                        <a href={scWa} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">
+                          WA
+                        </a>
+                      ) : null}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
 
             {customer.remark ? (
               <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 text-xs whitespace-pre-wrap text-slate-700">
@@ -328,6 +361,45 @@ export function CustomerQuickDrawer({
               <p className="mt-1.5 text-xs text-slate-400">暂无历史订单</p>
             )}
           </section>
+
+          {/* Recent Inquiries */}
+          {recentInquiries.length > 0 ? (
+            <section>
+              <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近展厅选品询盘</h3>
+              <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {recentInquiries.map((inq) => (
+                  <div key={inq.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-50">
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-slate-900">
+                        #{inq.shortCode} · {inq.totalStyles} 款 / {formatNumber(inq.totalPcs)} 件
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                        {formatDate(inq.createdAt)}
+                        {inq.estPrimaryTotal !== null ? ` · ${inq.currencyPrimary} ${inq.estPrimaryTotal.toLocaleString("en-US")}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {inq.linkedPiId ? (
+                        <Link
+                          href={`/trade-documents/${inq.linkedPiId}`}
+                          className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          PI
+                        </Link>
+                      ) : (
+                        <Link
+                          href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(inq.id)}`}
+                          className="inline-flex h-6 items-center rounded border border-blue-200 bg-blue-50 px-1.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          转PI
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           {/* Recent Trade Docs */}
           {data.recentDocs.length > 0 ? (

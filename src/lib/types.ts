@@ -69,6 +69,14 @@ export type OrderPayment = {
   created_at: string;
 };
 
+export type CustomerSecondaryContact = {
+  id: string;
+  role: string;
+  channel: string;
+  value: string;
+  note?: string;
+};
+
 export type Customer = {
   id: string;
   customer_key: string | null;
@@ -96,6 +104,8 @@ export type Customer = {
   default_currency?: string | null;
   default_incoterm?: string | null;
   default_payment_terms?: string | null;
+  secondary_contacts?: CustomerSecondaryContact[] | null;
+  shipping_warehouse?: string | null;
   created_at: string;
   updated_at: string;
 };

@@ -149,9 +149,9 @@ body {
   }
 }
 
-@container list-filters (min-width: 52rem) {
+@container list-filters (min-width: 56rem) {
   .customer-filter-form {
-    grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(112px, 1fr)) auto;
+    grid-template-columns: minmax(190px, 1.4fr) repeat(4, minmax(108px, 1fr)) auto;
   }
 
   .customer-filter-form .list-filter-search,

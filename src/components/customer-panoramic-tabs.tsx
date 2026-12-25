@@ -29,7 +29,7 @@ const TAB_ITEMS: Array<{
   { key: "timeline", label: "跟进时间线", icon: Clock, countKey: "followups" },
   { key: "quotes", label: "历史报价与成交价", icon: FileSpreadsheet, countKey: "quotes" },
   { key: "orders", label: "历史订单", icon: ShoppingBag, countKey: "orders" },
-  { key: "assets", label: "单据·画册·已购款号", icon: FolderKanban, countKey: "assets" },
+  { key: "assets", label: "单据·询盘·画册·已购", icon: FolderKanban, countKey: "assets" },
 ];
 
 export function CustomerPanoramicTabs({

@@ -4,7 +4,13 @@ import { readAllPages } from "@/lib/supabase/read-pages";
 import { PENDING_SHIPPING_STATUSES, SHIPPING_STATUSES } from "@/lib/shipping";
 import { computeOrderBalance, roundRmb } from "@/lib/payment";
 import { findSuspectedDuplicateCustomers, type DuplicateCustomerGroup } from "@/lib/customer-dedup";
-import { buildCustomerMatchKey, hongKongToday, type CustomerQuoteRecord } from "@/lib/followups";
+import {
+  buildCustomerMatchKey,
+  hongKongToday,
+  hydrateCustomerLiveMetrics,
+  normalizeCustomerSort,
+  type CustomerQuoteRecord,
+} from "@/lib/followups";
 import type { Customer, CustomerFollowup, Order, OrderItem, OrderPayment } from "@/lib/types";
 import type { TradeDocument } from "@/lib/trade-documents/model";
 
@@ -350,6 +356,7 @@ export type CustomerFilters = {
   search?: string;
   stage?: string;
   dueOnly?: string;
+  sort?: string;
 };
 
 export type CustomerFilterOptions = {
@@ -358,44 +365,92 @@ export type CustomerFilterOptions = {
   countries: string[];
 };
 
+function isMissingLiveView(message?: string | null) {
+  return Boolean(message && /customers_live/i.test(message) && /does not exist|schema cache|Could not find|42P01/i.test(message));
+}
+
+function isMissingInquiryTableError(message?: string | null) {
+  return Boolean(message && /catalog_inquiries/i.test(message) && /does not exist|schema cache|Could not find|42P01/i.test(message));
+}
+
 export async function getCustomers(filters: CustomerFilters = {}, limit = 60, offset = 0) {
   if (!isSupabaseConfigured()) return { ...emptyResult<Customer[]>([]), count: 0 };
 
   const supabase = getSupabaseAdminClient();
-  let query = supabase
-    .from("customers")
-    .select("*", { count: "exact" })
-    .order("total_sales_rmb", { ascending: false })
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: true })
-    .range(offset, offset + limit - 1);
-
   const followPriority = cleanFilter(filters.followPriority);
   const valueLevel = cleanFilter(filters.valueLevel);
   const country = cleanFilter(filters.country);
   const search = cleanFilter(filters.search);
   const stage = cleanFilter(filters.stage);
   const dueOnly = cleanFilter(filters.dueOnly);
+  const sort = normalizeCustomerSort(filters.sort);
+  const dueCutoff = dueOnly === "1" || dueOnly === "today" ? addDays(hongKongToday(), dueOnly === "today" ? 0 : 7) : undefined;
+  const pattern = search ? "%" + escapeLike(search) + "%" : undefined;
+
+  const { data: rpcPage, error: rpcError } = await supabase.rpc("customer_list_page", {
+    p_filters: {
+      followPriority,
+      valueLevel,
+      country,
+      stage,
+      dueCutoff,
+      pattern,
+    },
+    p_sort: sort,
+    p_offset: offset,
+    p_limit: limit,
+  });
+
+  if (!rpcError && rpcPage) {
+    const parsed = rpcPage as { rows?: Customer[]; total?: number };
+    return {
+      ...emptyResult((parsed.rows ?? []).map((row) => hydrateCustomerLiveMetrics(row))),
+      count: Number(parsed.total ?? 0),
+    };
+  }
+  if (rpcError && !["PGRST202", "42883"].includes(rpcError.code ?? "")) {
+    return { ...emptyResult<Customer[]>([], rpcError.message), count: 0 };
+  }
+
+  let query = supabase.from("customers").select("*", { count: "exact" });
+  if (sort === "last_order_desc") {
+    query = query.order("last_order_date", { ascending: false, nullsFirst: false });
+  } else if (sort === "silent_desc") {
+    query = query.order("days_since_last_order", { ascending: false, nullsFirst: false });
+  } else if (sort === "due_asc") {
+    query = query.order("next_follow_date", { ascending: true, nullsFirst: false });
+  } else if (sort === "orders_desc") {
+    query = query.order("total_orders", { ascending: false });
+  } else if (sort === "created_desc") {
+    query = query.order("created_at", { ascending: false });
+  }
+  query = query
+    .order("total_sales_rmb", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(offset, offset + limit - 1);
 
   if (followPriority) query = query.eq("follow_priority", followPriority);
   if (valueLevel) query = query.eq("customer_value_level", valueLevel);
   if (country) query = query.eq("country", country);
   if (stage === "prospect") query = query.eq("total_orders", 0);
   if (stage === "ordered") query = query.gt("total_orders", 0);
-  if (dueOnly === "1" || dueOnly === "today") {
-    const cutoff = addDays(hongKongToday(), dueOnly === "today" ? 0 : 7);
-    query = query.lte("next_follow_date", cutoff);
+  if (dueCutoff) {
+    query = query.lte("next_follow_date", dueCutoff);
   }
   if (search) {
     const escaped = escapeLike(search);
-    const pattern = '"%' + escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '%"';
-    query = query.or("name.ilike." + pattern + ",contact.ilike." + pattern);
+    const quoted = '"%' + escaped.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '%"';
+    query = query.or(
+      `name.ilike.${quoted},contact.ilike.${quoted},country.ilike.${quoted},remark.ilike.${quoted},default_buyer_name.ilike.${quoted}`,
+    );
   }
 
   const { data, error, count } = await query;
 
   if (error) return { ...emptyResult<Customer[]>([], error.message), count: 0 };
-  return { ...emptyResult((data ?? []) as Customer[]), count: count ?? data?.length ?? 0 };
+  const rows = ((data ?? []) as Customer[]).map((row) => hydrateCustomerLiveMetrics(row));
+  return { ...emptyResult(rows), count: count ?? rows.length };
 }
 
 const loadCustomerOverviewStats = unstable_cache(
@@ -458,16 +513,30 @@ export async function getDueFollowCustomers(limit = 12): Promise<DataResult<Cust
   if (!isSupabaseConfigured()) return emptyResult([]);
   const supabase = getSupabaseAdminClient();
   const cutoff = addDays(hongKongToday(), 7);
-  const { data, error } = await supabase
-    .from("customers")
+  let { data, error } = await supabase
+    .from("customers_live")
     .select("*")
     .not("next_follow_date", "is", null)
     .lte("next_follow_date", cutoff)
+    .neq("follow_priority", "不再跟进")
     .order("next_follow_date", { ascending: true })
     .order("total_sales_rmb", { ascending: false })
     .limit(limit);
+  if (error && isMissingLiveView(error.message)) {
+    ({ data, error } = await supabase
+      .from("customers")
+      .select("*")
+      .not("next_follow_date", "is", null)
+      .lte("next_follow_date", cutoff)
+      .order("next_follow_date", { ascending: true })
+      .order("total_sales_rmb", { ascending: false })
+      .limit(limit));
+  }
   if (error) return emptyResult([], error.message);
-  return emptyResult((data ?? []) as Customer[]);
+  const rows = ((data ?? []) as Customer[])
+    .map((row) => hydrateCustomerLiveMetrics(row))
+    .filter((row) => row.follow_priority !== "不再跟进");
+  return emptyResult(rows);
 }
 
 export async function getCustomerFollowups(customerId: string): Promise<DataResult<CustomerFollowup[]> & { tableMissing?: boolean }> {
@@ -513,12 +582,124 @@ export type CustomerShareRecord = {
   topClickedSkus: Array<{ sku: string; count: number }>;
 };
 
+export type CustomerInquiryItemPreview = {
+  productId?: string;
+  orderCode: string;
+  sku?: string;
+  qty: number;
+  variantLabel?: string;
+  colorNames?: string[];
+  unitPricePrimary?: number | null;
+  referenceCny?: number | null;
+};
+
+export type CustomerInquiryRecord = {
+  id: string;
+  shortCode: string;
+  shareId: string;
+  shareShortCode: string;
+  shareTitle: string;
+  orderMode: "ready_stock" | "oem";
+  destination: string;
+  currencyPrimary: string;
+  totalStyles: number;
+  totalPcs: number;
+  estPrimaryTotal: number | null;
+  estCnyTotal: number | null;
+  items: CustomerInquiryItemPreview[];
+  status: "new" | "quoted" | "ordered" | "archived";
+  linkedPiId: string | null;
+  piStatus: string | null;
+  piVersion: number;
+  linkedOrderId: string | null;
+  createdAt: string;
+};
+
 export type CustomerPanoramicData = {
   tradeDocuments: TradeDocument[];
   quoteHistory: CustomerQuoteRecord[];
   purchasedSkus: CustomerPurchasedSku[];
   shareLinks: CustomerShareRecord[];
+  inquiries: CustomerInquiryRecord[];
 };
+
+function mapInquiryRow(row: Record<string, unknown>): CustomerInquiryRecord {
+  const rawStatus = String(row.status ?? "new");
+  const status: CustomerInquiryRecord["status"] =
+    rawStatus === "quoted" || rawStatus === "ordered" || rawStatus === "archived" ? rawStatus : "new";
+  const piRel = row.pi as { status?: string; current_version?: number } | null | undefined;
+  return {
+    id: String(row.id ?? ""),
+    shortCode: String(row.short_code ?? row.shortCode ?? ""),
+    shareId: String(row.share_id ?? row.shareId ?? ""),
+    shareShortCode: String(row.share_short_code ?? row.shareShortCode ?? ""),
+    shareTitle: String(row.share_title ?? row.shareTitle ?? ""),
+    orderMode: (row.order_mode ?? row.orderMode) === "oem" ? "oem" : "ready_stock",
+    destination: String(row.destination ?? ""),
+    currencyPrimary: String(row.currency_primary ?? row.currencyPrimary ?? "USD"),
+    totalStyles: Number(row.total_styles ?? row.totalStyles ?? 0),
+    totalPcs: Number(row.total_pcs ?? row.totalPcs ?? 0),
+    estPrimaryTotal:
+      row.est_primary_total !== null && row.est_primary_total !== undefined
+        ? Number(row.est_primary_total)
+        : row.estPrimaryTotal !== null && row.estPrimaryTotal !== undefined
+          ? Number(row.estPrimaryTotal)
+          : null,
+    estCnyTotal:
+      row.est_cny_total !== null && row.est_cny_total !== undefined
+        ? Number(row.est_cny_total)
+        : row.estCnyTotal !== null && row.estCnyTotal !== undefined
+          ? Number(row.estCnyTotal)
+          : null,
+    items: Array.isArray(row.items) ? (row.items as CustomerInquiryItemPreview[]) : [],
+    status,
+    linkedPiId: (row.linked_pi_id ?? row.linkedPiId ?? null) as string | null,
+    piStatus: String(row.pi_status ?? row.piStatus ?? piRel?.status ?? "") || null,
+    piVersion: Number(row.pi_version ?? row.piVersion ?? piRel?.current_version ?? 0),
+    linkedOrderId: (row.linked_order_id ?? row.linkedOrderId ?? null) as string | null,
+    createdAt: String(row.created_at ?? row.createdAt ?? ""),
+  };
+}
+
+export async function getCustomerInquiries(customerId: string, contact?: string | null, limit = 50): Promise<CustomerInquiryRecord[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("catalog_inquiries")
+    .select("*, pi:trade_documents!linked_pi_id(status,current_version)")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingInquiryTableError(error.message)) return [];
+    const fallback = await supabase
+      .from("catalog_inquiries")
+      .select("*")
+      .eq("customer_id", customerId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (fallback.error) return [];
+    return ((fallback.data ?? []) as Record<string, unknown>[]).map(mapInquiryRow);
+  }
+  const direct = ((data ?? []) as Record<string, unknown>[]).map(mapInquiryRow);
+  const contactKey = buildCustomerMatchKey(contact);
+  if (!contactKey) return direct;
+  const { data: unlinked } = await supabase
+    .from("catalog_inquiries")
+    .select("*")
+    .is("customer_id", null)
+    .neq("customer_contact", "")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (!unlinked?.length) return direct;
+  const seen = new Set(direct.map((x) => x.id));
+  const extra = (unlinked as Record<string, unknown>[])
+    .filter((row) => !seen.has(String(row.id)) && buildCustomerMatchKey(String(row.customer_contact ?? "")) === contactKey)
+    .map(mapInquiryRow);
+  return [...direct, ...extra]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
+}
 
 export async function getCustomerWorkspace(id: string) {
   if (!isSupabaseConfigured()) return null;
@@ -527,11 +708,21 @@ export async function getCustomerWorkspace(id: string) {
   if (!error) {
     if (!data?.customer) return null;
     const { customerShareSummaries } = await import("@/lib/catalog/catalogShareRepository");
-    const customerResult = emptyResult<Customer>(data.customer);
+    const customer = hydrateCustomerLiveMetrics(data.customer as Customer);
+    const customerResult = emptyResult<Customer>(customer);
     const ordersResult = emptyResult<Order[]>(data.orders ?? []);
     const followupsResult: Awaited<ReturnType<typeof getCustomerFollowups>> = emptyResult<CustomerFollowup[]>(data.followups ?? []);
-    const panoramic = formatCustomerHistory(customerResult.data, ordersResult.data, data.documents ?? [],
-      data.items ?? [], customerShareSummaries(data.shares ?? [], data.events ?? []));
+    const inquiries = Array.isArray(data.inquiries)
+      ? (data.inquiries as Record<string, unknown>[]).map(mapInquiryRow)
+      : await getCustomerInquiries(customer.id, customer.contact);
+    const panoramic = formatCustomerHistory(
+      customerResult.data,
+      ordersResult.data,
+      data.documents ?? [],
+      data.items ?? [],
+      customerShareSummaries(data.shares ?? [], data.events ?? []),
+      inquiries,
+    );
     return { customerResult, ordersResult, followupsResult, panoramic };
   }
   const customerResult = await getCustomerById(id);
@@ -545,14 +736,14 @@ export async function getCustomerWorkspace(id: string) {
 
 async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Promise<CustomerPanoramicData> {
   if (!isSupabaseConfigured()) {
-    return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [] };
+    return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [], inquiries: [] };
   }
   const supabase = getSupabaseAdminClient();
   const orderIds = orders.map((o) => o.id);
   const orderById = new Map(orders.map((o) => [o.id, o]));
   const contactKey = buildCustomerMatchKey(customer.contact);
 
-  const [matchedDocs, orderItems, sharesRaw] = await Promise.all([
+  const [matchedDocs, orderItems, sharesRaw, inquiries] = await Promise.all([
     readAllPages<TradeDocument>((from, to) => supabase.rpc("find_customer_trade_documents", { p_customer_id: customer.id }, { count: "exact" })
       .select("*").order("document_date", { ascending: false }).order("id").range(from, to))
       .catch(async error => {
@@ -576,13 +767,20 @@ async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Pr
     import("@/lib/catalog/catalogShareRepository")
       .then(mod => mod.listCatalogSharesForCustomer(customer.id, contactKey ?? ""))
       .catch(() => []),
+    getCustomerInquiries(customer.id, customer.contact).catch(() => []),
   ]);
 
-  return formatCustomerHistory(customer, orders, matchedDocs, orderItems, sharesRaw);
+  return formatCustomerHistory(customer, orders, matchedDocs, orderItems, sharesRaw, inquiries);
 }
 
-function formatCustomerHistory(customer: Customer, orders: Order[], matchedDocs: TradeDocument[], orderItems: OrderItem[],
-  sharesRaw: Awaited<ReturnType<typeof import("@/lib/catalog/catalogShareRepository").listCatalogSharesForCustomer>>): CustomerPanoramicData {
+function formatCustomerHistory(
+  customer: Customer,
+  orders: Order[],
+  matchedDocs: TradeDocument[],
+  orderItems: OrderItem[],
+  sharesRaw: Awaited<ReturnType<typeof import("@/lib/catalog/catalogShareRepository").listCatalogSharesForCustomer>>,
+  inquiries: CustomerInquiryRecord[] = [],
+): CustomerPanoramicData {
   const orderById = new Map(orders.map(o => [o.id, o]));
   const contactKey = buildCustomerMatchKey(customer.contact);
   const quoteHistory: CustomerQuoteRecord[] = [];
@@ -695,6 +893,7 @@ function formatCustomerHistory(customer: Customer, orders: Order[], matchedDocs:
     quoteHistory: quoteHistory.slice(0, 60),
     purchasedSkus,
     shareLinks,
+    inquiries,
   };
 }
 
@@ -734,8 +933,8 @@ export async function getRecentFollowedCustomers(limit = 10): Promise<DataResult
   const today = hongKongToday();
   const startDate = addDays(today, -4);
   const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase
-    .from("customers")
+  let { data, error } = await supabase
+    .from("customers_live")
     .select("*")
     .not("last_follow_date", "is", null)
     .gte("last_follow_date", startDate)
@@ -743,19 +942,33 @@ export async function getRecentFollowedCustomers(limit = 10): Promise<DataResult
     .order("last_follow_date", { ascending: false })
     .order("updated_at", { ascending: false })
     .limit(limit);
+  if (error && isMissingLiveView(error.message)) {
+    ({ data, error } = await supabase
+      .from("customers")
+      .select("*")
+      .not("last_follow_date", "is", null)
+      .gte("last_follow_date", startDate)
+      .lte("last_follow_date", today)
+      .order("last_follow_date", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(limit));
+  }
 
   if (error) return emptyResult([], error.message);
-  return emptyResult((data ?? []) as Customer[]);
+  return emptyResult(((data ?? []) as Customer[]).map((row) => hydrateCustomerLiveMetrics(row)));
 }
 
 export async function getCustomerById(id: string): Promise<DataResult<Customer | null>> {
   if (!isSupabaseConfigured()) return emptyResult(null);
 
   const supabase = getSupabaseAdminClient();
-  const { data, error } = await supabase.from("customers").select("*").eq("id", id).single();
+  let { data, error } = await supabase.from("customers_live").select("*").eq("id", id).single();
+  if (error && isMissingLiveView(error.message)) {
+    ({ data, error } = await supabase.from("customers").select("*").eq("id", id).single());
+  }
 
   if (error) return emptyResult(null, error.message);
-  return emptyResult(data as Customer);
+  return emptyResult(hydrateCustomerLiveMetrics(data as Customer));
 }
 
 export type TradeCustomerOption = {
@@ -964,17 +1177,35 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     .eq("is_refund_or_cancelled", false).eq("payment_status", "定金").order("order_date").order("id");
   const riskStates = ["部分发货", "已发货"];
 
+  const loadFollowCustomers = async () => {
+    const res = await supabase.from("customers_live")
+      .select("id,name,country,total_orders,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion,next_follow_date,repurchase_status,last_follow_result")
+      .in("follow_priority", ["优先跟进", "可跟进", "意向跟进"])
+      .order("total_sales_rmb", { ascending: false }).limit(12);
+    if (!res.error || !isMissingLiveView(res.error.message)) return res;
+    return supabase.from("customers")
+      .select("id,name,country,total_orders,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion,next_follow_date,repurchase_status,last_follow_result")
+      .in("follow_priority", ["优先跟进", "可跟进", "意向跟进"])
+      .order("total_sales_rmb", { ascending: false }).limit(12);
+  };
+  const loadDueCustomers = async () => {
+    const res = await supabase.from("customers_live")
+      .select("id,name,contact,country,total_sales_rmb,repurchase_status,next_follow_date,last_follow_date,last_follow_result,remark,follow_priority")
+      .lte("next_follow_date", dueCutoff)
+      .neq("follow_priority", "不再跟进")
+      .order("next_follow_date").order("id").limit(10);
+    if (!res.error || !isMissingLiveView(res.error.message)) return res;
+    return supabase.from("customers")
+      .select("id,name,contact,country,total_sales_rmb,repurchase_status,next_follow_date,last_follow_date,last_follow_result,remark,follow_priority")
+      .lte("next_follow_date", dueCutoff).order("next_follow_date").order("id").limit(10);
+  };
+
   const [summaryResult, customersResult, dueFollowResult, shippingRows, riskRows, otherRows] = await Promise.all([
     supabase.rpc("business_dashboard_summary", {
       p_from: period.startDate, p_to: period.endDate, p_grain: period.grain, p_today: today,
     }),
-    supabase.from("customers")
-      .select("id,name,country,total_sales_rmb,last_order_date,days_since_last_order,follow_priority,follow_suggestion,next_follow_date,repurchase_status")
-      .in("follow_priority", ["优先跟进", "可跟进", "意向跟进"])
-      .order("total_sales_rmb", { ascending: false }).limit(12),
-    supabase.from("customers")
-      .select("id,name,contact,country,total_sales_rmb,repurchase_status,next_follow_date,last_follow_date,last_follow_result,remark")
-      .lte("next_follow_date", dueCutoff).order("next_follow_date").order("id").limit(10),
+    loadFollowCustomers(),
+    loadDueCustomers(),
     shipping().limit(10),
     balanceQuery().in("shipping_status", riskStates).limit(10),
     balanceQuery().in("shipping_status", ["未发货", "备货中", "无需发货"]).limit(10),
@@ -1030,7 +1261,15 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
 
     const totalOrders = summary?.totalOrders ?? salesRows.length;
     const totalSalesRmb = summary?.totalSalesRmb ?? salesRows.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb), 0);
-    const dueFollowCustomers = (dueFollowResult.data ?? []) as DashboardData["dueFollowCustomers"];
+    const dueFollowCustomers = ((dueFollowResult.data ?? []) as Array<
+      DashboardData["dueFollowCustomers"][number] & { follow_priority?: string }
+    >)
+      .filter((c) => String(c.last_follow_result ?? "").trim() !== "不再跟进" && c.follow_priority !== "不再跟进");
+    const followCustomers = ((customersResult.data ?? []) as Array<
+      DashboardData["followCustomers"][number] & { total_orders?: number; last_follow_result?: string | null }
+    >)
+      .map((c) => hydrateCustomerLiveMetrics(c, today))
+      .filter((c) => ["优先跟进", "可跟进", "意向跟进"].includes(c.follow_priority));
     return emptyResult({
       period,
       totalSalesRmb,
@@ -1039,7 +1278,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
       averageOrderAmountRmb: totalOrders > 0 ? totalSalesRmb / totalOrders : 0,
       monthlySales: [...monthlyMap.values()].sort((a, b) => a.month.localeCompare(b.month)),
       countrySales: [...countries.values()].sort((a, b) => b.sales - a.sales),
-      followCustomers: (customersResult.data ?? []) as DashboardData["followCustomers"],
+      followCustomers,
       dueFollowCustomers,
       dueTodayCount: summary?.dueToday ?? dueFollowCustomers.filter(c => c.next_follow_date && c.next_follow_date <= today).length,
       pendingShipping: {
@@ -1087,13 +1326,19 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     id: string; name: string | null; contact: string | null; country: string | null;
     total_orders: number | null; total_sales_rmb: number | null; repurchase_status: string | null;
     repurchase_potential: string | null; follow_priority: string | null; last_order_date: string | null;
+    last_follow_result?: string | null;
   };
   let orders: DataCheckOrder[];
   let customers: DataCheckCustomer[];
   try {
     [orders, customers] = await Promise.all([
       readAllPages<DataCheckOrder>((from, to) => supabase.from("orders").select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date", { count: "exact" }).order("id").range(from, to)),
-      readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date", { count: "exact" }).order("id").range(from, to)),
+      readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers_live").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date,last_follow_result", { count: "exact" }).order("id").range(from, to))
+        .catch(async (err) => {
+          if (!isMissingLiveView(err instanceof Error ? err.message : String(err))) throw err;
+          const raw = await readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date,last_follow_result", { count: "exact" }).order("id").range(from, to));
+          return raw.map((c) => ({ ...c, follow_priority: hydrateCustomerLiveMetrics({ ...c, follow_priority: c.follow_priority ?? undefined }).follow_priority ?? c.follow_priority }));
+        }),
     ]);
   } catch (error) {
     return emptyResult(fallback, error instanceof Error ? error.message : "数据检查读取失败");

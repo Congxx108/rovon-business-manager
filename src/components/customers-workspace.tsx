@@ -27,7 +27,13 @@ import {
   tableRowClassName,
   tableShellClassName,
 } from "@/components/ui";
-import { classifyFollowDue, whatsAppHrefFromContact } from "@/lib/followups";
+import {
+  classifyFollowDue,
+  computeAverageRepurchaseCycleDays,
+  CUSTOMER_SORT_OPTIONS,
+  normalizeCustomerSort,
+  whatsAppHrefFromContact,
+} from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import type { Customer } from "@/lib/types";
 
@@ -38,6 +44,7 @@ type InitialFilters = {
   followPriority?: string;
   valueLevel?: string;
   country?: string;
+  sort?: string;
 };
 
 type FilterOptions = {
@@ -88,10 +95,13 @@ export function CustomersWorkspace({
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
   const [country, setCountry] = useState<string>(initialFilters.country ?? "");
+  const [sort, setSort] = useState<string>(normalizeCustomerSort(initialFilters.sort));
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
   const { navigate, pending } = useListNavigation();
   const visibleCustomers = allCustomers;
-  const hasFilters = Boolean(search.trim() || followPriority || valueLevel || country || stage || dueOnly);
+  const hasFilters = Boolean(
+    search.trim() || followPriority || valueLevel || country || stage || dueOnly || sort !== "sales_desc",
+  );
 
   function filterUrl(
     next: {
@@ -102,6 +112,7 @@ export function CustomersWorkspace({
       followPriority: string;
       valueLevel: string;
       country: string;
+      sort?: string;
     },
     pageNumber = 1,
   ) {
@@ -112,6 +123,8 @@ export function CustomersWorkspace({
     if (next.followPriority) params.set("followPriority", next.followPriority);
     if (next.valueLevel) params.set("valueLevel", next.valueLevel);
     if (next.country) params.set("country", next.country);
+    const activeSort = normalizeCustomerSort(next.sort ?? sort);
+    if (activeSort !== "sales_desc") params.set("sort", activeSort);
     if (pageNumber > 1) params.set("page", String(pageNumber));
     return params.size ? "/customers?" + params.toString() : "/customers";
   }
@@ -119,7 +132,7 @@ export function CustomersWorkspace({
   function selectQuickTab(nextStage: string, nextDueOnly: boolean) {
     setStage(nextStage);
     setDueOnly(nextDueOnly);
-    navigate(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country }));
+    navigate(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country, sort }));
   }
 
   function resetFilters() {
@@ -129,12 +142,23 @@ export function CustomersWorkspace({
     setFollowPriority("");
     setValueLevel("");
     setCountry("");
-    navigate(filterUrl({ stage: "", dueOnly: false, search: "", followPriority: "", valueLevel: "", country: "" }));
+    setSort("sales_desc");
+    navigate(
+      filterUrl({
+        stage: "",
+        dueOnly: false,
+        search: "",
+        followPriority: "",
+        valueLevel: "",
+        country: "",
+        sort: "sales_desc",
+      }),
+    );
   }
 
   function handleFilterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }));
+    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country, sort }));
   }
 
   const activeTab = showRecentTab
@@ -270,7 +294,7 @@ export function CustomersWorkspace({
                   name="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="客户名 / 联系方式"
+                  placeholder="客户名 / 电话 / 抬头 / 货代 / 备注"
                   className={inputClassName}
                 />
               </label>
@@ -322,7 +346,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setCountry(next);
-                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next }));
+                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next, sort }));
                   }}
                   className={inputClassName}
                 >
@@ -330,6 +354,25 @@ export function CustomersWorkspace({
                   {filterOptions.countries.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={labelClassName}>
+                排序方式
+                <select
+                  name="sort"
+                  value={sort}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSort(next);
+                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country, sort: next }));
+                  }}
+                  className={inputClassName}
+                >
+                  {CUSTOMER_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
@@ -374,6 +417,16 @@ export function CustomersWorkspace({
                   visibleCustomers.map((customer) => {
                     const isProspect = Number(customer.total_orders ?? 0) === 0;
                     const due = classifyFollowDue(customer.next_follow_date);
+                    const avgCycle = computeAverageRepurchaseCycleDays(
+                      customer.first_order_date,
+                      customer.last_order_date,
+                      customer.total_orders,
+                    );
+                    const overCycle =
+                      avgCycle != null &&
+                      customer.days_since_last_order != null &&
+                      customer.days_since_last_order > avgCycle &&
+                      customer.follow_priority !== "不再跟进";
                     return (
                       <tr data-row-id={customer.id} data-version={customer.updated_at} key={customer.id} className={`${tableRowClassName} group bg-white`}>
                         <td className={stickyLeftCellClassName}>
@@ -423,9 +476,9 @@ export function CustomersWorkspace({
                           ) : (
                             <div className="leading-snug">
                               <div className="text-slate-800">{formatDate(customer.last_order_date)}</div>
-                              <div className="mt-0.5 text-xs text-slate-400">
+                              <div className={`mt-0.5 text-xs ${overCycle ? "font-medium text-amber-700" : "text-slate-400"}`}>
                                 {customer.days_since_last_order != null
-                                  ? `距今 ${customer.days_since_last_order} 天`
+                                  ? `距今 ${customer.days_since_last_order} 天${avgCycle ? ` · 均 ${avgCycle} 天` : ""}`
                                   : `首单 ${formatDate(customer.first_order_date)}`}
                               </div>
                             </div>

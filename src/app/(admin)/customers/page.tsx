@@ -21,6 +21,7 @@ export default async function CustomersPage({
     search?: string;
     stage?: string;
     dueOnly?: string;
+    sort?: string;
     page?: string;
   }>;
 }) {
