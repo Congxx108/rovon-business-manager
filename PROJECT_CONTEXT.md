@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-17
+> 最后同步 2026-12-25
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -21,7 +21,7 @@
 | 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
 | 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/order-row-controls.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
-| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick` | `src/app/(admin)/customers/actions.ts`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/country-detection.ts` |
+| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick`、`/api/customers/[id]/crm`、`/api/customers/search`、`/api/customers/export` | `src/app/(admin)/customers/actions.ts`、`src/components/customers-workspace.tsx`、`src/components/buyer-intent-radar.tsx`、`src/components/customer-pipeline-board.tsx`、`src/components/customer-stage-control.tsx`、`src/components/customer-crm-fields.tsx`、`src/components/customer-contacts-editor.tsx`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/crm.ts`、`src/lib/country-detection.ts` |
 | 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
 
 ### 2.2 外贸单据与装柜估算（`/trade-documents`）
@@ -52,7 +52,7 @@
 ### 3.1 主要数据表
 
 - **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
-- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种字段）、`customer_followups`（追加式结构化跟进时间线）。
+- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种 + 副联系人 `secondary_contacts` + 常用货代仓 `shipping_warehouse` + 商机阶段 `pipeline_stage` / 丢单原因 `lost_reason` / 获客来源 `lead_source` / 主沟通号 `wa_channel` / 标签 `tags text[]`）、`customers_live` 动态视图（实时沉默天数、实时优先级、排除「不再跟进」、实时未结尾款/已发未结/待发单数/客均单额）、`customer_followups`（追加式结构化跟进时间线）。
 - **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
 - **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`、`catalog_inquiries`（对客展厅 `#INQ-XXXX` 选品单快照与 PI/订单状态关联）。
 
@@ -60,12 +60,16 @@
 
 - `public.refresh_customers_from_orders()`：汇总有效订单更新客户统计，保留零订单意向客户并在首单时按 `customer_key` 原地转正。
 - `public.customer_match_key(contact, name, country)`：统一匹配键（优先 `contact`，否则 `name + country`）。
-- `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力与跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`）。
+- `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力、跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`；标记「不再跟进」则优先级锁定为 `不再跟进`）以及商机阶段自洽（成单客户锁定 `已成交` 并清空 `lost_reason`）。
+- `public.customers_live` 视图与 `public.customer_list_page(jsonb, text, integer, integer)`：仅 `service_role` 可读/调用。按香港当日实时重算沉默天数与跟进优先级，聚合客户级未结尾款/已发未结/待发单数/客均单额，支撑客户列表全字段检索（含副联系人、货代仓、抬头、标签）、多维筛选（阶段/标签/来源/WA 主号/尾款风险）与 7 种排序（含 `unpaid_desc`）。
+- `public.update_customer_profile(...)` 与 `public.update_customer_crm_fields(...)`：仅 `service_role` 调用。前者支持安全修改主联系方式（改号前先将按旧键匹配的未绑定历史订单/单据/分享/询盘锚定到 `customer_id`，冲突时提示去合并）；后者原子更新商机阶段、丢单原因、获客来源、主沟通号与标签（并校验未成单客户不可手改 `已成交`）。
+- `public.advance_customer_pipeline_stage(uuid, text)` 与画册分享 / PI / `#INQ` 触发器：发专属画册或关联 `#INQ` 自动推进至 `已发画册`，建非作废 PI 自动推进至 `报价/已发PI`，只向前推进不倒退、不覆盖 `暂缓/丢单`；下单由统计刷新直接转 `已成交`。
+- `public.get_buyer_intent_radar(integer, integer)`：仅 `service_role` 调用。汇总近 72h 打开画册、点看款式、点 WA 询价或提交 `#INQ` 但尚未下新单的高意向客户，排除「不再跟进」与「暂缓/丢单」，按热度排序返回热点款号与距今小时数。
 - `public.save_order_workspace(...)` 是新建和编辑订单的入口。底层调用 `save_order_with_catalog_items()` 保存订单头、月度编号与货号明细，按需通过 `save_order_with_business_links()` 关联客户或 PI。客户统计和来源询盘关联在同一事务内提交。同一新增表单的 `submission_id` 只生成一张订单。
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
-- `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线与画册分享归并至目标主档案，合并备注与默认单据字段，删除重复档案并增量重算目标客户统计。
+- `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线、画册分享与展厅 `#INQ` 询盘归并至目标主档案，保留并去重副联系人（源主号不同时自动归档为「原合并号码」）、合并货代仓/备注/默认单据/标签并集、保留来源与 WA 主号及更高商机阶段，删除重复档案并增量重算目标客户统计。
 
 ### 3.3 媒体与存储（Cloudflare R2 + Supabase Storage）
 
@@ -131,11 +135,14 @@
 - **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`，彻底移除 `window` 自定义事件总线），校验或保存出错时原位保留全部已填字段；明细按下单号与规格录入，服务端从商品快照确认货源和品类。无货号行按 `orderProductLineOptions()` 校验启用的工厂品类和独立的尾货品类，历史行可保留原值。尾货沿用业务线 clearance，明细品类来自 registry.clearanceCategories 和商品的 clearanceCategory（缺省 handbag）。PI 缺外币汇率时需人工核价。
 - **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
 
-### 4.3 客户跟进、全景档案与去重
+### 4.3 客户跟进、商机漏斗、意图雷达与去重
 
-- **跟进时间线**。补录旧记录只增加历史。登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。长期备注由客户资料页维护。
-- **全景档案** (`/customers/[id]`)：上半区保留客户快捷操作与 3 列核心资料卡（基础/默认单据、自动统计、最新跟进状态），下半区通过 `CustomerPanoramicTabs` 收口为 4 个客户端即时切换 Tab（`跟进时间线` / `历史报价与成交价` / `历史订单` / `单据·画册·已购款号`，支持 `?tab=` URL 同步与计数徽章）。
-- **匹配与重复排查**：自动匹配规范化电话格式并优先使用显式 `customer_id`。姓名和国家只在联系方式缺失时作联合匹配。数据检查（全量分页扫描）标出疑似重复客户组，并支持选择主档案后通过 `merge_customers()` 一键事务归并。
+- **动态老化与「不再跟进」排除**：`customers_live` 视图与 `hydrateCustomerLiveMetrics()` 按香港当日实时计算沉默天数、跟进优先级与建议动作，不依赖静态列刷新；跟进结果标记「不再跟进」时自动清空到期提醒并移出工作台/客户页推荐与到期队列。已复购客户额外展示历史平均复购周期（超周期高亮提醒）。
+- **买家意图雷达**：工作台与客户管理页顶部接入 `BuyerIntentRadar`（调用 `get_buyer_intent_radar(72)`），自动浮现近 72h 打开画册、点看款号或提交 `#INQ` 但尚未下新单的高意向客户（无信号时不占位）；展厅询盘台支持一键将匿名 `#INQ` 建档为意向客户或关联已有客户，并回流至客户全景与速览抽屉。
+- **轻量商机漏斗与客户画像**：未成单意向客户沿 `新线索 → 已发画册 → 报价/已发PI → 寄样/确认细节 → 待付定金 → 已成交 / 暂缓/丢单` 推进，发画册/关联 `#INQ`/建 PI/下单由数据库触发器自动向前推进；客户管理页支持「列表 / 商机看板」双视图切换，并可维护多联系人（最多 15 条）、常用国内货代仓、获客来源、WA1–WA4 主沟通号与自定义标签（最多 12 个）用于精准筛客推新品。
+- **客户级财务与履约风控**：`customers_live` 按有效订单实时汇总每位客户的 `unpaid_balance_rmb`、`shipped_unpaid_rmb`、`shipped_unpaid_count`、`pending_ship_count` 与 `avg_order_value_rmb`，在列表快捷 Tab（「有未结尾款」）、`unpaid_desc` 排序、详情 KPI 条与速览抽屉直接预警。
+- **跟进时间线与全景档案** (`/customers/[id]`)：补录旧记录只增加历史；登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。详情页通过 `CustomerPanoramicTabs` 收口为 4 个 Tab（`跟进时间线` / `历史报价与成交价` / `历史订单` / `单据·询盘·画册·已购`，支持 `?tab=` URL 同步）。
+- **匹配、安全改号与重复排查**：自动匹配规范化电话格式并优先使用显式 `customer_id`，姓名和国家仅在联系方式缺失时联合匹配；编辑页修改主联系方式由 `update_customer_profile()` 先锚定历史关联再改键，避免订单/单据脱钩；数据检查页（全量分页扫描）标出疑似重复客户组，支持通过 `merge_customers()` 一键事务归并并完整保留副联系人、货代仓、标签与 `#INQ` 询盘。
 
 ### 4.4 工厂产品、图像管线与动销
 
