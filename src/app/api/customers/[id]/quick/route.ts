@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { invalidateDataTags } from "@/lib/cache-tags";
-import { getCustomerById, getCustomerFollowups, getCustomerInquiries, getOrdersForCustomer } from "@/lib/data";
+import { getCustomerById, getCustomerFollowups, getCustomerInquiries, getCustomerSamples, getOrdersForCustomer } from "@/lib/data";
 import {
   FOLLOWUP_ACTION_TYPES,
   FOLLOWUP_CHANNELS,
@@ -35,7 +35,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     const customer = custRes.data;
     const supabase = getSupabaseAdminClient();
 
-    const [ordersRes, followupsRes, docsRes, recentInquiries] = await Promise.all([
+    const [ordersRes, followupsRes, docsRes, recentInquiries, recentSamples, shareRes] = await Promise.all([
       getOrdersForCustomer(customer, 5),
       getCustomerFollowups(customer.id),
       supabase
@@ -45,6 +45,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         .order("document_date", { ascending: false })
         .limit(5),
       getCustomerInquiries(customer.id, customer.contact, 5),
+      getCustomerSamples(customer.id, 3),
+      supabase
+        .from("catalog_share_links")
+        .select("id, token, short_code, title")
+        .eq("customer_id", customer.id)
+        .is("published_preset_id", null)
+        .is("revoked_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1),
     ]);
 
     const recentDocs = (docsRes.data ?? []).map((doc) => ({
@@ -57,6 +66,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       currency: String((doc.data as { currency?: string } | null)?.currency || ""),
     }));
 
+    const latestShareRow = (shareRes.data ?? [])[0] as
+      | { id: string; token: string; short_code: string; title: string }
+      | undefined;
+
     return NextResponse.json(
       {
         customer,
@@ -64,6 +77,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         recentFollowups: (followupsRes.data ?? []).slice(0, 6),
         recentDocs,
         recentInquiries,
+        recentSamples,
+        latestShare: latestShareRow
+          ? {
+              id: latestShareRow.id,
+              token: latestShareRow.token,
+              shortCode: latestShareRow.short_code,
+              title: latestShareRow.title,
+            }
+          : null,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

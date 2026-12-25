@@ -2,7 +2,7 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
-## 2026-12-25 — 客户管理体系全面升级（第一步 + 第二步）
+## 2026-12-25 — 客户管理体系全面升级（第一至三步全部落地）
 
 - **第一步：动态跟进引擎、多联系人/货代仓与 `#INQ` 双向打通（`20261225090000_crm_step1_live_metrics_contacts_inquiries.sql`）**
   - 新增 `public.customers_live` 视图与实时计算函数：按香港当日动态重算沉默天数与跟进优先级；标记「不再跟进」时自动清空到期提醒并移出工作台/客户页推荐队列；已复购客户展示历史平均复购周期并在超周期时提示。
@@ -13,7 +13,12 @@
   - **轻量商机漏斗与看板**：新增 `pipeline_stage`（`新线索 → 已发画册 → 报价/已发PI → 寄样/确认细节 → 待付定金 → 已成交 / 暂缓/丢单`）与 `lost_reason`；发专属画册/关联 `#INQ`/建 PI/下单由数据库触发器只向前自动推进；客户管理页支持「列表 / 商机看板」切换，详情页与速览抽屉支持 1 键改阶段（`PATCH /api/customers/[id]/crm`）。
   - **客户画像与定向筛客**：新增 `tags text[]`（GIN 索引，常用外贸箱包标签一键点选 + 自定义）、`lead_source` 与 `wa_channel`（WA1–WA4），支持列表多维筛选、全文搜索、CSV 导出与重复客户合并保留。
   - **客户级财务与履约风控**：`customers_live` 实时汇总 `unpaid_balance_rmb`、`shipped_unpaid_rmb`、`shipped_unpaid_count`、`pending_ship_count` 与 `avg_order_value_rmb`，客户列表新增「有未结尾款」Tab 与「按未结尾款最高」排序，行内、详情页与速览抽屉同步预警。
-- **验证**：新增 `test:crm-step1` 与 `test:crm-step2` PGlite 真实迁移及应用层回归测试，全量核心测试、`tsc --noEmit`、`eslint` 与 `next build` 均通过。
+- **第三步：全景活动时间轴、轻量样品/打样追踪、WhatsApp 聊天粘贴解析与多语种话术模板（`20261225150000_crm_step3_samples_and_timeline.sql`）**
+  - **统一全景活动时间轴**：扩展 `customer_workspace()` 单 RTT 返回 `samples` 与 `payments`，新增纯函数 `buildCustomerActivityTimeline()`，将人工跟进、画册浏览、`#INQ` 选品单、外贸单据（PI/CI/PL）、成交订单、分笔收款、发货与样品记录无冗余归并到客户详情「全景活动轴」，支持按分类一键筛选。
+  - **轻量化样品 / OEM 打样追踪**：新增 `public.customer_samples` 表（RLS 仅 `service_role`）、`/api/customers/[id]/samples` CRUD 接口、`save_customer_sample()` 原子 RPC 与客户详情「样品与打样」独立 Tab；独立管理现货样/OEM打样/色卡且不污染大货订单营收统计，新建活跃样品自动推进商机至 `寄样/确认细节`，状态进入 `已寄出` 时自动设定 7–10 天回访提醒（不覆盖更早提醒、不激活「不再跟进」客户），客户合并同步迁移样品记录。
+  - **WhatsApp 聊天粘贴一键建档 / 记跟进**：增强 `parseCustomerTextDeterministic()` 与 `/api/ai/parse-text`（无 AI Key 时纯规则稳定可用，配置 Key 时自动 AI 增强），支持自动剥离 WhatsApp 聊天时间戳与发送人头，在「新增意向客户」与「全景活动轴」一键提取姓名、号码、国家、款号、商机阶段、建议下次提醒日与中文沟通摘要。
+  - **多语种 WhatsApp 跟进话术模板**：新增 `src/lib/wa-templates.ts` 与 `WaTemplatePicker` 组件（接入客户详情页头与速览抽屉），按客户国家自动推荐 `EN / FR / ES / AR`（含阿语 RTL），覆盖发画册、看完画册跟进、PI 催确认、寄样回访、催尾款、老客复购 6 大场景，自动注入画册链接、常看款号、PI 单号、样品单号与未结余额，支持微调、一键复制与 `wa.me` 直发。
+- **验证**：新增 `test:crm-step1`、`test:crm-step2` 与 `test:crm-step3` PGlite 真实迁移及应用层回归测试，全量核心测试、`tsc --noEmit`、`eslint` 与 `next build` 均通过。
 
 ## 2026-12-25 — 外贸单据左右分屏实时预览、纯只读 PDF 预览与多卖方抬头（无数据库迁移）
 

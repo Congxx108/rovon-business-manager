@@ -131,3 +131,32 @@ export type CustomerFollowup = {
   next_follow_date: string | null;
   created_at: string;
 };
+
+export type CustomerSampleType = "现货样" | "OEM打样" | "色卡/配件";
+export type CustomerSampleFeeStatus = "免费样" | "待收样费" | "已收样费" | "已抵扣货款";
+export type CustomerSampleStatus =
+  | "准备中"
+  | "已寄出"
+  | "客户已收"
+  | "确认满意"
+  | "需修改"
+  | "已取消";
+
+export type CustomerSample = {
+  id: string;
+  customer_id: string;
+  sample_type: CustomerSampleType;
+  sku_summary: string;
+  quantity: number;
+  sample_fee_rmb: number;
+  fee_status: CustomerSampleFeeStatus;
+  status: CustomerSampleStatus;
+  courier: string | null;
+  tracking_no: string | null;
+  shipped_date: string | null;
+  received_date: string | null;
+  linked_pi_id: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};

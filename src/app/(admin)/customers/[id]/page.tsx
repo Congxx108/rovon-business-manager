@@ -6,7 +6,9 @@ import {
   CustomerPanoramicTabs,
   type CustomerPanoramicTabKey,
 } from "@/components/customer-panoramic-tabs";
+import { CustomerSamplesPanel } from "@/components/customer-samples-panel";
 import { CustomerStageControl } from "@/components/customer-stage-control";
+import { WaTemplatePicker } from "@/components/wa-template-picker";
 import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { CopyInlineButton, OrderDocsCell } from "@/components/order-row-controls";
 import { CustomerReturnLink } from "@/components/list-position";
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui";
 import { getCustomerWorkspace } from "@/lib/data";
 import { summarizeCustomerFinancialRisk } from "@/lib/crm";
+import { buildCustomerActivityTimeline } from "@/lib/crm-timeline";
 import {
   classifyFollowDue,
   computeAverageRepurchaseCycleDays,
@@ -39,7 +42,7 @@ import { readTradeDocsForOrders } from "@/lib/trade-documents/server";
 export const dynamic = "force-dynamic";
 
 function resolveInitialTab(tab?: string): CustomerPanoramicTabKey {
-  if (tab === "quotes" || tab === "orders" || tab === "assets") return tab;
+  if (tab === "samples" || tab === "quotes" || tab === "orders" || tab === "assets") return tab;
   return "timeline";
 }
 
@@ -95,11 +98,33 @@ export default async function CustomerDetailPage({
     customer.follow_priority !== "不再跟进";
   const initialTab = followupSaved ? "timeline" : resolveInitialTab(tab);
 
+  const timelineEvents = buildCustomerActivityTimeline({
+    followups: followupsResult.data,
+    shares: panoramic.shareLinks,
+    inquiries: panoramic.inquiries,
+    documents: panoramic.tradeDocuments,
+    orders: ordersResult.data,
+    payments: panoramic.payments,
+    samples: panoramic.samples,
+  });
+
+  const latestShare = panoramic.shareLinks[0] ?? null;
+  const latestPi = panoramic.tradeDocuments.find((d) => d.document_type === "pi" && d.status !== "void") ?? null;
+  const latestSample = panoramic.samples.find((s) => s.status !== "已取消") ?? null;
+  const hasActiveSamples = panoramic.samples.some((s) =>
+    s.status === "准备中" || s.status === "已寄出" || s.status === "客户已收" || s.status === "需修改",
+  );
+  const piOptions = panoramic.tradeDocuments
+    .filter((d) => d.document_type === "pi" && d.status !== "void")
+    .slice(0, 15)
+    .map((d) => ({ id: d.id, document_no: d.document_no, document_date: d.document_date }));
+
   const timelinePanel = (
     <CustomerFollowupPanel
       embedded
       customerId={customer.id}
       followups={followupsResult.data}
+      timelineEvents={timelineEvents}
       tableMissing={followupsResult.tableMissing}
       legacySummary={{
         lastFollowDate: customer.last_follow_date,
@@ -107,6 +132,14 @@ export default async function CustomerDetailPage({
         nextFollowDate: customer.next_follow_date,
         remark: customer.remark,
       }}
+    />
+  );
+
+  const samplesPanel = (
+    <CustomerSamplesPanel
+      customerId={customer.id}
+      initialSamples={panoramic.samples}
+      piOptions={piOptions}
     />
   );
 
@@ -599,6 +632,20 @@ export default async function CustomerDetailPage({
                 制作客户画册
               </Button>
             ) : null}
+            <WaTemplatePicker
+              contact={customer.contact}
+              context={{
+                customerName: customer.name,
+                country: customer.country,
+                shareToken: latestShare?.token ?? null,
+                waChannel: customer.wa_channel ?? null,
+                hotSkus: latestShare?.topClickedSkus.map((x) => x.sku) ?? [],
+                piNo: latestPi?.document_no ?? null,
+                sampleSku: latestSample?.sku_summary ?? null,
+                trackingNo: latestSample?.tracking_no ?? null,
+                unpaidRmb: risk.unpaidBalanceRmb,
+              }}
+            />
             {waHref ? (
               <a
                 href={waHref}
@@ -859,7 +906,8 @@ export default async function CustomerDetailPage({
       <CustomerPanoramicTabs
         initialTab={initialTab}
         counts={{
-          followups: followupsResult.data.length,
+          timeline: timelineEvents.length,
+          samples: panoramic.samples.length,
           quotes: panoramic.quoteHistory.length,
           orders: ordersResult.data.length,
           assets:
@@ -869,7 +917,9 @@ export default async function CustomerDetailPage({
             panoramic.purchasedSkus.length,
         }}
         followDueStatus={due.status}
+        hasActiveSamples={hasActiveSamples}
         timelinePanel={timelinePanel}
+        samplesPanel={samplesPanel}
         quotesPanel={quotesPanel}
         ordersPanel={ordersPanel}
         assetsPanel={assetsPanel}

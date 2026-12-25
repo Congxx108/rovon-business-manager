@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { Loader2, MessageSquarePlus, Send } from "lucide-react";
 import { CustomerStageControl } from "@/components/customer-stage-control";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
+import { WaTemplatePicker } from "@/components/wa-template-picker";
 import { Badge, Button, inputClassName, textareaClassName } from "@/components/ui";
 import { summarizeCustomerFinancialRisk } from "@/lib/crm";
+import { sampleStatusTone } from "@/lib/crm-timeline";
 import {
   classifyFollowDue,
   FOLLOWUP_ACTION_TYPES,
@@ -17,7 +19,7 @@ import {
   whatsAppHrefFromContact,
 } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
-import type { Customer, CustomerFollowup, Order } from "@/lib/types";
+import type { Customer, CustomerFollowup, CustomerSample, Order } from "@/lib/types";
 import type { CustomerInquiryRecord } from "@/lib/data";
 
 type QuickDoc = {
@@ -36,6 +38,8 @@ type QuickPayload = {
   recentFollowups: CustomerFollowup[];
   recentDocs: QuickDoc[];
   recentInquiries?: CustomerInquiryRecord[];
+  recentSamples?: CustomerSample[];
+  latestShare?: { id: string; token: string; shortCode: string; title: string } | null;
 };
 
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -129,6 +133,9 @@ export function CustomerQuickDrawer({
   const waHref = customer ? whatsAppHrefFromContact(customer.contact) : null;
   const secondaryContacts = customer ? normalizeSecondaryContacts(customer.secondary_contacts) : [];
   const recentInquiries = data?.recentInquiries ?? [];
+  const recentSamples = data?.recentSamples ?? [];
+  const latestPi = (data?.recentDocs ?? []).find((d) => d.document_type === "pi" && d.status !== "void") ?? null;
+  const latestSample = recentSamples.find((s) => s.status !== "已取消") ?? null;
   const risk = customer ? summarizeCustomerFinancialRisk(customer) : null;
 
   return (
@@ -333,6 +340,49 @@ export function CustomerQuickDrawer({
               </p>
             ) : null}
           </div>
+
+          {/* Multi-language WhatsApp Quick Templates */}
+          <WaTemplatePicker
+            mode="inline"
+            contact={customer.contact}
+            context={{
+              customerName: customer.name,
+              country: customer.country,
+              shareToken: data?.latestShare?.token ?? null,
+              waChannel: customer.wa_channel ?? null,
+              piNo: latestPi?.document_no ?? null,
+              sampleSku: latestSample?.sku_summary ?? null,
+              trackingNo: latestSample?.tracking_no ?? null,
+              unpaidRmb: risk?.unpaidBalanceRmb ?? 0,
+            }}
+          />
+
+          {/* Recent Samples */}
+          {recentSamples.length > 0 ? (
+            <section>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">最近样品 / 打样</h3>
+                <Link href={`/customers/${customer.id}?tab=samples`} className="text-[11px] font-semibold text-blue-700 hover:underline">
+                  管理样品 →
+                </Link>
+              </div>
+              <div className="mt-2 space-y-1.5">
+                {recentSamples.map((sp) => (
+                  <div key={sp.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold text-slate-900">{sp.sku_summary}</span>
+                      <Badge tone={sampleStatusTone(sp.status)}>{sp.status}</Badge>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {sp.sample_type} · {sp.quantity} 件
+                      {sp.tracking_no ? ` · 单号 ${sp.tracking_no}` : ""}
+                      {sp.shipped_date ? ` · 寄出 ${formatDate(sp.shipped_date)}` : ""}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           {/* Inline Quick Follow-Up Form */}
           <form onSubmit={handleAddFollowup} className="space-y-2.5 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">

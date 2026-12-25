@@ -12,7 +12,7 @@ import {
   type CustomerQuoteRecord,
 } from "@/lib/followups";
 import { resolveEffectivePipelineStage, type BuyerIntentSignal } from "@/lib/crm";
-import type { Customer, CustomerFollowup, Order, OrderItem, OrderPayment } from "@/lib/types";
+import type { Customer, CustomerFollowup, CustomerSample, Order, OrderItem, OrderPayment } from "@/lib/types";
 import type { TradeDocument } from "@/lib/trade-documents/model";
 
 export type DataResult<T> = {
@@ -765,7 +765,29 @@ export type CustomerPanoramicData = {
   purchasedSkus: CustomerPurchasedSku[];
   shareLinks: CustomerShareRecord[];
   inquiries: CustomerInquiryRecord[];
+  samples: CustomerSample[];
+  payments: OrderPayment[];
 };
+
+function isMissingSampleTableError(message?: string | null): boolean {
+  return Boolean(message && /customer_samples.*does not exist|schema cache|relation.*customer_samples/i.test(message));
+}
+
+export async function getCustomerSamples(customerId: string, limit = 50): Promise<CustomerSample[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("customer_samples")
+    .select("*")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (isMissingSampleTableError(error.message)) return [];
+    return [];
+  }
+  return (data ?? []) as CustomerSample[];
+}
 
 function mapInquiryRow(row: Record<string, unknown>): CustomerInquiryRecord {
   const rawStatus = String(row.status ?? "new");
@@ -859,6 +881,12 @@ export async function getCustomerWorkspace(id: string) {
     const inquiries = Array.isArray(data.inquiries)
       ? (data.inquiries as Record<string, unknown>[]).map(mapInquiryRow)
       : await getCustomerInquiries(customer.id, customer.contact);
+    const samples: CustomerSample[] = Array.isArray(data.samples)
+      ? (data.samples as CustomerSample[])
+      : await getCustomerSamples(customer.id);
+    const payments: OrderPayment[] = Array.isArray(data.payments)
+      ? (data.payments as OrderPayment[])
+      : [];
     const panoramic = formatCustomerHistory(
       customerResult.data,
       ordersResult.data,
@@ -866,6 +894,8 @@ export async function getCustomerWorkspace(id: string) {
       data.items ?? [],
       customerShareSummaries(data.shares ?? [], data.events ?? []),
       inquiries,
+      samples,
+      payments,
     );
     return { customerResult, ordersResult, followupsResult, panoramic };
   }
@@ -880,14 +910,14 @@ export async function getCustomerWorkspace(id: string) {
 
 async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Promise<CustomerPanoramicData> {
   if (!isSupabaseConfigured()) {
-    return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [], inquiries: [] };
+    return { tradeDocuments: [], quoteHistory: [], purchasedSkus: [], shareLinks: [], inquiries: [], samples: [], payments: [] };
   }
   const supabase = getSupabaseAdminClient();
   const orderIds = orders.map((o) => o.id);
   const orderById = new Map(orders.map((o) => [o.id, o]));
   const contactKey = buildCustomerMatchKey(customer.contact);
 
-  const [matchedDocs, orderItems, sharesRaw, inquiries] = await Promise.all([
+  const [matchedDocs, orderItems, sharesRaw, inquiries, samples, payments] = await Promise.all([
     readAllPages<TradeDocument>((from, to) => supabase.rpc("find_customer_trade_documents", { p_customer_id: customer.id }, { count: "exact" })
       .select("*").order("document_date", { ascending: false }).order("id").range(from, to))
       .catch(async error => {
@@ -912,9 +942,19 @@ async function getCustomerPanoramicData(customer: Customer, orders: Order[]): Pr
       .then(mod => mod.listCatalogSharesForCustomer(customer.id, contactKey ?? ""))
       .catch(() => []),
     getCustomerInquiries(customer.id, customer.contact).catch(() => []),
+    getCustomerSamples(customer.id).catch(() => []),
+    orderIds.length > 0
+      ? supabase
+          .from("order_payments")
+          .select("*")
+          .in("order_id", orderIds.slice(0, 50))
+          .order("payment_date", { ascending: false })
+          .limit(100)
+          .then((res) => ((res.data ?? []) as OrderPayment[]), () => [] as OrderPayment[])
+      : Promise.resolve([] as OrderPayment[]),
   ]);
 
-  return formatCustomerHistory(customer, orders, matchedDocs, orderItems, sharesRaw, inquiries);
+  return formatCustomerHistory(customer, orders, matchedDocs, orderItems, sharesRaw, inquiries, samples, payments);
 }
 
 function formatCustomerHistory(
@@ -924,6 +964,8 @@ function formatCustomerHistory(
   orderItems: OrderItem[],
   sharesRaw: Awaited<ReturnType<typeof import("@/lib/catalog/catalogShareRepository").listCatalogSharesForCustomer>>,
   inquiries: CustomerInquiryRecord[] = [],
+  samples: CustomerSample[] = [],
+  payments: OrderPayment[] = [],
 ): CustomerPanoramicData {
   const orderById = new Map(orders.map(o => [o.id, o]));
   const contactKey = buildCustomerMatchKey(customer.contact);
@@ -1038,6 +1080,8 @@ function formatCustomerHistory(
     purchasedSkus,
     shareLinks,
     inquiries,
+    samples,
+    payments,
   };
 }
 

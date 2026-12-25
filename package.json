@@ -34,7 +34,8 @@
     "test:workflows": "node scripts/test-workflows.mjs",
     "test:p3-loop": "node scripts/test-p3-loop.mjs",
     "test:crm-step1": "node scripts/test-crm-step1.mjs",
-    "test:crm-step2": "node scripts/test-crm-step2.mjs"
+    "test:crm-step2": "node scripts/test-crm-step2.mjs",
+    "test:crm-step3": "node scripts/test-crm-step3.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",

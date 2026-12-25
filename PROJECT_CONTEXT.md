@@ -21,7 +21,7 @@
 | 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
 | 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/order-row-controls.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
 | 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/components/text-parse-helper.tsx` |
-| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick`、`/api/customers/[id]/crm`、`/api/customers/search`、`/api/customers/export` | `src/app/(admin)/customers/actions.ts`、`src/components/customers-workspace.tsx`、`src/components/buyer-intent-radar.tsx`、`src/components/customer-pipeline-board.tsx`、`src/components/customer-stage-control.tsx`、`src/components/customer-crm-fields.tsx`、`src/components/customer-contacts-editor.tsx`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/crm.ts`、`src/lib/country-detection.ts` |
+| 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick`、`/api/customers/[id]/crm`、`/api/customers/[id]/samples*`、`/api/customers/search`、`/api/customers/export` | `src/app/(admin)/customers/actions.ts`、`src/components/customers-workspace.tsx`、`src/components/buyer-intent-radar.tsx`、`src/components/customer-pipeline-board.tsx`、`src/components/customer-stage-control.tsx`、`src/components/customer-crm-fields.tsx`、`src/components/customer-contacts-editor.tsx`、`src/components/customer-samples-panel.tsx`、`src/components/wa-template-picker.tsx`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/crm.ts`、`src/lib/crm-timeline.ts`、`src/lib/wa-templates.ts`、`src/lib/country-detection.ts` |
 | 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
 
 ### 2.2 外贸单据与装柜估算（`/trade-documents`）
@@ -52,7 +52,7 @@
 ### 3.1 主要数据表
 
 - **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
-- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种 + 副联系人 `secondary_contacts` + 常用货代仓 `shipping_warehouse` + 商机阶段 `pipeline_stage` / 丢单原因 `lost_reason` / 获客来源 `lead_source` / 主沟通号 `wa_channel` / 标签 `tags text[]`）、`customers_live` 动态视图（实时沉默天数、实时优先级、排除「不再跟进」、实时未结尾款/已发未结/待发单数/客均单额）、`customer_followups`（追加式结构化跟进时间线）。
+- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种 + 副联系人 `secondary_contacts` + 常用货代仓 `shipping_warehouse` + 商机阶段 `pipeline_stage` / 丢单原因 `lost_reason` / 获客来源 `lead_source` / 主沟通号 `wa_channel` / 标签 `tags text[]`）、`customers_live` 动态视图（实时沉默天数、实时优先级、排除「不再跟进」、实时未结尾款/已发未结/待发单数/客均单额）、`customer_followups`（追加式结构化跟进时间线）、`customer_samples`（轻量现货样/OEM打样/色卡追踪表，独立于大货订单营收统计）。
 - **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
 - **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`、`catalog_inquiries`（对客展厅 `#INQ-XXXX` 选品单快照与 PI/订单状态关联）。
 
@@ -63,13 +63,14 @@
 - `public.set_customer_derived_fields()`：计算复购状态、客户价值等级、复购潜力、跟进优先级（`total_orders = 0` 归为 `意向未成单` / `意向跟进`；标记「不再跟进」则优先级锁定为 `不再跟进`）以及商机阶段自洽（成单客户锁定 `已成交` 并清空 `lost_reason`）。
 - `public.customers_live` 视图与 `public.customer_list_page(jsonb, text, integer, integer)`：仅 `service_role` 可读/调用。按香港当日实时重算沉默天数与跟进优先级，聚合客户级未结尾款/已发未结/待发单数/客均单额，支撑客户列表全字段检索（含副联系人、货代仓、抬头、标签）、多维筛选（阶段/标签/来源/WA 主号/尾款风险）与 7 种排序（含 `unpaid_desc`）。
 - `public.update_customer_profile(...)` 与 `public.update_customer_crm_fields(...)`：仅 `service_role` 调用。前者支持安全修改主联系方式（改号前先将按旧键匹配的未绑定历史订单/单据/分享/询盘锚定到 `customer_id`，冲突时提示去合并）；后者原子更新商机阶段、丢单原因、获客来源、主沟通号与标签（并校验未成单客户不可手改 `已成交`）。
-- `public.advance_customer_pipeline_stage(uuid, text)` 与画册分享 / PI / `#INQ` 触发器：发专属画册或关联 `#INQ` 自动推进至 `已发画册`，建非作废 PI 自动推进至 `报价/已发PI`，只向前推进不倒退、不覆盖 `暂缓/丢单`；下单由统计刷新直接转 `已成交`。
+- `public.advance_customer_pipeline_stage(uuid, text)` 与画册分享 / PI / `#INQ` / 样品触发器：发专属画册或关联 `#INQ` 自动推进至 `已发画册`，建非作废 PI 自动推进至 `报价/已发PI`，新建活跃样品记录自动推进至 `寄样/确认细节`，只向前推进不倒退、不覆盖 `暂缓/丢单`；下单由统计刷新直接转 `已成交`。
+- `public.save_customer_sample(...)`：仅 `service_role` 调用。事务内创建或更新 `customer_samples`；样品状态首次进入 `已寄出` 时按配置（默认 7 天）自动为客户设置 `next_follow_date`（不覆盖更早的已有提醒，且忽略「不再跟进」客户）。
 - `public.get_buyer_intent_radar(integer, integer)`：仅 `service_role` 调用。汇总近 72h 打开画册、点看款式、点 WA 询价或提交 `#INQ` 但尚未下新单的高意向客户，排除「不再跟进」与「暂缓/丢单」，按热度排序返回热点款号与距今小时数。
 - `public.save_order_workspace(...)` 是新建和编辑订单的入口。底层调用 `save_order_with_catalog_items()` 保存订单头、月度编号与货号明细，按需通过 `save_order_with_business_links()` 关联客户或 PI。客户统计和来源询盘关联在同一事务内提交。同一新增表单的 `submission_id` 只生成一张订单。
 - `public.apply_factory_sku_plan(...)`：事务内应用存量货号补号计划。
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
-- `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线、画册分享与展厅 `#INQ` 询盘归并至目标主档案，保留并去重副联系人（源主号不同时自动归档为「原合并号码」）、合并货代仓/备注/默认单据/标签并集、保留来源与 WA 主号及更高商机阶段，删除重复档案并增量重算目标客户统计。
+- `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线、画册分享、展厅 `#INQ` 询盘与样品记录 `customer_samples` 归并至目标主档案，保留并去重副联系人（源主号不同时自动归档为「原合并号码」）、合并货代仓/备注/默认单据/标签并集、保留来源与 WA 主号及更高商机阶段，删除重复档案并增量重算目标客户统计。
 
 ### 3.3 媒体与存储（Cloudflare R2 + Supabase Storage）
 
@@ -117,6 +118,7 @@
 34. `20261219003158_order_line_pricing_and_source.sql` — order_items 追加可空的 business_line、manual_code、item_description、unit_price_rmb。单价为空时以原始行总额为准。save_order_with_catalog_items 在原事务内写入这些字段，保护新明细不被汇总 CSV 覆盖，不回填旧行。
 35. `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql` — 客户表追加 `secondary_contacts` 与 `shipping_warehouse`，新增 `customers_live` 动态视图（按香港当日实时计算沉默天数与跟进优先级，排除「不再跟进」）、`customer_list_page`（全字段搜索与多维排序）与 `update_customer_profile`（修改主联系方式前自动锚定历史订单/单据/分享/询盘归属），扩展 `customer_workspace` 返回关联 `#INQ` 展厅询盘并升级 `merge_customers` 保留副联系人与货代仓。
 36. `20261225120000_crm_step2_pipeline_radar_tags_risk.sql` — 客户表追加 `pipeline_stage`、`lost_reason`、`lead_source`、`wa_channel`、`tags`（`text[]` + GIN 索引），新增画册分享/PI/`#INQ`/订单四路只向前自动推进商机阶段触发器；扩展 `customers_live` 动态聚合客户级未结尾款/已发未结/待发货单数/客均订单额；新增 `get_buyer_intent_radar()`（近 72h 画册浏览与 `#INQ` 高意向买家雷达）与 `update_customer_crm_fields()` 原子更新 RPC；同步升级 `get_customer_overview_stats`、`customer_list_page` 与 `merge_customers`。
+37. `20261225150000_crm_step3_samples_and_timeline.sql` — 新增 `public.customer_samples` 轻量化样品/OEM打样追踪表（启用 RLS 仅 `service_role` 可读写）、活跃样品自动推进 `寄样/确认细节` 触发器与 `save_customer_sample()` 原子 RPC（寄出自动设定 7–10 天回访提醒，不覆盖更早提醒、不激活「不再跟进」客户）；扩展 `customer_workspace(uuid)` 单 RTT 返回 `samples` 与 `payments` 供全景活动时间轴归并；升级 `merge_customers()` 同步迁移样品记录。
 
 ## 4. 核心业务计算口径
 
@@ -141,7 +143,7 @@
 - **买家意图雷达**：工作台与客户管理页顶部接入 `BuyerIntentRadar`（调用 `get_buyer_intent_radar(72)`），自动浮现近 72h 打开画册、点看款号或提交 `#INQ` 但尚未下新单的高意向客户（无信号时不占位）；展厅询盘台支持一键将匿名 `#INQ` 建档为意向客户或关联已有客户，并回流至客户全景与速览抽屉。
 - **轻量商机漏斗与客户画像**：未成单意向客户沿 `新线索 → 已发画册 → 报价/已发PI → 寄样/确认细节 → 待付定金 → 已成交 / 暂缓/丢单` 推进，发画册/关联 `#INQ`/建 PI/下单由数据库触发器自动向前推进；客户管理页支持「列表 / 商机看板」双视图切换，并可维护多联系人（最多 15 条）、常用国内货代仓、获客来源、WA1–WA4 主沟通号与自定义标签（最多 12 个）用于精准筛客推新品。
 - **客户级财务与履约风控**：`customers_live` 按有效订单实时汇总每位客户的 `unpaid_balance_rmb`、`shipped_unpaid_rmb`、`shipped_unpaid_count`、`pending_ship_count` 与 `avg_order_value_rmb`，在列表快捷 Tab（「有未结尾款」）、`unpaid_desc` 排序、详情 KPI 条与速览抽屉直接预警。
-- **跟进时间线与全景档案** (`/customers/[id]`)：补录旧记录只增加历史；登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。详情页通过 `CustomerPanoramicTabs` 收口为 4 个 Tab（`跟进时间线` / `历史报价与成交价` / `历史订单` / `单据·询盘·画册·已购`，支持 `?tab=` URL 同步）。
+- **全景活动时间轴、样品追踪与高效发客** (`/customers/[id]` & `CustomerQuickDrawer`)：补录旧记录只增加历史；登记最新跟进时可另设或取消下次提醒，日期留空保留现有提醒。详情页通过 `CustomerPanoramicTabs` 收口为 5 个 Tab（`全景活动轴` / `样品与打样` / `历史报价与成交价` / `历史订单` / `单据·询盘·画册·已购`，支持 `?tab=` URL 同步）。`buildCustomerActivityTimeline()` 在应用层无冗余地将人工跟进、画册浏览、`#INQ` 询盘、外贸单据、订单、收款流水、发货与样品记录合并为可分类筛选的统一时间流；`CustomerSamplesPanel` 独立追踪现货样/OEM打样/色卡并在寄出时自动设定 7–10 天回访提醒；`WaTemplatePicker` 按客户国家自动推荐 `EN/FR/ES/AR` 语种并注入画册链接、PI 号、样品单号与尾款生成一键 WhatsApp 话术；新建意向客户与追加跟进内置「粘贴 WhatsApp 聊天一键解析」（复用 `/api/ai/parse-text`，无 AI Key 时按确定性规则稳定提取）。
 - **匹配、安全改号与重复排查**：自动匹配规范化电话格式并优先使用显式 `customer_id`，姓名和国家仅在联系方式缺失时联合匹配；编辑页修改主联系方式由 `update_customer_profile()` 先锚定历史关联再改键，避免订单/单据脱钩；数据检查页（全量分页扫描）标出疑似重复客户组，支持通过 `merge_customers()` 一键事务归并并完整保留副联系人、货代仓、标签与 `#INQ` 询盘。
 
 ### 4.4 工厂产品、图像管线与动销
@@ -175,6 +177,7 @@
 - `test:p3-loop` — 访问限次、批量建款与重试、订单防重复提交与事务回滚、客户全景、销售榜外商品、多规格去重及函数权限。
 - `test:crm-step1` — 客户动态沉默天数与实时优先级老化、「不再跟进」自动排除、主联系方式安全改号并锚定历史订单、副联系人与货代仓保存/合并/全字段检索、多维排序以及客户全景 `#INQ` 询盘联动。
 - `test:crm-step2` — 商机阶段只向前自动推进触发器（画册分享/PI/`#INQ`/订单）、近 72h 买家意图雷达聚合与排除规则、客户级未结尾款/已发未结/待发货风控指标、标签/来源/WA 沟通号筛选与合并保留。
+- `test:crm-step3` — 样品/打样生命周期、寄出自动推进 `寄样/确认细节` 与 7–10 天回访提醒（不覆盖更早提醒、不激活「不再跟进」、不降级已成交客户）、`customer_workspace` 单 RTT 返回 `samples` + `payments`、`merge_customers` 同步迁移样品，以及应用层全景时间轴归并、`EN/FR/ES/AR` WhatsApp 话术渲染与 WhatsApp 聊天粘贴解析。
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:r2-storage` — Cloudflare R2 AWS SigV4 上传/HEAD/删除、双读校验、画册直连 CDN stem 映射、后台 `_t.jpg` 缩略图改写与删除联动。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。

@@ -8,7 +8,7 @@
 - **商品与获客** (`/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`)：维护工厂产品库（`businessLine = 'factory'`）、尾货专区（`businessLine = 'clearance'`，极速批量传图、独立流水号）、在线画册与防扩散分享、展厅回流询盘（`#INQ-XXXX` 一键转 PI / 录订单），以及产品结构、款号动销与高询盘低转化预警。工厂款与尾货共用统一 `/c/[token]` 四语移动端在线展厅与 WhatsApp 选品车。[操作说明](docs/PRODUCT_CATALOG.md)
 - **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、订单右侧速览抽屉、[按货号或看图批量录单](docs/PRODUCT_CATALOG.md#订单与单据选款)、工厂与尾货混单、单价或整批计价、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
 - **外贸单据与装柜估算** (`/trade-documents`、`/trade-documents/calculator`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、支持从展厅 `#INQ` 询盘一键带入、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器。[单据规范](docs/TRADE_DOCUMENTS.md)
-- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正）；具备动态沉默天数与实时跟进优先级（自动排除「不再跟进」）、近 72h 买家意图雷达、列表/商机看板双视图（发画册/建 PI/下单自动向前推进）、多联系人与常用货代仓、标签/获客来源/WA1–WA4 主号定向筛选、客户级尾款与待发风控预警、展厅 `#INQ` 询盘双向关联、速览抽屉（列表内直接跟进/改阶段）与全景档案。
+- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正，支持粘贴 WhatsApp 聊天一键建档/记跟进）；具备动态沉默天数与实时跟进优先级（自动排除「不再跟进」）、近 72h 买家意图雷达、列表/商机看板双视图（发画册/建 PI/寄样/下单自动向前推进）、多联系人与常用货代仓、标签/获客来源/WA1–WA4 主号定向筛选、客户级尾款与待发风控预警、展厅 `#INQ` 询盘双向关联、轻量样品/OEM打样追踪（寄出自动 7–10 天回访提醒）、多语种（EN/FR/ES/AR）WhatsApp 话术一键发送、速览抽屉与全景活动时间轴。
 - **系统设置与数据维护** (`/settings`、`/data-check`、`/data-cleanup`)：统一收口品牌展厅与汇率、品类与货号规则、单据银行与箱规模板、订单/客户/发货全量健康检查、疑似重复客户一键事务合并、客户统计兜底重算与测试数据清理。
 
 > 每日潜客统计已迁移至 SaleSmartly 统一查看；2026-01-06 至 2026-11-24 的 222 条历史记录备份在本地 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`（不入 Git）。
@@ -44,7 +44,7 @@ npm run dev
 
 ## 数据库迁移
 
-当前版本依赖 `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql` 与 `20261225120000_crm_step2_pipeline_radar_tags_risk.sql`（均为纯增量向后兼容迁移）。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。
+当前版本依赖 `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql`、`20261225120000_crm_step2_pipeline_radar_tags_risk.sql` 与 `20261225150000_crm_step3_samples_and_timeline.sql`（均为纯增量向后兼容迁移）。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。
 
 按文件名顺序在目标 Supabase 项目执行 `supabase/migrations/` 下的全部 SQL（Vercel 部署不会自动执行数据库迁移）：
 
@@ -69,7 +69,7 @@ npm run build
 npm run test:share-preview
 ```
 
-专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:r2-storage`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`、`test:crm-step1`、`test:crm-step2`）见 `package.json`。
+专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:r2-storage`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`、`test:crm-step1`、`test:crm-step2`、`test:crm-step3`）见 `package.json`。
 
 ## 生产部署与账号
 

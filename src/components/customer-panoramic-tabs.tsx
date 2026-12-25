@@ -1,20 +1,23 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Clock, FileSpreadsheet, FolderKanban, ShoppingBag } from "lucide-react";
+import { Clock, FileSpreadsheet, FolderKanban, PackageCheck, ShoppingBag } from "lucide-react";
 
-export type CustomerPanoramicTabKey = "timeline" | "quotes" | "orders" | "assets";
+export type CustomerPanoramicTabKey = "timeline" | "samples" | "quotes" | "orders" | "assets";
 
 type CustomerPanoramicTabsProps = {
   initialTab?: CustomerPanoramicTabKey;
   counts: {
-    followups: number;
+    timeline: number;
+    samples: number;
     quotes: number;
     orders: number;
     assets: number;
   };
   followDueStatus?: "overdue" | "today" | "soon" | "scheduled" | "none";
+  hasActiveSamples?: boolean;
   timelinePanel: ReactNode;
+  samplesPanel: ReactNode;
   quotesPanel: ReactNode;
   ordersPanel: ReactNode;
   assetsPanel: ReactNode;
@@ -26,7 +29,8 @@ const TAB_ITEMS: Array<{
   icon: typeof Clock;
   countKey: keyof CustomerPanoramicTabsProps["counts"];
 }> = [
-  { key: "timeline", label: "跟进时间线", icon: Clock, countKey: "followups" },
+  { key: "timeline", label: "全景活动轴", icon: Clock, countKey: "timeline" },
+  { key: "samples", label: "样品与打样", icon: PackageCheck, countKey: "samples" },
   { key: "quotes", label: "历史报价与成交价", icon: FileSpreadsheet, countKey: "quotes" },
   { key: "orders", label: "历史订单", icon: ShoppingBag, countKey: "orders" },
   { key: "assets", label: "单据·询盘·画册·已购", icon: FolderKanban, countKey: "assets" },
@@ -36,7 +40,9 @@ export function CustomerPanoramicTabs({
   initialTab = "timeline",
   counts,
   followDueStatus,
+  hasActiveSamples,
   timelinePanel,
+  samplesPanel,
   quotesPanel,
   ordersPanel,
   assetsPanel,
@@ -45,6 +51,7 @@ export function CustomerPanoramicTabs({
 
   const panels: Record<CustomerPanoramicTabKey, ReactNode> = {
     timeline: timelinePanel,
+    samples: samplesPanel,
     quotes: quotesPanel,
     orders: ordersPanel,
     assets: assetsPanel,
@@ -80,6 +87,7 @@ export function CustomerPanoramicTabs({
             const showDueDot =
               item.key === "timeline" &&
               (followDueStatus === "overdue" || followDueStatus === "today");
+            const showSampleDot = item.key === "samples" && Boolean(hasActiveSamples);
 
             return (
               <button
@@ -121,6 +129,12 @@ export function CustomerPanoramicTabs({
                     className={`h-2 w-2 rounded-full ${
                       followDueStatus === "overdue" ? "bg-rose-500" : "bg-amber-400"
                     }`}
+                  />
+                ) : null}
+                {showSampleDot ? (
+                  <span
+                    aria-label="存在进行中的样品/打样"
+                    className="h-2 w-2 rounded-full bg-amber-400"
                   />
                 ) : null}
               </button>
