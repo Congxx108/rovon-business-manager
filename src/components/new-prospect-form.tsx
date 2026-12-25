@@ -9,6 +9,7 @@ import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { detectCountryFromContact } from "@/lib/country-detection";
 import { LEAD_SOURCE_OPTIONS, PROSPECT_PIPELINE_STAGES, WA_CHANNEL_OPTIONS } from "@/lib/crm";
 import { FOLLOWUP_ACTION_TYPES, FOLLOWUP_CHANNELS } from "@/lib/followups";
+import { requestParsedCustomerText } from "@/lib/parse-text-client";
 
 export function NewProspectForm({ countries }: { countries: readonly string[] }) {
   const [open, setOpen] = useState(false);
@@ -51,30 +52,7 @@ export function NewProspectForm({ countries }: { countries: readonly string[] })
     setParsing(true);
     setParseFeedback("");
     try {
-      const res = await fetch("/api/ai/parse-text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: rawChat.trim() }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        parsed?: {
-          customerName?: string;
-          companyName?: string;
-          contact?: string;
-          country?: string;
-          remark?: string;
-          suggestedSummary?: string;
-          suggestedActionType?: string;
-          suggestedNextFollowDate?: string;
-          suggestedPipelineStage?: string;
-          mode?: "rule" | "ai";
-        };
-      };
-      if (!res.ok || !json.parsed) {
-        throw new Error(json.error || "识别失败");
-      }
-      const p = json.parsed;
+      const p = await requestParsedCustomerText(rawChat);
       const bestName = p.customerName || p.companyName || "";
       if (bestName) setName(bestName);
       if (p.contact) setContact(p.contact);

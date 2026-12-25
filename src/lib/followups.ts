@@ -35,6 +35,7 @@ export const SECONDARY_CONTACT_CHANNELS = ["WhatsApp", "微信", "电话", "邮�
 export const CUSTOMER_SORT_OPTIONS = [
   { value: "sales_desc", label: "按销售额最高" },
   { value: "unpaid_desc", label: "按未结尾款最高" },
+  { value: "last_follow_desc", label: "按最近跟进" },
   { value: "last_order_desc", label: "按最近下单" },
   { value: "silent_desc", label: "按沉默天数最长" },
   { value: "due_asc", label: "按提醒最早到期" },

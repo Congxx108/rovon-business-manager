@@ -137,6 +137,7 @@ export function CustomerAutocompleteFields({
     setCustomerName(customer.name);
     setContact(customer.contact ?? "");
     updateCountry(customer.country ?? "", true);
+    orderForm?.notifyWarehouseChange(customer.shipping_warehouse ?? "");
     setOpen(false);
     setActiveField(null);
   }
@@ -207,6 +208,34 @@ export function CustomerAutocompleteFields({
         />
         {detected ? <span className="mt-1 block text-xs text-slate-500">已根据联系方式识别：{detected}，可手动修改。</span> : null}
       </label>
+    </div>
+  );
+}
+
+export function OrderWarehouseHint() {
+  const orderForm = useOrderFormContext();
+  const [applied, setApplied] = useState(false);
+  const warehouse = orderForm?.warehouseHint ?? "";
+  if (!warehouse) return null;
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 px-3.5 py-2 text-xs text-blue-950">
+      <div className="min-w-0 flex-1">
+        <span className="font-semibold">客户常用货代 / 仓库：</span>
+        <span className="whitespace-pre-wrap text-slate-700">{warehouse}</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          if (orderForm?.applyWarehouseToShippingRemark(warehouse)) {
+            setApplied(true);
+            window.setTimeout(() => setApplied(false), 2000);
+          }
+        }}
+        className="shrink-0 cursor-pointer rounded-lg border border-blue-300 bg-white px-2.5 py-1 font-semibold text-blue-700 transition hover:bg-blue-100"
+      >
+        {applied ? "已填入发货备注" : "一键填入发货备注"}
+      </button>
     </div>
   );
 }

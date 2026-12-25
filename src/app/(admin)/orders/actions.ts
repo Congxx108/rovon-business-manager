@@ -473,6 +473,7 @@ export type OrderCustomerSuggestion = {
   last_order_date: string | null;
   total_orders: number;
   total_sales_rmb: number;
+  shipping_warehouse?: string | null;
 };
 
 export async function searchOrderCustomers(query: string): Promise<OrderCustomerSuggestion[]> {
@@ -481,11 +482,36 @@ export async function searchOrderCustomers(query: string): Promise<OrderCustomer
   if (search.length < 2) return [];
 
   const supabase = getSupabaseAdminClient();
-  const escaped = search.replace(/[%_]/g, (match) => `\\${match}`);
+  const escaped = search.replace(/[%_\\]/g, (match) => `\\${match}`);
+
+  // Prefer customer_list_page RPC so secondary contacts, buyer title, and warehouse are searchable too.
+  const { data: rpcData, error: rpcError } = await supabase.rpc("customer_list_page", {
+    p_filters: { pattern: `%${escaped}%` },
+    p_sort: "sales_desc",
+    p_offset: 0,
+    p_limit: 8,
+  });
+
+  if (!rpcError && rpcData) {
+    const rows = Array.isArray((rpcData as { rows?: unknown[] }).rows)
+      ? ((rpcData as { rows: OrderCustomerSuggestion[] }).rows)
+      : [];
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      contact: row.contact ?? null,
+      country: row.country ?? null,
+      last_order_date: row.last_order_date ?? null,
+      total_orders: Number(row.total_orders ?? 0),
+      total_sales_rmb: Number(row.total_sales_rmb ?? 0),
+      shipping_warehouse: row.shipping_warehouse ?? null,
+    }));
+  }
+
   const { data, error } = await supabase
     .from("customers")
-    .select("id,name,contact,country,last_order_date,total_orders,total_sales_rmb")
-    .or(`name.ilike.%${escaped}%,contact.ilike.%${escaped}%`)
+    .select("id,name,contact,country,last_order_date,total_orders,total_sales_rmb,shipping_warehouse")
+    .or(`name.ilike.%${escaped}%,contact.ilike.%${escaped}%,default_buyer_name.ilike.%${escaped}%`)
     .order("total_sales_rmb", { ascending: false })
     .limit(8);
 

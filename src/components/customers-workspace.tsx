@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "next/navigation";
 import { ListPosition } from "@/components/list-position";
 import { ListProgress, useListNavigation } from "@/components/list-feedback";
 import {
@@ -16,6 +15,7 @@ import {
   MoreHorizontal,
   Pencil,
   ShoppingCart,
+  SlidersHorizontal,
 } from "lucide-react";
 import { BuyerIntentRadar } from "@/components/buyer-intent-radar";
 import { CustomerPipelineBoard } from "@/components/customer-pipeline-board";
@@ -82,8 +82,6 @@ const stickyRightCellClassName =
 export function CustomersWorkspace({
   allCustomers,
   filterOptions,
-  recentFollowed,
-  dueFollow,
   intentRadar,
   pipelineProspects,
   counts,
@@ -94,8 +92,6 @@ export function CustomersWorkspace({
 }: {
   allCustomers: Customer[];
   filterOptions: CustomerFilterOptions;
-  recentFollowed: Customer[];
-  dueFollow: Customer[];
   intentRadar: BuyerIntentSignal[];
   pipelineProspects: Customer[];
   counts: CustomerOverviewCounts;
@@ -112,7 +108,6 @@ export function CustomersWorkspace({
     initialFilters.riskOnly === "unpaid" || initialFilters.riskOnly === "shipped_unpaid" ? initialFilters.riskOnly : "",
   );
   const viewMode = initialFilters.view === "board" ? "board" : "list";
-  const showRecentTab = useSearchParams().get("recent") === "1";
   const [search, setSearch] = useState<string>(initialFilters.search ?? "");
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
@@ -122,6 +117,8 @@ export function CustomersWorkspace({
   const [waChannel, setWaChannel] = useState<string>(initialFilters.waChannel ?? "");
   const [tag, setTag] = useState<string>(initialFilters.tag ?? "");
   const [sort, setSort] = useState<string>(normalizeCustomerSort(initialFilters.sort));
+  const secondaryFilterCount = [pipelineStage, tag, leadSource, waChannel].filter(Boolean).length;
+  const [showMoreFilters, setShowMoreFilters] = useState<boolean>(secondaryFilterCount > 0);
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
   const { navigate, pending } = useListNavigation();
   const visibleCustomers = allCustomers;
@@ -263,19 +260,17 @@ export function CustomersWorkspace({
     navigate(filterUrl(currentFilterState()));
   }
 
-  const activeTab = showRecentTab
-    ? "recent"
-    : viewMode === "board"
-      ? "board"
-      : riskOnly
-        ? "unpaid"
-        : dueOnly
-          ? "due"
-          : stage === "ordered"
-            ? "ordered"
-            : stage === "prospect"
-              ? "prospect"
-              : "all";
+  const activeTab = viewMode === "board"
+    ? "board"
+    : riskOnly
+      ? "unpaid"
+      : dueOnly
+        ? "due"
+        : stage === "ordered"
+          ? "ordered"
+          : stage === "prospect"
+            ? "prospect"
+            : "all";
 
   const tabItems: Array<{
     key: string;
@@ -305,17 +300,6 @@ export function CustomersWorkspace({
           },
         ]
       : []),
-    {
-      key: "recent",
-      label: "近5日已跟进",
-      count: recentFollowed.length,
-      onClick: () => {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("view");
-        url.searchParams.set("recent", "1");
-        window.history.replaceState(null, "", url.pathname + url.search);
-      },
-    },
   ];
 
   const leadSourceOptions = Array.from(new Set([...LEAD_SOURCE_OPTIONS, ...filterOptions.leadSources]));
@@ -370,7 +354,7 @@ export function CustomersWorkspace({
             type="button"
             onClick={() => switchView("list")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
-              viewMode === "list" && !showRecentTab
+              viewMode === "list"
                 ? "bg-[#0f274a] text-white"
                 : "text-slate-600 hover:text-slate-950"
             }`}
@@ -382,7 +366,7 @@ export function CustomersWorkspace({
             type="button"
             onClick={() => switchView("board")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
-              viewMode === "board" && !showRecentTab
+              viewMode === "board"
                 ? "bg-[#0f274a] text-white"
                 : "text-slate-600 hover:text-slate-950"
             }`}
@@ -393,14 +377,12 @@ export function CustomersWorkspace({
         </div>
       </div>
 
-      {!showRecentTab ? (
-        <BuyerIntentRadar
-          signals={intentRadar}
-          onQuickView={(id, name) => setQuickCustomer({ id, name })}
-        />
-      ) : null}
+      <BuyerIntentRadar
+        signals={intentRadar}
+        onQuickView={(id, name) => setQuickCustomer({ id, name })}
+      />
 
-      {dueOnly && !showRecentTab && viewMode === "list" && (
+      {dueOnly && viewMode === "list" && (
         <div className="mb-3 flex flex-wrap gap-3 text-sm text-slate-600">
           <span>当前匹配 {total} 位</span>
           <Link
@@ -415,42 +397,8 @@ export function CustomersWorkspace({
           </Link>
         </div>
       )}
-      {dueFollow.length > 0 && !showRecentTab && !dueOnly && viewMode === "list" ? (
-        <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 to-white px-4 py-2.5 text-xs shadow-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="warning">7 天内及逾期 {counts.due} 位</Badge>
-            <span className="text-slate-600">优先提醒：</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {dueFollow.slice(0, 4).map((c) => {
-                const due = classifyFollowDue(c.next_follow_date);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setQuickCustomer({ id: c.id, name: c.name })}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 transition hover:border-blue-300 hover:text-blue-700"
-                  >
-                    <span className="max-w-[120px] truncate">{c.name}</span>
-                    <span className={due.status === "overdue" ? "font-semibold text-rose-700" : "font-semibold text-amber-700"}>
-                      {due.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => selectQuickTab("", true)}
-            className="cursor-pointer font-semibold text-amber-900 hover:underline"
-          >
-            查看全部提醒 →
-          </button>
-        </section>
-      ) : null}
 
-      {!showRecentTab ? (
-        <>
+      <>
           <FilterBar className="list-filter-panel">
             <form className="list-filter-form customer-filter-form" onSubmit={handleFilterSubmit}>
               <label className={`${labelClassName} list-filter-search`}>
@@ -544,6 +492,23 @@ export function CustomersWorkspace({
               </label>
               <div className="list-filter-actions">
                 <Button type="submit">筛选</Button>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
+                    showMoreFilters || secondaryFilterCount > 0
+                      ? "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden />
+                  <span>更多筛选</span>
+                  {secondaryFilterCount > 0 ? (
+                    <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] leading-none text-white tabular-nums">
+                      {secondaryFilterCount}
+                    </span>
+                  ) : null}
+                </button>
                 {hasFilters ? (
                   <Button type="button" variant="secondary" onClick={resetFilters}>
                     清空
@@ -551,6 +516,7 @@ export function CustomersWorkspace({
                 ) : null}
               </div>
 
+              {showMoreFilters ? (
               <div className="col-span-full grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-2.5 sm:grid-cols-4">
                 <label className={labelClassName}>
                   商机阶段
@@ -633,6 +599,7 @@ export function CustomersWorkspace({
                   </select>
                 </label>
               </div>
+              ) : null}
             </form>
           </FilterBar>
 
@@ -794,7 +761,15 @@ export function CustomersWorkspace({
 
                         <td className="px-4 py-2.5">
                           <div className="flex flex-col items-start gap-1">
-                            <PriorityBadge value={customer.follow_priority} />
+                            {!isProspect || customer.follow_priority === "不再跟进" ? (
+                              <PriorityBadge value={customer.follow_priority} />
+                            ) : customer.last_follow_date ? (
+                              <span className="text-xs text-slate-600 tabular-nums">
+                                跟进 {formatDate(customer.last_follow_date)}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">待首次跟进</span>
+                            )}
                             {due.status === "overdue" ? (
                               <span className="text-xs font-semibold text-rose-700">{due.label}</span>
                             ) : due.status === "today" ? (
@@ -864,77 +839,7 @@ export function CustomersWorkspace({
           )}
             </>
           )}
-        </>
-      ) : (
-        <section className={`customer-list ${tableShellClassName}`}>
-          <table className="w-full table-fixed text-left text-sm">
-            <colgroup>
-              <col className="w-[11%]" />
-              <col className="w-[21%]" />
-              <col className="w-[11%]" />
-              <col className="w-[14%]" />
-              <col className="w-[22%]" />
-              <col className="w-[11%]" />
-              <col className="w-[10%]" />
-            </colgroup>
-            <thead className={tableHeadClassName}>
-              <tr>
-                <th className="px-4 py-3 font-medium">跟进日期</th>
-                <th className="px-4 py-3 font-medium">客户 / 联系方式</th>
-                <th className="px-4 py-3 font-medium">国家 / 渠道</th>
-                <th className="px-4 py-3 font-medium">跟进结果</th>
-                <th className="px-4 py-3 font-medium">备注</th>
-                <th className="px-4 py-3 font-medium">下次联系</th>
-                <th className={stickyRightHeaderClassName}>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentFollowed.length ? (
-                recentFollowed.map((customer) => (
-                  <tr data-row-id={customer.id} data-version={customer.updated_at} key={customer.id} className={`${tableRowClassName} group bg-white`}>
-                    <td data-label="跟进日期" className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.last_follow_date)}</td>
-                    <td className="px-4 py-2.5">
-                      <div className="min-w-0 leading-snug">
-                        <Link
-                          href={`/customers/${customer.id}`}
-                          className="block truncate font-semibold text-slate-950 hover:text-blue-700 hover:underline"
-                          title={customer.name}
-                        >
-                          {customer.name}
-                        </Link>
-                        <div className="group/copy mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                          <span className="truncate">{customer.contact ?? "-"}</span>
-                          {customer.contact ? <CopyInlineButton value={customer.contact} label="复制联系方式" /> : null}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="truncate px-4 py-3 text-slate-700">{customer.country ?? "-"}</td>
-                    <td className="px-4 py-3">
-                      {customer.last_follow_result ? <Badge tone="info">{customer.last_follow_result}</Badge> : <span className="text-slate-400">未填写</span>}
-                    </td>
-                    <td className="truncate px-4 py-3 text-slate-600" title={customer.remark ?? ""}>
-                      {customer.remark ?? "-"}
-                    </td>
-                    <td data-label="下次联系" className="px-4 py-3 text-slate-600 tabular-nums">{formatDate(customer.next_follow_date)}</td>
-                    <td className={stickyRightCellClassName}>
-                      <CustomerRowActions
-                        customer={customer}
-                        onQuickView={(id, name) => setQuickCustomer({ id, name })}
-                      />
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td className="px-4 py-10 text-center text-slate-500" colSpan={7}>
-                    近 5 日暂无跟进记录
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </section>
-      )}
+      </>
 
       <CustomerQuickDrawer
         key={quickCustomer?.id ?? "closed"}

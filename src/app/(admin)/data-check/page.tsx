@@ -12,9 +12,10 @@ export const dynamic = "force-dynamic";
 const METRIC_LINKS: Record<string, string> = {
   客户总数: "/customers",
   已复购客户数: "/customers?stage=ordered",
+  意向未成单客户数: "/customers?stage=prospect",
   优先跟进客户数: "/customers?followPriority=%E4%BC%98%E5%85%88%E8%B7%9F%E8%BF%9B",
   可跟进客户数: "/customers?followPriority=%E5%8F%AF%E8%B7%9F%E8%BF%9B",
-  "疑似重复建档客户组数（号码格式/同名差异）": "#duplicate-customers",
+  "疑似重复建档客户组数（主/副号码或同名差异）": "#duplicate-customers",
   待发货订单数量: "/orders?pendingShipping=1",
   待发货订单总金额: "/orders?pendingShipping=1",
   部分发货订单数量: "/orders?shippingStatus=%E9%83%A8%E5%88%86%E5%8F%91%E8%B4%A7",

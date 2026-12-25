@@ -18,6 +18,10 @@
   - **轻量化样品 / OEM 打样追踪**：新增 `public.customer_samples` 表（RLS 仅 `service_role`）、`/api/customers/[id]/samples` CRUD 接口、`save_customer_sample()` 原子 RPC 与客户详情「样品与打样」独立 Tab；独立管理现货样/OEM打样/色卡且不污染大货订单营收统计，新建活跃样品自动推进商机至 `寄样/确认细节`，状态进入 `已寄出` 时自动设定 7–10 天回访提醒（不覆盖更早提醒、不激活「不再跟进」客户），客户合并同步迁移样品记录。
   - **WhatsApp 聊天粘贴一键建档 / 记跟进**：增强 `parseCustomerTextDeterministic()` 与 `/api/ai/parse-text`（无 AI Key 时纯规则稳定可用，配置 Key 时自动 AI 增强），支持自动剥离 WhatsApp 聊天时间戳与发送人头，在「新增意向客户」与「全景活动轴」一键提取姓名、号码、国家、款号、商机阶段、建议下次提醒日与中文沟通摘要。
   - **多语种 WhatsApp 跟进话术模板**：新增 `src/lib/wa-templates.ts` 与 `WaTemplatePicker` 组件（接入客户详情页头与速览抽屉），按客户国家自动推荐 `EN / FR / ES / AR`（含阿语 RTL），覆盖发画册、看完画册跟进、PI 催确认、寄样回访、催尾款、老客复购 6 大场景，自动注入画册链接、常看款号、PI 单号、样品单号与未结余额，支持微调、一键复制与 `wa.me` 直发。
+- **收口精简与全链路打通（`20261225180000_crm_polish_alignment.sql`）**
+  - **跟进与商机阶段双向对齐**：升级 `save_customer_followup()`，追加人工跟进按动作类型自动向前推进商机阶段，标记「不再跟进」自动归入 `暂缓/丢单` 并清提醒；升级 `update_customer_crm_fields()`，移入 `暂缓/丢单` 自动清空待办提醒、重新激活出 `暂缓/丢单` 时同步唤醒「不再跟进」优先级。
+  - **全链路复用新字段**：画册分享页（`/catalog/shares?customer=`）自动匹配客户 `wa_channel`（WA1–WA4 主沟通号）防串号；新建订单（`searchOrderCustomers`）与新建外贸单据（`TradeCustomerCombobox` 接入 `/api/customers/search` 服务端实时搜索）均升级为全字段检索（含副联系人、公司抬头与货代仓），新建订单发货区直接提示客户常用货代/仓库并支持一键填入发货备注。
+  - **列表首屏瘦身与历史遗留清理**：移除 `/customers` 冗余的「7 天内到期提醒条」与独立「近 5 日已跟进」旧子表（合并为 `last_follow_desc` 排序并兼容旧 `?recent=1` 书签，每页减少 2 次多余查询）；次级筛选收纳为带计数胶囊的「更多筛选」；客户编辑页不再允许绕开时间线直接覆写历史跟进日期/结果；`/data-check` 修正意向客户误报黄灯问题并将副联系人号码纳入判重，合并反馈补齐询盘与样品迁移数；收敛 3 处重复的 `/api/ai/parse-text` 请求逻辑至 `src/lib/parse-text-client.ts`。
 - **验证**：新增 `test:crm-step1`、`test:crm-step2` 与 `test:crm-step3` PGlite 真实迁移及应用层回归测试，全量核心测试、`tsc --noEmit`、`eslint` 与 `next build` 均通过。
 
 ## 2026-12-25 — 外贸单据左右分屏实时预览、纯只读 PDF 预览与多卖方抬头（无数据库迁移）

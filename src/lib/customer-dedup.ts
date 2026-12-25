@@ -1,10 +1,12 @@
-import { normalizeContactDigits } from "./followups";
+import { normalizeContactDigits, normalizeSecondaryContacts } from "./followups";
 import type { Customer } from "./types";
 
 export type DuplicateCustomerMember = Pick<
   Customer,
   "id" | "name" | "contact" | "country" | "total_orders" | "total_sales_rmb" | "last_order_date"
->;
+> & {
+  secondary_contacts?: Customer["secondary_contacts"];
+};
 
 export type DuplicateCustomerGroup = {
   key: string;
@@ -36,8 +38,14 @@ export function findSuspectedDuplicateCustomers(
   const byName = new Map<string, DuplicateCustomerMember[]>();
 
   for (const customer of customers) {
-    const phoneKey = phoneCanonicalKey(customer.contact);
-    if (phoneKey) {
+    const phoneKeysForCustomer = new Set<string>();
+    const primaryKey = phoneCanonicalKey(customer.contact);
+    if (primaryKey) phoneKeysForCustomer.add(primaryKey);
+    for (const sc of normalizeSecondaryContacts(customer.secondary_contacts)) {
+      const secondaryKey = phoneCanonicalKey(sc.value);
+      if (secondaryKey) phoneKeysForCustomer.add(secondaryKey);
+    }
+    for (const phoneKey of phoneKeysForCustomer) {
       const list = byPhone.get(phoneKey) ?? [];
       list.push(customer);
       byPhone.set(phoneKey, list);
@@ -60,10 +68,11 @@ export function findSuspectedDuplicateCustomers(
       (a, b) => Number(b.total_sales_rmb ?? 0) - Number(a.total_sales_rmb ?? 0),
     );
     const sig = sorted.map((m) => m.id).sort().join("|");
+    if (emittedPairs.has(sig)) continue;
     emittedPairs.add(sig);
     groups.push({
       key: `phone:${phoneKey}`,
-      reason: "疑似相同联系方式（忽略空格/符号/区号差异）",
+      reason: "疑似相同联系方式（含主/副号码，忽略空格/符号/区号差异）",
       matchValue: `尾号 ${phoneKey}`,
       members: sorted,
     });

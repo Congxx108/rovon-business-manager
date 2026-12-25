@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   CustomerPrimaryIdentityFields,
@@ -11,7 +12,6 @@ import { Badge, Button, FormSection, inputClassName, labelClassName } from "@/co
 import { updateCustomerFollowFields } from "@/app/(admin)/customers/actions";
 import { getCustomerById } from "@/lib/data";
 import { countryOptionsWithCurrent } from "@/lib/countries";
-import { FOLLOWUP_RESULT_OPTIONS } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
 import { DEFAULT_SETTINGS, TRADE_SELECT_OPTIONS } from "@/lib/trade-documents/model";
 
@@ -194,34 +194,28 @@ export default async function EditCustomerPage({
         </FormSection>
 
         <FormSection
-          title="人工跟进摘要与提醒"
-          description="用于快速修改提醒日期与备注；标记「不再跟进」将自动移出工作台推荐队列。完整沟通脉络建议在详情页时间线追加。"
+          title="下次联系提醒与长期备注"
+          description="可随时调整提醒日期与长期客户备忘；具体沟通记录与「不再跟进」状态请在客户详情页全景时间线追加，以保持记录与商机阶段同步。"
         >
+          <input type="hidden" name="last_follow_date" value={customer.last_follow_date ?? ""} />
+          <input type="hidden" name="last_follow_result" value={customer.last_follow_result ?? ""} />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-600">
+            <span>
+              最近一次跟进：
+              <strong className="ml-1 text-slate-900">
+                {customer.last_follow_date ? formatDate(customer.last_follow_date) : "暂无记录"}
+              </strong>
+              {customer.last_follow_result ? ` · ${customer.last_follow_result}` : ""}
+            </span>
+            <Link href={`/customers/${id}`} className="font-semibold text-blue-700 hover:underline">
+              去全景时间线追加跟进 →
+            </Link>
+          </div>
           <div className="business-field-grid">
-            <FormField label="最后跟进日期" name="last_follow_date" type="date" defaultValue={customer.last_follow_date ?? ""} />
-            <label className={labelClassName}>
-              最后跟进结果
-              <select
-                name="last_follow_result"
-                defaultValue={customer.last_follow_result ?? ""}
-                className={inputClassName}
-              >
-                <option value="">未填写</option>
-                {customer.last_follow_result &&
-                !(FOLLOWUP_RESULT_OPTIONS as readonly string[]).includes(customer.last_follow_result) ? (
-                  <option value={customer.last_follow_result}>{customer.last_follow_result}</option>
-                ) : null}
-                {FOLLOWUP_RESULT_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <FormField label="下次联系日期" name="next_follow_date" type="date" defaultValue={customer.next_follow_date ?? ""} />
+            <FormField label="下次联系提醒日期" name="next_follow_date" type="date" defaultValue={customer.next_follow_date ?? ""} />
           </div>
           <div className="mt-3">
-            <FormField label="备注" name="remark" textarea defaultValue={customer.remark ?? ""} />
+            <FormField label="长期客户备注" name="remark" textarea defaultValue={customer.remark ?? ""} />
           </div>
         </FormSection>
 

@@ -44,7 +44,7 @@ npm run dev
 
 ## 数据库迁移
 
-当前版本依赖 `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql`、`20261225120000_crm_step2_pipeline_radar_tags_risk.sql` 与 `20261225150000_crm_step3_samples_and_timeline.sql`（均为纯增量向后兼容迁移）。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。
+当前版本依赖 `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql`、`20261225120000_crm_step2_pipeline_radar_tags_risk.sql`、`20261225150000_crm_step3_samples_and_timeline.sql` 与 `20261225180000_crm_polish_alignment.sql`（均为纯增量向后兼容迁移）。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。
 
 按文件名顺序在目标 Supabase 项目执行 `supabase/migrations/` 下的全部 SQL（Vercel 部署不会自动执行数据库迁移）：
 

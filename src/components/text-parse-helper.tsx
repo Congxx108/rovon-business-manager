@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useOrderFormContext } from "@/components/order-form-shell";
 import { Button, textareaClassName } from "@/components/ui";
 import type { ParsedCustomerText } from "@/lib/ai-helpers";
+import { requestParsedCustomerText } from "@/lib/parse-text-client";
 
 export function TextParseHelper({
   mode = "order",
@@ -28,16 +29,7 @@ export function TextParseHelper({
     setError("");
     setStatus("");
     try {
-      const res = await fetch("/api/ai/parse-text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: rawText }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.parsed) {
-        throw new Error(json.error || "文本识别失败");
-      }
-      const parsed = json.parsed as ParsedCustomerText;
+      const parsed = await requestParsedCustomerText(rawText);
       if (onApply) {
         onApply(parsed);
       } else if (mode === "order" && orderForm) {

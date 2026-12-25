@@ -49,7 +49,17 @@ export default async function CatalogSharesPage({
     <CatalogSharesClient
       userId={user.id}
       publicOrigin={catalogPublicOrigin()}
-      shareCustomer={customer ? { id: customer.id, name: customer.name, contact: customer.contact } : null}
+      shareCustomer={
+        customer
+          ? {
+              id: customer.id,
+              name: customer.name,
+              contact: customer.contact,
+              waChannel: customer.wa_channel ?? null,
+              country: customer.country ?? null,
+            }
+          : null
+      }
       initialSource={query.source === "selected" ? "selected" : "filters"}
       initialBusinessLine={query.line === "clearance" ? "clearance" : "factory"}
       initialProducts={products}

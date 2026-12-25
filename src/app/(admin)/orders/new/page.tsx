@@ -3,7 +3,7 @@ import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
 import { inquiryMatcher, normalizeCatalogLine } from "@/lib/catalog/sales-selection";
 import { redirect } from "next/navigation";
 import { FormField } from "@/components/form-field";
-import { CustomerAutocompleteFields, OrderItemsInput, PaymentFields } from "@/components/order-form-controls";
+import { CustomerAutocompleteFields, OrderItemsInput, OrderWarehouseHint, PaymentFields } from "@/components/order-form-controls";
 import { PageHeader } from "@/components/page-header";
 import { TextParseHelper } from "@/components/text-parse-helper";
 import { Button, FormSection, inputClassName, labelClassName, textareaClassName } from "@/components/ui";
@@ -47,6 +47,7 @@ export default async function NewOrderPage({
   let prefillCustomerName = "";
   let prefillContact = "";
   let prefillCountry = "";
+  let prefillShippingWarehouse = "";
   let prefillRemark = "";
   let prefillBanner = "";
   let prefillCustomerId: string | null = null;
@@ -73,6 +74,7 @@ export default async function NewOrderPage({
           prefillCustomerName = customer.name;
           prefillContact = customer.contact ?? prefillContact;
           prefillCountry = customer.country ?? prefillCountry;
+          prefillShippingWarehouse = customer.shipping_warehouse ?? "";
         }
       }
 
@@ -122,6 +124,7 @@ export default async function NewOrderPage({
           prefillCustomerName = customer.name;
           prefillContact = customer.contact ?? inquiry.customerContact ?? "";
           prefillCountry = customer.country ?? detectCountryFromContact(prefillContact) ?? "";
+          prefillShippingWarehouse = customer.shipping_warehouse ?? "";
         }
       } else {
         prefillCustomerName = inquiry.customerLabel || "";
@@ -182,6 +185,7 @@ export default async function NewOrderPage({
         prefillCustomerName = custRes.data.name;
         prefillContact = custRes.data.contact ?? "";
         prefillCountry = custRes.data.country ?? detectCountryFromContact(prefillContact) ?? "";
+        prefillShippingWarehouse = custRes.data.shipping_warehouse ?? "";
         prefillBanner = `已带入客户「${custRes.data.name}」资料。`;
       }
     } catch {}
@@ -210,7 +214,12 @@ export default async function NewOrderPage({
         </div>
       ) : null}
 
-      <OrderFormShell action={createOrderAction} initialError={error || selected?.error || null} initialCountry={prefillCountry}>
+      <OrderFormShell
+        action={createOrderAction}
+        initialError={error || selected?.error || null}
+        initialCountry={prefillCountry}
+        initialShippingWarehouse={prefillShippingWarehouse}
+      >
         <input type="hidden" name="submission_id" value={crypto.randomUUID()} />
         {sourcePi && <>
           <input type="hidden" name="source_pi_id" value={sourcePi.id} />
@@ -254,6 +263,7 @@ export default async function NewOrderPage({
         </FormSection>
 
         <FormSection title="发货信息" description="新订单默认未发货，可提前填写物流资料；填写资料不会自动改变发货状态。">
+          <OrderWarehouseHint />
           <div className="business-field-grid">
             <SelectField label="发货状态" name="shipping_status" defaultValue="未发货" options={SHIPPING_STATUSES} />
             <SelectField label="物流方式" name="shipping_method" options={SHIPPING_METHODS} emptyLabel="未填写" />

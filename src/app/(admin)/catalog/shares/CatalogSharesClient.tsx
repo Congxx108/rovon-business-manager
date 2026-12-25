@@ -92,7 +92,13 @@ export function CatalogSharesClient({
 }: {
   userId: string;
   publicOrigin: string;
-  shareCustomer: { id: string; name: string; contact: string | null } | null;
+  shareCustomer: {
+    id: string;
+    name: string;
+    contact: string | null;
+    waChannel?: string | null;
+    country?: string | null;
+  } | null;
   initialSource?: "filters" | "selected";
   initialBusinessLine?: "factory" | "clearance";
   initialProducts: any[];
@@ -128,6 +134,20 @@ export function CatalogSharesClient({
   const [pickedBannerDismissed, setPickedBannerDismissed] = useState(initialSource !== "selected");
 
   const { savedWhatsAppChannels, activeCopyWaCode, changeCopyWaCode } = useCopyWaCode(settings);
+  const customerMatchedWaCode = useMemo(() => {
+    const raw = String(shareCustomer?.waChannel ?? "").trim().toLowerCase();
+    if (!raw) return "";
+    const found = savedWhatsAppChannels.find(
+      (c: { code: string }) => String(c.code || "").toLowerCase() === raw,
+    );
+    return found ? String(found.code) : "";
+  }, [shareCustomer?.waChannel, savedWhatsAppChannels]);
+  const [waOverride, setWaOverride] = useState<string | null>(null);
+  const effectiveCopyWaCode = waOverride ?? (customerMatchedWaCode || activeCopyWaCode);
+  const handleCopyWaCodeChange = (code: string) => {
+    setWaOverride(code);
+    changeCopyWaCode(code);
+  };
   const registry = useMemo(() => taxonomyOf(settings), [settings]);
   const catalogSource = useMemo(
     () => ({ ...registry, catalogOrder: orderConfig, priceBands: initialPriceBands }),
@@ -492,8 +512,8 @@ export function CatalogSharesClient({
             catalogSource={catalogSource}
             publicOrigin={publicOrigin}
             whatsappChannels={savedWhatsAppChannels}
-            copyWaCode={activeCopyWaCode}
-            onCopyWaCode={changeCopyWaCode}
+            copyWaCode={effectiveCopyWaCode}
+            onCopyWaCode={handleCopyWaCodeChange}
             onBack={() => setComposer(null)}
             onOpenProductLibraryPick={() => router.push("/catalog/products?pick=1")}
             onSavedPublic={async (savedName, published, isEdit) => {
@@ -676,8 +696,8 @@ export function CatalogSharesClient({
               <div className="mb-4">
                 <WhatsAppChannelBar
                   channels={savedWhatsAppChannels}
-                  value={activeCopyWaCode}
-                  onChange={changeCopyWaCode}
+                  value={effectiveCopyWaCode}
+                  onChange={handleCopyWaCodeChange}
                 />
               </div>
             )}

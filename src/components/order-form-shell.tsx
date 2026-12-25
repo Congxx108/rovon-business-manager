@@ -12,6 +12,9 @@ type PrefillListener = (parsed: ParsedCustomerText) => void;
 type OrderFormContextValue = {
   country: string;
   notifyCountryChange: (nextCountry: string) => void;
+  warehouseHint: string;
+  notifyWarehouseChange: (nextWarehouse: string) => void;
+  applyWarehouseToShippingRemark: (warehouse: string) => boolean;
   subscribePrefill: (listener: PrefillListener) => () => void;
   applyParsedText: (parsed: ParsedCustomerText) => void;
 };
@@ -28,12 +31,14 @@ export function OrderFormShell({
   action,
   initialError = null,
   initialCountry = "",
+  initialShippingWarehouse = "",
   className = "business-form space-y-4",
   children,
 }: {
   action: (prevState: OrderFormState, formData: FormData) => Promise<OrderFormState>;
   initialError?: string | null;
   initialCountry?: string;
+  initialShippingWarehouse?: string;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -42,6 +47,7 @@ export function OrderFormShell({
     error: initialError,
   });
   const [country, setCountry] = useState(initialCountry);
+  const [warehouseHint, setWarehouseHint] = useState(initialShippingWarehouse);
   const listenersRef = useRef<Set<PrefillListener>>(new Set());
   const errorRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -54,6 +60,21 @@ export function OrderFormShell({
 
   const notifyCountryChange = useCallback((nextCountry: string) => {
     setCountry(nextCountry);
+  }, []);
+
+  const notifyWarehouseChange = useCallback((nextWarehouse: string) => {
+    setWarehouseHint(nextWarehouse.trim());
+  }, []);
+
+  const applyWarehouseToShippingRemark = useCallback((warehouse: string) => {
+    const clean = warehouse.trim();
+    const el = formRef.current?.querySelector<HTMLTextAreaElement>('textarea[name="shipping_remark"]');
+    if (!clean || !el) return false;
+    if (!el.value.includes(clean)) {
+      el.value = el.value.trim() ? `${el.value.trim()}\n货代/仓库：${clean}` : `货代/仓库：${clean}`;
+    }
+    el.focus();
+    return true;
   }, []);
 
   const subscribePrefill = useCallback((listener: PrefillListener) => {
@@ -76,8 +97,24 @@ export function OrderFormShell({
   }, []);
 
   const ctx = useMemo<OrderFormContextValue>(
-    () => ({ country, notifyCountryChange, subscribePrefill, applyParsedText }),
-    [country, notifyCountryChange, subscribePrefill, applyParsedText],
+    () => ({
+      country,
+      notifyCountryChange,
+      warehouseHint,
+      notifyWarehouseChange,
+      applyWarehouseToShippingRemark,
+      subscribePrefill,
+      applyParsedText,
+    }),
+    [
+      country,
+      notifyCountryChange,
+      warehouseHint,
+      notifyWarehouseChange,
+      applyWarehouseToShippingRemark,
+      subscribePrefill,
+      applyParsedText,
+    ],
   );
 
   return (

@@ -144,6 +144,67 @@ try {
     [vip.id],
   );
   assert.equal(mergedSamples.length, 3);
+
+  // 5b. Migration #38: follow-up <-> pipeline_stage bidirectional alignment & last_follow_desc sort
+  const { rows: [lead] } = await db.query(
+    "insert into public.customers (name, contact, country, customer_key) " +
+      "values ('Accra Kwame', '+233 245558899', '加纳', public.customer_match_key('+233 245558899','Accra Kwame','加纳')) returning id",
+  );
+  await db.query(
+    "select public.save_customer_followup($1, '2026-12-20'::date, 'WhatsApp', '报价/PI', '已发PI待确认', '已发正式PI报价', '2026-12-27'::date, false)",
+    [lead.id],
+  );
+  const { rows: [leadAfterQuote] } = await db.query(
+    "select pipeline_stage, next_follow_date::text as nfd from public.customers where id = $1",
+    [lead.id],
+  );
+  assert.equal(leadAfterQuote.pipeline_stage, "报价/已发PI", "Follow-up 报价/PI must advance prospect stage");
+  assert.equal(leadAfterQuote.nfd, "2026-12-27");
+
+  // Marking 不再跟进 moves prospect to 暂缓/丢单 and clears reminder
+  await db.query(
+    "select public.save_customer_followup($1, '2026-12-22'::date, 'WhatsApp', '常规跟进', '不再跟进', '客户预算暂缓', null, false)",
+    [lead.id],
+  );
+  const { rows: [leadStopped] } = await db.query(
+    "select pipeline_stage, lost_reason, next_follow_date, follow_priority from public.customers_live where id = $1",
+    [lead.id],
+  );
+  assert.equal(leadStopped.pipeline_stage, "暂缓/丢单");
+  assert.equal(leadStopped.next_follow_date, null);
+  assert.equal(leadStopped.follow_priority, "不再跟进");
+
+  // Manually reviving prospect out of 暂缓/丢单 wakes up follow_priority from 不再跟进
+  await db.query(
+    "select public.update_customer_crm_fields($1, '报价/已发PI', null, null, null, null, true, false)",
+    [lead.id],
+  );
+  const { rows: [leadRevived] } = await db.query(
+    "select pipeline_stage, follow_priority, last_follow_result from public.customers_live where id = $1",
+    [lead.id],
+  );
+  assert.equal(leadRevived.pipeline_stage, "报价/已发PI");
+  assert.equal(leadRevived.follow_priority, "意向跟进");
+
+  // Moving back to 暂缓/丢单 via board/stage control clears pending next_follow_date
+  await db.query("update public.customers set next_follow_date = '2026-12-30' where id = $1", [lead.id]);
+  await db.query(
+    "select public.update_customer_crm_fields($1, '暂缓/丢单', '价格不匹配', null, null, null, true, false)",
+    [lead.id],
+  );
+  const { rows: [leadPaused] } = await db.query(
+    "select pipeline_stage, lost_reason, next_follow_date from public.customers where id = $1",
+    [lead.id],
+  );
+  assert.equal(leadPaused.pipeline_stage, "暂缓/丢单");
+  assert.equal(leadPaused.lost_reason, "价格不匹配");
+  assert.equal(leadPaused.next_follow_date, null);
+
+  // customer_list_page supports last_follow_desc sort
+  const { rows: [{ page: sortedByFollow }] } = await db.query(
+    "select public.customer_list_page('{}'::jsonb, 'last_follow_desc', 0, 10) as page",
+  );
+  assert.equal(sortedByFollow.rows[0].id, lead.id, "Most recently followed customer should sort first");
 } finally {
   await db.close();
 }
@@ -174,6 +235,7 @@ register(
 const timelineMod = await import("../src/lib/crm-timeline.ts");
 const waMod = await import("../src/lib/wa-templates.ts");
 const aiMod = await import("../src/lib/ai-helpers.ts");
+const dedupMod = await import("../src/lib/customer-dedup.ts");
 
 // 6. Panoramic timeline merges all 7 sources in reverse chronological order
 const events = timelineMod.buildCustomerActivityTimeline({
@@ -342,5 +404,31 @@ assert.ok(parsed.suggestedTags?.includes("OEM定制"));
 assert.ok(parsed.suggestedTags?.includes("旅行包"));
 assert.ok(parsed.suggestedNextFollowDate && /^\d{4}-\d{2}-\d{2}$/.test(parsed.suggestedNextFollowDate));
 assert.ok(parsed.suggestedSummary && parsed.suggestedSummary.includes("TR-1001×300"));
+
+// 9. Secondary contact duplicate detection
+const dupGroups = dedupMod.findSuspectedDuplicateCustomers([
+  {
+    id: "c-a",
+    name: "Lagos Boss A",
+    contact: "+234 801 111 2222",
+    country: "尼日利亚",
+    total_orders: 3,
+    total_sales_rmb: 50000,
+    last_order_date: "2026-12-01",
+    secondary_contacts: [{ id: "sc1", role: "采购", channel: "WhatsApp", value: "+234 809 777 8888" }],
+  },
+  {
+    id: "c-b",
+    name: "Buyer B",
+    contact: "0809-777-8888",
+    country: "尼日利亚",
+    total_orders: 0,
+    total_sales_rmb: 0,
+    last_order_date: null,
+    secondary_contacts: [],
+  },
+]);
+assert.equal(dupGroups.length, 1, "Secondary contact phone match must detect suspected duplicate");
+assert.deepEqual(dupGroups[0].members.map((m) => m.id), ["c-a", "c-b"]);
 
 console.log("test-crm-step3: all PGlite + app-layer assertions passed.");

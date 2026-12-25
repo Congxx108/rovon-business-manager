@@ -442,7 +442,9 @@ export async function getCustomers(filters: CustomerFilters = {}, limit = 60, of
   }
 
   let query = supabase.from("customers").select("*", { count: "exact" });
-  if (sort === "last_order_desc") {
+  if (sort === "last_follow_desc") {
+    query = query.order("last_follow_date", { ascending: false, nullsFirst: false });
+  } else if (sort === "last_order_desc") {
     query = query.order("last_order_date", { ascending: false, nullsFirst: false });
   } else if (sort === "silent_desc") {
     query = query.order("days_since_last_order", { ascending: false, nullsFirst: false });
@@ -651,36 +653,6 @@ export async function getCustomerCounts() {
     { all: all.count ?? 0, ordered: ordered.count ?? 0, prospect: prospect.count ?? 0, due: due.count ?? 0 },
     all.error?.message ?? ordered.error?.message ?? prospect.error?.message ?? due.error?.message,
   );
-}
-
-export async function getDueFollowCustomers(limit = 12): Promise<DataResult<Customer[]>> {
-  if (!isSupabaseConfigured()) return emptyResult([]);
-  const supabase = getSupabaseAdminClient();
-  const cutoff = addDays(hongKongToday(), 7);
-  let { data, error } = await supabase
-    .from("customers_live")
-    .select("*")
-    .not("next_follow_date", "is", null)
-    .lte("next_follow_date", cutoff)
-    .neq("follow_priority", "不再跟进")
-    .order("next_follow_date", { ascending: true })
-    .order("total_sales_rmb", { ascending: false })
-    .limit(limit);
-  if (error && isMissingLiveView(error.message)) {
-    ({ data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .not("next_follow_date", "is", null)
-      .lte("next_follow_date", cutoff)
-      .order("next_follow_date", { ascending: true })
-      .order("total_sales_rmb", { ascending: false })
-      .limit(limit));
-  }
-  if (error) return emptyResult([], error.message);
-  const rows = ((data ?? []) as Customer[])
-    .map((row) => hydrateCustomerLiveMetrics(row))
-    .filter((row) => row.follow_priority !== "不再跟进");
-  return emptyResult(rows);
 }
 
 export async function getCustomerFollowups(customerId: string): Promise<DataResult<CustomerFollowup[]> & { tableMissing?: boolean }> {
@@ -1127,37 +1099,6 @@ export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFil
   });
 }
 
-export async function getRecentFollowedCustomers(limit = 10): Promise<DataResult<Customer[]>> {
-  if (!isSupabaseConfigured()) return emptyResult([]);
-
-  const today = hongKongToday();
-  const startDate = addDays(today, -4);
-  const supabase = getSupabaseAdminClient();
-  let { data, error } = await supabase
-    .from("customers_live")
-    .select("*")
-    .not("last_follow_date", "is", null)
-    .gte("last_follow_date", startDate)
-    .lte("last_follow_date", today)
-    .order("last_follow_date", { ascending: false })
-    .order("updated_at", { ascending: false })
-    .limit(limit);
-  if (error && isMissingLiveView(error.message)) {
-    ({ data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .not("last_follow_date", "is", null)
-      .gte("last_follow_date", startDate)
-      .lte("last_follow_date", today)
-      .order("last_follow_date", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .limit(limit));
-  }
-
-  if (error) return emptyResult([], error.message);
-  return emptyResult(((data ?? []) as Customer[]).map((row) => hydrateCustomerLiveMetrics(row)));
-}
-
 export async function getCustomerById(id: string): Promise<DataResult<Customer | null>> {
   if (!isSupabaseConfigured()) return emptyResult(null);
 
@@ -1530,14 +1471,14 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     id: string; name: string | null; contact: string | null; country: string | null;
     total_orders: number | null; total_sales_rmb: number | null; repurchase_status: string | null;
     repurchase_potential: string | null; follow_priority: string | null; last_order_date: string | null;
-    last_follow_result?: string | null;
+    last_follow_result?: string | null; secondary_contacts?: Customer["secondary_contacts"];
   };
   let orders: DataCheckOrder[];
   let customers: DataCheckCustomer[];
   try {
     [orders, customers] = await Promise.all([
       readAllPages<DataCheckOrder>((from, to) => supabase.from("orders").select("order_no,order_date,country,product_line,sales_amount_rmb,sales_amount_effective_rmb,quantity,customer_name,contact,is_refund_or_cancelled,shipping_status,shipping_method,shipping_company,tracking_no,shipping_date", { count: "exact" }).order("id").range(from, to)),
-      readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers_live").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date,last_follow_result", { count: "exact" }).order("id").range(from, to))
+      readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers_live").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date,last_follow_result,secondary_contacts", { count: "exact" }).order("id").range(from, to))
         .catch(async (err) => {
           if (!isMissingLiveView(err instanceof Error ? err.message : String(err))) throw err;
           const raw = await readAllPages<DataCheckCustomer>((from, to) => supabase.from("customers").select("id,name,contact,country,total_orders,total_sales_rmb,repurchase_status,repurchase_potential,follow_priority,last_order_date,last_follow_result", { count: "exact" }).order("id").range(from, to));
@@ -1561,6 +1502,7 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
       total_orders: Number(c.total_orders ?? 0),
       total_sales_rmb: Number(c.total_sales_rmb ?? 0),
       last_order_date: c.last_order_date ?? null,
+      secondary_contacts: c.secondary_contacts ?? [],
     })),
   );
   const topCustomers = [...customers]
@@ -1591,10 +1533,15 @@ export async function getDataCheckData(): Promise<DataResult<DataCheckData>> {
     customers: [
       metric("客户总数", customers.length, "ok"),
       metric("已复购客户数", customers.filter((customer) => customer.repurchase_status === "已复购").length, "ok"),
+      metric("意向未成单客户数", customers.filter((customer) => Number(customer.total_orders ?? 0) === 0).length, "ok"),
       metric("优先跟进客户数", customers.filter((customer) => customer.follow_priority === "优先跟进").length, "warn"),
       metric("可跟进客户数", customers.filter((customer) => customer.follow_priority === "可跟进").length, "warn"),
-      metric("最近下单日期为空的客户数", customers.filter((customer) => !customer.last_order_date).length, "warn"),
-      metric("疑似重复建档客户组数（号码格式/同名差异）", duplicateCustomers.length, "warn"),
+      metric(
+        "已成单但缺少最近下单日期的客户数",
+        customers.filter((customer) => Number(customer.total_orders ?? 0) > 0 && !customer.last_order_date).length,
+        "warn",
+      ),
+      metric("疑似重复建档客户组数（主/副号码或同名差异）", duplicateCustomers.length, "warn"),
     ],
     duplicateCustomers,
     shipping: [

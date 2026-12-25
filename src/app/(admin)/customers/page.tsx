@@ -8,9 +8,7 @@ import {
   getBuyerIntentRadar,
   getCustomerOverviewStats,
   getCustomers,
-  getDueFollowCustomers,
   getPipelineProspects,
-  getRecentFollowedCustomers,
 } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -38,18 +36,17 @@ export default async function CustomersPage({
     page?: string;
   }>;
 }) {
-  const { refreshed, error, view, page: pageParam, ...filters } = await searchParams;
-  delete filters.recent;
+  const { recent, refreshed, error, view, page: pageParam, ...rawFilters } = await searchParams;
+  // Backward compatibility for legacy ?recent=1 bookmarks -> sort by last_follow_desc
+  const filters = recent === "1" && !rawFilters.sort ? { ...rawFilters, sort: "last_follow_desc" } : rawFilters;
   const viewMode = view === "board" ? "board" : "list";
   const pageSize = 60;
   const requestedPage = Number(pageParam);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1;
 
-  const [result, overview, recent, due, radar, boardProspects] = await Promise.all([
+  const [result, overview, radar, boardProspects] = await Promise.all([
     getCustomers(filters, pageSize, (page - 1) * pageSize),
     getCustomerOverviewStats(),
-    getRecentFollowedCustomers(),
-    getDueFollowCustomers(),
     getBuyerIntentRadar(72, 8),
     viewMode === "board"
       ? getPipelineProspects({
@@ -76,7 +73,7 @@ export default async function CustomersPage({
           </>
         }
       />
-      <StatusNote configured={result.configured} error={result.error ?? overview.error ?? recent.error ?? due.error} />
+      <StatusNote configured={result.configured} error={result.error ?? overview.error} />
       {error ? (
         <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {error}
@@ -92,8 +89,6 @@ export default async function CustomersPage({
         key={JSON.stringify({ ...filters, view: viewMode })}
         allCustomers={result.data}
         filterOptions={overview.data.filterOptions}
-        recentFollowed={recent.data}
-        dueFollow={due.data}
         intentRadar={radar.data}
         pipelineProspects={boardProspects.data}
         counts={overview.data.counts}

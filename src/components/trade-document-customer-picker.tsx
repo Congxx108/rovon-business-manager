@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Search, UserCheck, X } from "lucide-react";
+import { ChevronDown, Loader2, Search, UserCheck, X } from "lucide-react";
 import type { TradeCustomerOption } from "@/lib/data";
 
 export function TradeCustomerCombobox({
@@ -20,27 +20,73 @@ export function TradeCustomerCombobox({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [remoteResults, setRemoteResults] = useState<TradeCustomerOption[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<TradeCustomerOption | null>(null);
   const anchorRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
 
-  const selected = useMemo(
-    () => (value ? customers.find((c) => c.id === value) ?? null : null),
-    [customers, value],
-  );
+  const selected = useMemo(() => {
+    if (!value) return null;
+    return (
+      customers.find((c) => c.id === value) ??
+      remoteResults.find((c) => c.id === value) ??
+      (selectedSnapshot?.id === value ? selectedSnapshot : null)
+    );
+  }, [customers, remoteResults, selectedSnapshot, value]);
+
+  // Live server search for queries >= 2 chars (covers >300 customers, secondary contacts, warehouses, tags)
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(
+          `/api/customers/search?q=${encodeURIComponent(trimmed)}&limit=30`,
+          { signal: controller.signal, cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as { customers?: TradeCustomerOption[] };
+        if (Array.isArray(json.customers)) {
+          setRemoteResults(json.customers);
+        }
+      } catch {
+        // Ignore aborted or transient fetch errors; local filter stays available
+      } finally {
+        if (!controller.signal.aborted) setSearching(false);
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      setSearching(false);
+    };
+  }, [open, query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return customers.slice(0, 60);
-    return customers
-      .filter((c) =>
-        [c.name, c.default_buyer_name, c.contact, c.country]
-          .filter(Boolean)
-          .some((field) => field!.toLowerCase().includes(q)),
-      )
-      .slice(0, 60);
-  }, [customers, query]);
+    const localMatches = customers.filter((c) =>
+      [c.name, c.default_buyer_name, c.contact, c.country]
+        .filter(Boolean)
+        .some((field) => field!.toLowerCase().includes(q)),
+    );
+    if (q.length < 2 || remoteResults.length === 0) return localMatches.slice(0, 60);
+    const merged = new Map<string, TradeCustomerOption>();
+    for (const row of remoteResults) merged.set(row.id, row);
+    for (const row of localMatches) {
+      if (!merged.has(row.id)) merged.set(row.id, row);
+    }
+    return Array.from(merged.values()).slice(0, 60);
+  }, [customers, query, remoteResults]);
 
   useEffect(() => {
     if (!open) return;
@@ -124,6 +170,7 @@ export function TradeCustomerCombobox({
             title="清除客户绑定"
             aria-label="清除客户绑定"
             onClick={() => {
+              setSelectedSnapshot(null);
               onClear();
               setOpen(false);
             }}
@@ -142,13 +189,17 @@ export function TradeCustomerCombobox({
               className="fixed z-50 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/15"
             >
               <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
-                <Search className="size-3.5 shrink-0 text-slate-400" />
+                {searching ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-blue-600" />
+                ) : (
+                  <Search className="size-3.5 shrink-0 text-slate-400" />
+                )}
                 <input
                   ref={inputRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索客户名、公司抬头、国家或联系方式…"
+                  placeholder="搜索客户名、抬头、主/副号码、货代仓或国家…"
                   className="w-full bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400"
                 />
               </div>
@@ -161,6 +212,7 @@ export function TradeCustomerCombobox({
                         key={c.id}
                         type="button"
                         onClick={() => {
+                          setSelectedSnapshot(c);
                           onSelect(c);
                           setOpen(false);
                         }}

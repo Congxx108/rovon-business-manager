@@ -42,6 +42,8 @@ export type MergeCustomersResult = {
   mergedDocs?: number;
   mergedFollowups?: number;
   mergedShares?: number;
+  mergedInquiries?: number;
+  mergedSamples?: number;
 };
 
 const UUID_PATTERN = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -61,7 +63,7 @@ export async function mergeCustomersAction(sourceId: string, targetId: string): 
     return {
       ok: false,
       error: missingRpc
-        ? "数据库尚未执行客户合并迁移（20261214120000），请先在 Supabase 执行最新迁移 SQL。"
+        ? "数据库尚未执行客户合并迁移，请先在 Supabase 执行最新迁移 SQL。"
         : `合并失败：${error.message}`,
     };
   }
@@ -77,6 +79,8 @@ export async function mergeCustomersAction(sourceId: string, targetId: string): 
     mergedDocs?: number;
     mergedFollowups?: number;
     mergedShares?: number;
+    mergedInquiries?: number;
+    mergedSamples?: number;
   };
   return {
     ok: true,
@@ -84,6 +88,8 @@ export async function mergeCustomersAction(sourceId: string, targetId: string): 
     mergedDocs: Number(payload.mergedDocs ?? 0),
     mergedFollowups: Number(payload.mergedFollowups ?? 0),
     mergedShares: Number(payload.mergedShares ?? 0),
+    mergedInquiries: Number(payload.mergedInquiries ?? 0),
+    mergedSamples: Number(payload.mergedSamples ?? 0),
   };
 }
 

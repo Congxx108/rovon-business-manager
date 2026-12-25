@@ -33,7 +33,7 @@ export function DuplicateCustomersCard({ groups }: { groups: DuplicateCustomerGr
 
     const ok = window.confirm(
       `确认将「${source.name}」合并到主档案「${target.name}」？\n\n` +
-      `系统将在同一事务内自动把所有关联订单、单据、跟进记录与画册分享归并到主档案，并保留备注，操作不可撤销。`,
+      `系统将在同一事务内自动把所有关联订单、单据、跟进记录、画册分享、展厅询盘与样品记录归并到主档案，并保留副号码与备注，操作不可撤销。`,
     );
     if (!ok) return;
 
@@ -46,9 +46,13 @@ export function DuplicateCustomersCard({ groups }: { groups: DuplicateCustomerGr
         setFeedback({ tone: "error", text: res.error || "客户合并失败，请重试。" });
         return;
       }
+      const extraParts = [
+        res.mergedInquiries ? `${res.mergedInquiries} 条询盘` : "",
+        res.mergedSamples ? `${res.mergedSamples} 条样品` : "",
+      ].filter(Boolean);
       setFeedback({
         tone: "ok",
-        text: `已将「${source.name}」合并到「${target.name}」（迁移 ${res.mergedOrders ?? 0} 笔订单、${res.mergedDocs ?? 0} 份单据、${res.mergedFollowups ?? 0} 条跟进、${res.mergedShares ?? 0} 条分享）。`,
+        text: `已将「${source.name}」合并到「${target.name}」（迁移 ${res.mergedOrders ?? 0} 笔订单、${res.mergedDocs ?? 0} 份单据、${res.mergedFollowups ?? 0} 条跟进、${res.mergedShares ?? 0} 条分享${extraParts.length ? `、${extraParts.join("、")}` : ""}）。`,
       });
       router.refresh();
     });

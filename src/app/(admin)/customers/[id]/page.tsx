@@ -1,5 +1,6 @@
 ﻿import Link from "next/link";
 import { notFound } from "next/navigation";
+import { MessageCircle } from "lucide-react";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { CustomerFollowupPanel } from "@/components/customer-followup-panel";
 import {
@@ -651,9 +652,11 @@ export default async function CustomerDetailPage({
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-100"
+                title="直接打开 WhatsApp 聊天"
+                aria-label="直接打开 WhatsApp 聊天"
+                className="inline-flex size-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50/70 text-emerald-700 transition hover:bg-emerald-100"
               >
-                WhatsApp
+                <MessageCircle className="size-4" aria-hidden />
               </a>
             ) : null}
             <Button href={`/customers/${customer.id}/edit`} variant="secondary">

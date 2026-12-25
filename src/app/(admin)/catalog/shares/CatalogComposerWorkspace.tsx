@@ -1126,7 +1126,13 @@ export function CatalogComposerWorkspace({
   onError,
 }: {
   initialConfig: ComposerInitialConfig;
-  customer: { id: string; name: string; contact: string | null } | null;
+  customer: {
+    id: string;
+    name: string;
+    contact: string | null;
+    waChannel?: string | null;
+    country?: string | null;
+  } | null;
   presets: any[];
   products: any[];
   settings: any;
@@ -2887,7 +2893,11 @@ export function CatalogComposerWorkspace({
                 channels={whatsappChannels}
                 value={copyWaCode}
                 onChange={onCopyWaCode}
-                label="归属 WA 号码"
+                label={
+                  customer?.waChannel && copyWaCode.toLowerCase() === customer.waChannel.toLowerCase()
+                    ? `归属 WA 号码（已匹配客户主号 ${customer.waChannel}）`
+                    : "归属 WA 号码"
+                }
               />
 
               <label className="block space-y-1">

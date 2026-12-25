@@ -19,6 +19,7 @@ import {
   hongKongToday,
 } from "@/lib/followups";
 import { formatDate } from "@/lib/format";
+import { requestParsedCustomerText } from "@/lib/parse-text-client";
 import type { CustomerFollowup } from "@/lib/types";
 
 type CategoryFilter = "all" | TimelineEventCategory;
@@ -116,26 +117,7 @@ export function CustomerFollowupPanel({
     setParsing(true);
     setParseNote("");
     try {
-      const res = await fetch("/api/ai/parse-text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: rawChat.trim() }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        parsed?: {
-          suggestedSummary?: string;
-          remark?: string;
-          suggestedActionType?: string;
-          suggestedResult?: string;
-          suggestedNextFollowDate?: string;
-          mode?: "rule" | "ai";
-        };
-      };
-      if (!res.ok || !json.parsed) {
-        throw new Error(json.error || "解析失败");
-      }
-      const p = json.parsed;
+      const p = await requestParsedCustomerText(rawChat);
       if (p.suggestedSummary || p.remark) {
         setSummary(p.suggestedSummary || p.remark || "");
       }
