@@ -10,11 +10,15 @@ import {
   BookOpen,
   ExternalLink,
   FileText,
+  Kanban,
+  List,
   MessageCircle,
   MoreHorizontal,
   Pencil,
   ShoppingCart,
 } from "lucide-react";
+import { BuyerIntentRadar } from "@/components/buyer-intent-radar";
+import { CustomerPipelineBoard } from "@/components/customer-pipeline-board";
 import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
 import { CopyInlineButton } from "@/components/order-row-controls";
 import {
@@ -28,6 +32,15 @@ import {
   tableShellClassName,
 } from "@/components/ui";
 import {
+  LEAD_SOURCE_OPTIONS,
+  PIPELINE_STAGES,
+  pipelineStageTone,
+  resolveEffectivePipelineStage,
+  summarizeCustomerFinancialRisk,
+  WA_CHANNEL_OPTIONS,
+  type BuyerIntentSignal,
+} from "@/lib/crm";
+import {
   classifyFollowDue,
   computeAverageRepurchaseCycleDays,
   CUSTOMER_SORT_OPTIONS,
@@ -35,6 +48,7 @@ import {
   whatsAppHrefFromContact,
 } from "@/lib/followups";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
+import type { CustomerFilterOptions, CustomerOverviewCounts } from "@/lib/data";
 import type { Customer } from "@/lib/types";
 
 type InitialFilters = {
@@ -45,12 +59,12 @@ type InitialFilters = {
   valueLevel?: string;
   country?: string;
   sort?: string;
-};
-
-type FilterOptions = {
-  followPriorities: string[];
-  valueLevels: string[];
-  countries: string[];
+  pipelineStage?: string;
+  leadSource?: string;
+  waChannel?: string;
+  tag?: string;
+  riskOnly?: string;
+  view?: "list" | "board";
 };
 
 const stickyLeftHeaderClassName =
@@ -70,6 +84,8 @@ export function CustomersWorkspace({
   filterOptions,
   recentFollowed,
   dueFollow,
+  intentRadar,
+  pipelineProspects,
   counts,
   page,
   total,
@@ -77,10 +93,12 @@ export function CustomersWorkspace({
   initialFilters,
 }: {
   allCustomers: Customer[];
-  filterOptions: FilterOptions;
+  filterOptions: CustomerFilterOptions;
   recentFollowed: Customer[];
   dueFollow: Customer[];
-  counts: { all: number; ordered: number; prospect: number; due: number };
+  intentRadar: BuyerIntentSignal[];
+  pipelineProspects: Customer[];
+  counts: CustomerOverviewCounts;
   page: number;
   total: number;
   pageSize: number;
@@ -90,92 +108,180 @@ export function CustomersWorkspace({
     initialFilters.stage === "ordered" || initialFilters.stage === "prospect" ? initialFilters.stage : "",
   );
   const [dueOnly, setDueOnly] = useState<boolean>(initialFilters.dueOnly === "1" || initialFilters.dueOnly === "today");
+  const [riskOnly, setRiskOnly] = useState<string>(
+    initialFilters.riskOnly === "unpaid" || initialFilters.riskOnly === "shipped_unpaid" ? initialFilters.riskOnly : "",
+  );
+  const viewMode = initialFilters.view === "board" ? "board" : "list";
   const showRecentTab = useSearchParams().get("recent") === "1";
   const [search, setSearch] = useState<string>(initialFilters.search ?? "");
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
   const [country, setCountry] = useState<string>(initialFilters.country ?? "");
+  const [pipelineStage, setPipelineStage] = useState<string>(initialFilters.pipelineStage ?? "");
+  const [leadSource, setLeadSource] = useState<string>(initialFilters.leadSource ?? "");
+  const [waChannel, setWaChannel] = useState<string>(initialFilters.waChannel ?? "");
+  const [tag, setTag] = useState<string>(initialFilters.tag ?? "");
   const [sort, setSort] = useState<string>(normalizeCustomerSort(initialFilters.sort));
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
   const { navigate, pending } = useListNavigation();
   const visibleCustomers = allCustomers;
   const hasFilters = Boolean(
-    search.trim() || followPriority || valueLevel || country || stage || dueOnly || sort !== "sales_desc",
+    search.trim() ||
+      followPriority ||
+      valueLevel ||
+      country ||
+      stage ||
+      dueOnly ||
+      riskOnly ||
+      pipelineStage ||
+      leadSource ||
+      waChannel ||
+      tag ||
+      sort !== "sales_desc",
   );
 
-  function filterUrl(
-    next: {
-      stage: string;
-      dueOnly: boolean;
-      dueWindow?: "1" | "today";
-      search: string;
-      followPriority: string;
-      valueLevel: string;
-      country: string;
-      sort?: string;
-    },
-    pageNumber = 1,
-  ) {
+  type FilterState = {
+    stage: string;
+    dueOnly: boolean;
+    dueWindow?: "1" | "today";
+    riskOnly: string;
+    search: string;
+    followPriority: string;
+    valueLevel: string;
+    country: string;
+    pipelineStage: string;
+    leadSource: string;
+    waChannel: string;
+    tag: string;
+    sort?: string;
+    view?: "list" | "board";
+  };
+
+  function currentFilterState(overrides: Partial<FilterState> = {}): FilterState {
+    return {
+      stage,
+      dueOnly,
+      riskOnly,
+      search,
+      followPriority,
+      valueLevel,
+      country,
+      pipelineStage,
+      leadSource,
+      waChannel,
+      tag,
+      sort,
+      view: viewMode,
+      ...overrides,
+    };
+  }
+
+  function filterUrl(next: FilterState, pageNumber = 1) {
     const params = new URLSearchParams();
+    if (next.view === "board") params.set("view", "board");
     if (next.stage) params.set("stage", next.stage);
     if (next.dueOnly) params.set("dueOnly", next.dueWindow ?? (initialFilters.dueOnly === "today" ? "today" : "1"));
+    if (next.riskOnly) params.set("riskOnly", next.riskOnly);
     if (next.search.trim()) params.set("search", next.search.trim());
     if (next.followPriority) params.set("followPriority", next.followPriority);
     if (next.valueLevel) params.set("valueLevel", next.valueLevel);
     if (next.country) params.set("country", next.country);
+    if (next.pipelineStage) params.set("pipelineStage", next.pipelineStage);
+    if (next.leadSource) params.set("leadSource", next.leadSource);
+    if (next.waChannel) params.set("waChannel", next.waChannel);
+    if (next.tag) params.set("tag", next.tag);
     const activeSort = normalizeCustomerSort(next.sort ?? sort);
     if (activeSort !== "sales_desc") params.set("sort", activeSort);
-    if (pageNumber > 1) params.set("page", String(pageNumber));
+    if (pageNumber > 1 && next.view !== "board") params.set("page", String(pageNumber));
     return params.size ? "/customers?" + params.toString() : "/customers";
   }
 
-  function selectQuickTab(nextStage: string, nextDueOnly: boolean) {
+  function selectQuickTab(nextStage: string, nextDueOnly: boolean, nextRiskOnly = "") {
     setStage(nextStage);
     setDueOnly(nextDueOnly);
-    navigate(filterUrl({ stage: nextStage, dueOnly: nextDueOnly, search, followPriority, valueLevel, country, sort }));
+    setRiskOnly(nextRiskOnly);
+    navigate(
+      filterUrl(
+        currentFilterState({
+          stage: nextStage,
+          dueOnly: nextDueOnly,
+          riskOnly: nextRiskOnly,
+          view: "list",
+          sort: nextRiskOnly ? "unpaid_desc" : sort,
+        }),
+      ),
+    );
+  }
+
+  function switchView(nextView: "list" | "board") {
+    navigate(
+      filterUrl(
+        currentFilterState({
+          view: nextView,
+          stage: nextView === "board" ? "" : stage,
+          dueOnly: nextView === "board" ? false : dueOnly,
+          riskOnly: nextView === "board" ? "" : riskOnly,
+        }),
+      ),
+    );
   }
 
   function resetFilters() {
     setStage("");
     setDueOnly(false);
+    setRiskOnly("");
     setSearch("");
     setFollowPriority("");
     setValueLevel("");
     setCountry("");
+    setPipelineStage("");
+    setLeadSource("");
+    setWaChannel("");
+    setTag("");
     setSort("sales_desc");
     navigate(
       filterUrl({
         stage: "",
         dueOnly: false,
+        riskOnly: "",
         search: "",
         followPriority: "",
         valueLevel: "",
         country: "",
+        pipelineStage: "",
+        leadSource: "",
+        waChannel: "",
+        tag: "",
         sort: "sales_desc",
+        view: viewMode,
       }),
     );
   }
 
   function handleFilterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country, sort }));
+    navigate(filterUrl(currentFilterState()));
   }
 
   const activeTab = showRecentTab
     ? "recent"
-    : dueOnly
-      ? "due"
-      : stage === "ordered"
-        ? "ordered"
-        : stage === "prospect"
-          ? "prospect"
-          : "all";
+    : viewMode === "board"
+      ? "board"
+      : riskOnly
+        ? "unpaid"
+        : dueOnly
+          ? "due"
+          : stage === "ordered"
+            ? "ordered"
+            : stage === "prospect"
+              ? "prospect"
+              : "all";
 
   const tabItems: Array<{
     key: string;
     label: string;
     count: number;
-    tone?: "neutral" | "warning";
+    tone?: "neutral" | "warning" | "danger";
     onClick: () => void;
   }> = [
     { key: "all", label: "全部客户", count: counts.all, onClick: () => selectQuickTab("", false) },
@@ -188,69 +294,128 @@ export function CustomersWorkspace({
       tone: "warning",
       onClick: () => selectQuickTab("", true),
     },
+    ...(counts.unpaid > 0 || riskOnly
+      ? [
+          {
+            key: "unpaid",
+            label: counts.shippedUnpaid > 0 ? `有未结尾款（已发未结 ${counts.shippedUnpaid}）` : "有未结尾款",
+            count: counts.unpaid,
+            tone: (counts.shippedUnpaid > 0 ? "danger" : "warning") as "danger" | "warning",
+            onClick: () => selectQuickTab("", false, "unpaid"),
+          },
+        ]
+      : []),
     {
       key: "recent",
       label: "近5日已跟进",
       count: recentFollowed.length,
       onClick: () => {
         const url = new URL(window.location.href);
+        url.searchParams.delete("view");
         url.searchParams.set("recent", "1");
         window.history.replaceState(null, "", url.pathname + url.search);
       },
     },
   ];
 
+  const leadSourceOptions = Array.from(new Set([...LEAD_SOURCE_OPTIONS, ...filterOptions.leadSources]));
+  const waChannelOptions = Array.from(new Set([...WA_CHANNEL_OPTIONS, ...filterOptions.waChannels]));
+  const pipelineStageOptions = filterOptions.pipelineStages.length ? filterOptions.pipelineStages : [...PIPELINE_STAGES];
+
   return (
     <>
       <ListPosition list="/customers" />
       <ListProgress pending={pending} />
-      <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="客户阶段快捷筛选">
-        {tabItems.map((tab) => {
-          const isActive = activeTab === tab.key;
-          const activeLook =
-            tab.tone === "warning"
-              ? "border-amber-600 bg-amber-600 text-white shadow-sm"
-              : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
-          const pillClass = isActive
-            ? "bg-white/20 text-white"
-            : tab.tone === "warning" && tab.count > 0
-              ? "bg-amber-100 text-amber-800"
-              : "bg-slate-100 text-slate-600";
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={tab.onClick}
-              className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                isActive
-                  ? activeLook
-                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${pillClass}`}>
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="客户阶段快捷筛选">
+          {tabItems.map((tab) => {
+            const isActive = activeTab === tab.key;
+            const activeLook =
+              tab.tone === "danger"
+                ? "border-rose-600 bg-rose-600 text-white shadow-sm"
+                : tab.tone === "warning"
+                  ? "border-amber-600 bg-amber-600 text-white shadow-sm"
+                  : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
+            const pillClass = isActive
+              ? "bg-white/20 text-white"
+              : tab.tone === "danger" && tab.count > 0
+                ? "bg-rose-100 text-rose-800"
+                : tab.tone === "warning" && tab.count > 0
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-slate-100 text-slate-600";
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={tab.onClick}
+                className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                  isActive
+                    ? activeLook
+                    : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${pillClass}`}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
+          <button
+            type="button"
+            onClick={() => switchView("list")}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
+              viewMode === "list" && !showRecentTab
+                ? "bg-[#0f274a] text-white"
+                : "text-slate-600 hover:text-slate-950"
+            }`}
+          >
+            <List className="size-3.5" aria-hidden />
+            列表
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView("board")}
+            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
+              viewMode === "board" && !showRecentTab
+                ? "bg-[#0f274a] text-white"
+                : "text-slate-600 hover:text-slate-950"
+            }`}
+          >
+            <Kanban className="size-3.5" aria-hidden />
+            商机看板
+          </button>
+        </div>
       </div>
 
-      {dueOnly && !showRecentTab && (
+      {!showRecentTab ? (
+        <BuyerIntentRadar
+          signals={intentRadar}
+          onQuickView={(id, name) => setQuickCustomer({ id, name })}
+        />
+      ) : null}
+
+      {dueOnly && !showRecentTab && viewMode === "list" && (
         <div className="mb-3 flex flex-wrap gap-3 text-sm text-slate-600">
           <span>当前匹配 {total} 位</span>
           <Link
-            href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country,
-              dueWindow: initialFilters.dueOnly === "today" ? "1" : "today" })}
+            href={filterUrl(
+              currentFilterState({
+                dueWindow: initialFilters.dueOnly === "today" ? "1" : "today",
+              }),
+            )}
             className="text-blue-700 hover:underline"
           >
             {initialFilters.dueOnly === "today" ? "同时查看未来 7 天" : "只看今日及逾期"}
           </Link>
         </div>
       )}
-      {dueFollow.length > 0 && !showRecentTab && !dueOnly ? (
+      {dueFollow.length > 0 && !showRecentTab && !dueOnly && viewMode === "list" ? (
         <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/80 to-white px-4 py-2.5 text-xs shadow-xs">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="warning">7 天内及逾期 {counts.due} 位</Badge>
@@ -294,7 +459,7 @@ export function CustomersWorkspace({
                   name="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="客户名 / 电话 / 抬头 / 货代 / 备注"
+                  placeholder="客户名 / 电话 / 标签 / 抬头 / 货代 / 备注"
                   className={inputClassName}
                 />
               </label>
@@ -306,7 +471,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setFollowPriority(next);
-                    navigate(filterUrl({ stage, dueOnly, search, followPriority: next, valueLevel, country }));
+                    navigate(filterUrl(currentFilterState({ followPriority: next })));
                   }}
                   className={inputClassName}
                 >
@@ -326,7 +491,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setValueLevel(next);
-                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel: next, country }));
+                    navigate(filterUrl(currentFilterState({ valueLevel: next })));
                   }}
                   className={inputClassName}
                 >
@@ -346,7 +511,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setCountry(next);
-                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country: next, sort }));
+                    navigate(filterUrl(currentFilterState({ country: next })));
                   }}
                   className={inputClassName}
                 >
@@ -366,7 +531,7 @@ export function CustomersWorkspace({
                   onChange={(e) => {
                     const next = e.target.value;
                     setSort(next);
-                    navigate(filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country, sort: next }));
+                    navigate(filterUrl(currentFilterState({ sort: next })));
                   }}
                   className={inputClassName}
                 >
@@ -385,9 +550,101 @@ export function CustomersWorkspace({
                   </Button>
                 ) : null}
               </div>
+
+              <div className="col-span-full grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-2.5 sm:grid-cols-4">
+                <label className={labelClassName}>
+                  商机阶段
+                  <select
+                    name="pipelineStage"
+                    value={pipelineStage}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPipelineStage(next);
+                      navigate(filterUrl(currentFilterState({ pipelineStage: next, view: "list" })));
+                    }}
+                    className={`${inputClassName} h-9! text-xs`}
+                  >
+                    <option value="">全部阶段</option>
+                    {pipelineStageOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelClassName}>
+                  客户标签
+                  <select
+                    name="tag"
+                    value={tag}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setTag(next);
+                      navigate(filterUrl(currentFilterState({ tag: next })));
+                    }}
+                    className={`${inputClassName} h-9! text-xs`}
+                  >
+                    <option value="">全部标签</option>
+                    {filterOptions.tags.map((opt) => (
+                      <option key={opt} value={opt}>
+                        #{opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelClassName}>
+                  获客来源
+                  <select
+                    name="leadSource"
+                    value={leadSource}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setLeadSource(next);
+                      navigate(filterUrl(currentFilterState({ leadSource: next })));
+                    }}
+                    className={`${inputClassName} h-9! text-xs`}
+                  >
+                    <option value="">全部来源</option>
+                    {leadSourceOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelClassName}>
+                  主沟通号（WA）
+                  <select
+                    name="waChannel"
+                    value={waChannel}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setWaChannel(next);
+                      navigate(filterUrl(currentFilterState({ waChannel: next })));
+                    }}
+                    className={`${inputClassName} h-9! text-xs`}
+                  >
+                    <option value="">全部沟通号</option>
+                    {waChannelOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </form>
           </FilterBar>
 
+          {viewMode === "board" ? (
+            <CustomerPipelineBoard
+              prospects={pipelineProspects}
+              orderedCount={counts.ordered}
+              onQuickView={(id, name) => setQuickCustomer({ id, name })}
+              onSelectOrderedTab={() => selectQuickTab("ordered", false)}
+            />
+          ) : (
+            <>
           <div className={`customer-list ${tableShellClassName}`}>
             <table className="w-full table-fixed text-left text-sm">
               <colgroup>
@@ -416,6 +673,8 @@ export function CustomersWorkspace({
                 {visibleCustomers.length ? (
                   visibleCustomers.map((customer) => {
                     const isProspect = Number(customer.total_orders ?? 0) === 0;
+                    const effectiveStage = resolveEffectivePipelineStage(customer);
+                    const risk = summarizeCustomerFinancialRisk(customer);
                     const due = classifyFollowDue(customer.next_follow_date);
                     const avgCycle = computeAverageRepurchaseCycleDays(
                       customer.first_order_date,
@@ -427,6 +686,7 @@ export function CustomersWorkspace({
                       customer.days_since_last_order != null &&
                       customer.days_since_last_order > avgCycle &&
                       customer.follow_priority !== "不再跟进";
+                    const rowTags = Array.isArray(customer.tags) ? customer.tags : [];
                     return (
                       <tr data-row-id={customer.id} data-version={customer.updated_at} key={customer.id} className={`${tableRowClassName} group bg-white`}>
                         <td className={stickyLeftCellClassName}>
@@ -439,7 +699,12 @@ export function CustomersWorkspace({
                               >
                                 {customer.name}
                               </Link>
-                              {isProspect ? <Badge tone="info">意向</Badge> : null}
+                              {isProspect ? <Badge tone={pipelineStageTone(effectiveStage)}>{effectiveStage}</Badge> : null}
+                              {customer.wa_channel ? (
+                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  {customer.wa_channel}
+                                </span>
+                              ) : null}
                             </div>
                             <div className="group/copy mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
                               <span className="truncate" title={customer.contact ?? ""}>
@@ -447,13 +712,30 @@ export function CustomersWorkspace({
                               </span>
                               {customer.contact ? <CopyInlineButton value={customer.contact} label="复制联系方式" /> : null}
                             </div>
+                            {rowTags.length > 0 ? (
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {rowTags.slice(0, 2).map((t) => (
+                                  <span
+                                    key={t}
+                                    className="rounded bg-blue-50 px-1.5 py-0.2 text-[10px] font-medium text-blue-700"
+                                  >
+                                    #{t}
+                                  </span>
+                                ))}
+                                {rowTags.length > 2 ? (
+                                  <span className="text-[10px] text-slate-400">+{rowTags.length - 2}</span>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         </td>
 
-                        <td className="px-4 py-2.5" title={[customer.country, customer.main_product_line].filter(Boolean).join(" / ")}>
+                        <td className="px-4 py-2.5" title={[customer.country, customer.main_product_line, customer.lead_source].filter(Boolean).join(" / ")}>
                           <div className="min-w-0 leading-snug">
                             <div className="truncate text-slate-800">{customer.country ?? "-"}</div>
-                            <div className="mt-0.5 truncate text-xs text-slate-500">{customer.main_product_line ?? "-"}</div>
+                            <div className="mt-0.5 truncate text-xs text-slate-500">
+                              {customer.main_product_line || customer.lead_source || "-"}
+                            </div>
                           </div>
                         </td>
 
@@ -466,6 +748,19 @@ export function CustomersWorkspace({
                               <div className="mt-0.5 text-xs text-slate-500">
                                 {formatNumber(customer.total_orders)} 单 · {formatNumber(customer.total_quantity)} 件
                               </div>
+                              {risk.isUrgentShippedUnpaid ? (
+                                <div className="mt-1">
+                                  <Badge tone="danger">已发未结 {formatRmb(risk.shippedUnpaidRmb)}</Badge>
+                                </div>
+                              ) : risk.unpaidBalanceRmb > 0 ? (
+                                <div className="mt-1">
+                                  <Badge tone="warning">待收尾款 {formatRmb(risk.unpaidBalanceRmb)}</Badge>
+                                </div>
+                              ) : risk.pendingShipCount > 0 ? (
+                                <div className="mt-1">
+                                  <Badge tone="info">待发 {risk.pendingShipCount} 单</Badge>
+                                </div>
+                              ) : null}
                             </div>
                           )}
                         </td>
@@ -550,7 +845,7 @@ export function CustomersWorkspace({
               <div className="flex gap-2">
                 {page > 1 && (
                   <Button
-                    href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page - 1)}
+                    href={filterUrl(currentFilterState(), page - 1)}
                     variant="secondary"
                   >
                     上一页
@@ -558,7 +853,7 @@ export function CustomersWorkspace({
                 )}
                 {page * pageSize < total && (
                   <Button
-                    href={filterUrl({ stage, dueOnly, search, followPriority, valueLevel, country }, page + 1)}
+                    href={filterUrl(currentFilterState(), page + 1)}
                     variant="secondary"
                   >
                     下一页
@@ -566,6 +861,8 @@ export function CustomersWorkspace({
                 )}
               </div>
             </nav>
+          )}
+            </>
           )}
         </>
       ) : (

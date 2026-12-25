@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageSquarePlus, Send } from "lucide-react";
+import { CustomerStageControl } from "@/components/customer-stage-control";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
 import { Badge, Button, inputClassName, textareaClassName } from "@/components/ui";
+import { summarizeCustomerFinancialRisk } from "@/lib/crm";
 import {
   classifyFollowDue,
   FOLLOWUP_ACTION_TYPES,
@@ -127,6 +129,7 @@ export function CustomerQuickDrawer({
   const waHref = customer ? whatsAppHrefFromContact(customer.contact) : null;
   const secondaryContacts = customer ? normalizeSecondaryContacts(customer.secondary_contacts) : [];
   const recentInquiries = data?.recentInquiries ?? [];
+  const risk = customer ? summarizeCustomerFinancialRisk(customer) : null;
 
   return (
     <SlideOverDrawer
@@ -200,12 +203,80 @@ export function CustomerQuickDrawer({
                 {customer.follow_priority}
               </Badge>
               <Badge>{customer.customer_value_level}</Badge>
+              {customer.wa_channel ? <Badge tone="info">{customer.wa_channel}</Badge> : null}
+              {customer.lead_source ? <Badge>{customer.lead_source}</Badge> : null}
               {due && due.status !== "none" ? (
                 <Badge tone={due.status === "overdue" ? "danger" : due.status === "today" ? "warning" : "info"}>
                   下次跟进：{due.label}
                 </Badge>
               ) : null}
             </div>
+
+            {customer.total_orders === 0 ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs">
+                <span className="font-medium text-slate-600">商机阶段：</span>
+                <CustomerStageControl
+                  compact
+                  customerId={customer.id}
+                  totalOrders={customer.total_orders}
+                  initialStage={customer.pipeline_stage}
+                  initialLostReason={customer.lost_reason}
+                  onUpdated={(nextStage, nextLostReason) => {
+                    setData((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            customer: {
+                              ...prev.customer,
+                              pipeline_stage: nextStage,
+                              lost_reason: nextLostReason,
+                            },
+                          }
+                        : prev,
+                    );
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {risk && risk.hasRisk ? (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  risk.isUrgentShippedUnpaid
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : "border-amber-200 bg-amber-50/80 text-amber-900"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-2 font-medium tabular-nums">
+                  {risk.isUrgentShippedUnpaid ? (
+                    <span>已发未结 {risk.shippedUnpaidCount} 单 · {formatRmb(risk.shippedUnpaidRmb)}</span>
+                  ) : null}
+                  {risk.unpaidBalanceRmb > 0 && !risk.isUrgentShippedUnpaid ? (
+                    <span>当前待收尾款 {formatRmb(risk.unpaidBalanceRmb)}</span>
+                  ) : null}
+                  {risk.pendingShipCount > 0 ? <span>待发货 {risk.pendingShipCount} 单</span> : null}
+                </div>
+                <Link
+                  href={`/orders?search=${encodeURIComponent(customer.contact || customer.name)}`}
+                  className="font-semibold underline"
+                >
+                  去核对订单 →
+                </Link>
+              </div>
+            ) : null}
+
+            {Array.isArray(customer.tags) && customer.tags.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {customer.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full border border-blue-200/80 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-800"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-3 gap-2.5">
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">

@@ -6,6 +6,7 @@ import {
   CustomerPanoramicTabs,
   type CustomerPanoramicTabKey,
 } from "@/components/customer-panoramic-tabs";
+import { CustomerStageControl } from "@/components/customer-stage-control";
 import { OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { CopyInlineButton, OrderDocsCell } from "@/components/order-row-controls";
 import { CustomerReturnLink } from "@/components/list-position";
@@ -21,6 +22,7 @@ import {
   tableShellClassName,
 } from "@/components/ui";
 import { getCustomerWorkspace } from "@/lib/data";
+import { summarizeCustomerFinancialRisk } from "@/lib/crm";
 import {
   classifyFollowDue,
   computeAverageRepurchaseCycleDays,
@@ -73,6 +75,14 @@ export default async function CustomerDetailPage({
   const due = classifyFollowDue(customer.next_follow_date);
   const isProspect = Number(customer.total_orders ?? 0) === 0;
   const secondaryContacts = normalizeSecondaryContacts(customer.secondary_contacts);
+  const risk = summarizeCustomerFinancialRisk(customer);
+  const avgOrderValue =
+    Number(customer.avg_order_value_rmb ?? 0) > 0
+      ? Number(customer.avg_order_value_rmb)
+      : Number(customer.total_orders ?? 0) > 0
+        ? Number(customer.total_sales_rmb ?? 0) / Number(customer.total_orders)
+        : 0;
+  const customerTags = Array.isArray(customer.tags) ? customer.tags : [];
   const avgCycle = computeAverageRepurchaseCycleDays(
     customer.first_order_date,
     customer.last_order_date,
@@ -642,17 +652,24 @@ export default async function CustomerDetailPage({
           </div>
           <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
             {formatNumber(customer.total_orders)} 单 · {formatNumber(customer.total_quantity)} 件
+            {avgOrderValue > 0 ? ` · 客均 ${formatRmb(avgOrderValue)}` : ""}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
-          <div className="text-xs text-slate-500">客户分层与复购</div>
+        <div className={`rounded-2xl border px-4 py-3 shadow-xs ${risk.isUrgentShippedUnpaid ? "border-rose-200 bg-rose-50/40" : "border-slate-200/80 bg-white/95"}`}>
+          <div className="text-xs text-slate-500">回款与履约状态</div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="text-base font-bold text-slate-950">{customer.customer_value_level}</span>
-            <Badge tone={isProspect ? "info" : "success"}>
-              {isProspect ? "意向未成单" : customer.repurchase_status}
-            </Badge>
+            {risk.isUrgentShippedUnpaid ? (
+              <Badge tone="danger">已发未结 {formatRmb(risk.shippedUnpaidRmb)}</Badge>
+            ) : risk.unpaidBalanceRmb > 0 ? (
+              <Badge tone="warning">待收尾款 {formatRmb(risk.unpaidBalanceRmb)}</Badge>
+            ) : (
+              <Badge tone="success">{isProspect ? "无未结风险" : "尾款已结清"}</Badge>
+            )}
+            {risk.pendingShipCount > 0 ? <Badge tone="info">待发 {risk.pendingShipCount} 单</Badge> : null}
           </div>
-          <div className="mt-0.5 text-xs text-slate-500">{customer.repurchase_potential}</div>
+          <div className="mt-0.5 text-xs text-slate-500">
+            {customer.customer_value_level} · {isProspect ? "意向未成单" : customer.repurchase_status} · {customer.repurchase_potential}
+          </div>
         </div>
         <div className="rounded-2xl border border-slate-200/80 bg-white/95 px-4 py-3 shadow-xs">
           <div className="text-xs text-slate-500">下单节奏</div>
@@ -761,6 +778,49 @@ export default async function CustomerDetailPage({
             <dd className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-slate-700">{customer.remark ?? "-"}</dd>
           </div>
         </dl>
+
+        <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400">商机阶段：</span>
+            <CustomerStageControl
+              compact
+              customerId={customer.id}
+              totalOrders={customer.total_orders}
+              initialStage={customer.pipeline_stage}
+              initialLostReason={customer.lost_reason}
+            />
+            {customer.wa_channel ? (
+              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700">
+                主号：{customer.wa_channel}
+              </span>
+            ) : null}
+            {customer.lead_source ? (
+              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700">
+                来源：{customer.lead_source}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {customerTags.length > 0 ? (
+              customerTags.map((tag) => (
+                <Link
+                  key={tag}
+                  href={`/customers?tag=${encodeURIComponent(tag)}`}
+                  className="rounded-full border border-blue-200/80 bg-blue-50/80 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-100"
+                >
+                  #{tag}
+                </Link>
+              ))
+            ) : (
+              <Link
+                href={`/customers/${customer.id}/edit`}
+                className="text-slate-400 hover:text-blue-700 hover:underline"
+              >
+                + 添加标签 / 归属来源
+              </Link>
+            )}
+          </div>
+        </div>
 
         {secondaryContacts.length > 0 ? (
           <div className="col-span-full border-t border-slate-100 pt-3">

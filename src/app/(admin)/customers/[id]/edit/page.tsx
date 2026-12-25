@@ -3,6 +3,7 @@ import {
   CustomerPrimaryIdentityFields,
   CustomerSecondaryContactsEditor,
 } from "@/components/customer-contacts-editor";
+import { CustomerCrmFields } from "@/components/customer-crm-fields";
 import { FormField } from "@/components/form-field";
 import { CustomerReturnLink } from "@/components/list-position";
 import { PageHeader } from "@/components/page-header";
@@ -91,6 +92,20 @@ export default async function EditCustomerPage({
             initialContact={customer.contact ?? ""}
             initialCountry={customer.country ?? ""}
             countryOptions={countryOptions}
+          />
+        </FormSection>
+
+        <FormSection
+          title="商机阶段、获客来源与客户标签"
+          description="维护意向客户的推进阶段（成单后自动锁定为「已成交」）、主沟通号（WA1–WA4）及定向推新品标签。"
+        >
+          <CustomerCrmFields
+            totalOrders={customer.total_orders}
+            initialStage={customer.pipeline_stage}
+            initialLostReason={customer.lost_reason}
+            initialLeadSource={customer.lead_source}
+            initialWaChannel={customer.wa_channel}
+            initialTags={customer.tags}
           />
         </FormSection>
 

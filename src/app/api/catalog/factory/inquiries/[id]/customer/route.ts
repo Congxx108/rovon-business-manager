@@ -99,23 +99,35 @@ export const POST = withCatalogAuth(
     const summaryText = `展厅选品询盘 #${inquiry.shortCode}：${inquiry.totalStyles} 款 ${inquiry.totalPcs} 件（参考 ${estText}）${skuList ? `；选款：${skuList}` : ""}${inquiry.destination ? `；目的地：${inquiry.destination}` : ""}${remark ? `；备注：${remark}` : ""}`.slice(0, 950);
 
     if (!customer) {
-      const { data: created, error: createError } = await supabase
+      const baseInsert = {
+        customer_key: customerKey,
+        name,
+        contact: contact || null,
+        country: country || null,
+        total_orders: 0,
+        total_quantity: 0,
+        total_sales_rmb: 0,
+        last_follow_date: today,
+        last_follow_result: "已联系-有兴趣",
+        next_follow_date: nextFollowDate,
+        remark: remark || null,
+      };
+      let { data: created, error: createError } = await supabase
         .from("customers")
         .insert({
-          customer_key: customerKey,
-          name,
-          contact: contact || null,
-          country: country || null,
-          total_orders: 0,
-          total_quantity: 0,
-          total_sales_rmb: 0,
-          last_follow_date: today,
-          last_follow_result: "已联系-有兴趣",
-          next_follow_date: nextFollowDate,
-          remark: remark || null,
+          ...baseInsert,
+          pipeline_stage: "已发画册",
+          lead_source: "官网/展厅询盘",
         })
         .select("id, name, contact, country")
         .single();
+      if (createError && /pipeline_stage|lead_source/i.test(createError.message)) {
+        ({ data: created, error: createError } = await supabase
+          .from("customers")
+          .insert(baseInsert)
+          .select("id, name, contact, country")
+          .single());
+      }
 
       if (createError || !created) {
         return NextResponse.json(

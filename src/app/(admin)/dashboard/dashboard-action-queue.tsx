@@ -4,6 +4,7 @@ import { ArrowRight, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { BuyerIntentRadar } from "@/components/buyer-intent-radar";
 import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
 import { OrderNextAction } from "@/components/order-next-action";
 import { dashboardPeriodHref, dashboardQueue, orderEditHref, orderListHref, type QueueTab } from "@/lib/order-navigation";
@@ -81,6 +82,16 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
   ];
 
   return (
+    <>
+      {data.buyerIntentRadar.length > 0 ? (
+        <div className="mt-4">
+          <BuyerIntentRadar
+            signals={data.buyerIntentRadar}
+            onQuickView={(id, name) => setQuickCustomer({ id, name })}
+            compact
+          />
+        </div>
+      ) : null}
     <section
       aria-label="今日处理队列"
       className="ui-panel dashboard-queue mt-4 p-4"
@@ -460,5 +471,6 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
         onClose={() => setQuickCustomer(null)}
       />
     </section>
+    </>
   );
 }

@@ -11,6 +11,7 @@ import {
   normalizeCustomerSort,
   type CustomerQuoteRecord,
 } from "@/lib/followups";
+import { resolveEffectivePipelineStage, type BuyerIntentSignal } from "@/lib/crm";
 import type { Customer, CustomerFollowup, Order, OrderItem, OrderPayment } from "@/lib/types";
 import type { TradeDocument } from "@/lib/trade-documents/model";
 
@@ -357,12 +358,30 @@ export type CustomerFilters = {
   stage?: string;
   dueOnly?: string;
   sort?: string;
+  pipelineStage?: string;
+  leadSource?: string;
+  waChannel?: string;
+  tag?: string;
+  riskOnly?: string;
 };
 
 export type CustomerFilterOptions = {
   followPriorities: string[];
   valueLevels: string[];
   countries: string[];
+  pipelineStages: string[];
+  leadSources: string[];
+  waChannels: string[];
+  tags: string[];
+};
+
+export type CustomerOverviewCounts = {
+  all: number;
+  ordered: number;
+  prospect: number;
+  due: number;
+  unpaid: number;
+  shippedUnpaid: number;
 };
 
 function isMissingLiveView(message?: string | null) {
@@ -383,6 +402,11 @@ export async function getCustomers(filters: CustomerFilters = {}, limit = 60, of
   const search = cleanFilter(filters.search);
   const stage = cleanFilter(filters.stage);
   const dueOnly = cleanFilter(filters.dueOnly);
+  const pipelineStage = cleanFilter(filters.pipelineStage);
+  const leadSource = cleanFilter(filters.leadSource);
+  const waChannel = cleanFilter(filters.waChannel);
+  const tag = cleanFilter(filters.tag);
+  const riskOnly = cleanFilter(filters.riskOnly);
   const sort = normalizeCustomerSort(filters.sort);
   const dueCutoff = dueOnly === "1" || dueOnly === "today" ? addDays(hongKongToday(), dueOnly === "today" ? 0 : 7) : undefined;
   const pattern = search ? "%" + escapeLike(search) + "%" : undefined;
@@ -395,6 +419,11 @@ export async function getCustomers(filters: CustomerFilters = {}, limit = 60, of
       stage,
       dueCutoff,
       pattern,
+      pipelineStage,
+      leadSource,
+      waChannel,
+      tag,
+      riskOnly,
     },
     p_sort: sort,
     p_offset: offset,
@@ -455,43 +484,158 @@ export async function getCustomers(filters: CustomerFilters = {}, limit = 60, of
 
 const loadCustomerOverviewStats = unstable_cache(
   async (dueCutoff: string): Promise<
-    DataResult<{ counts: { all: number; ordered: number; prospect: number; due: number }; filterOptions: CustomerFilterOptions }>
+    DataResult<{
+      counts: CustomerOverviewCounts;
+      pipelineCounts: Record<string, number>;
+      filterOptions: CustomerFilterOptions;
+    }>
   > => {
-    const emptyCounts = { all: 0, ordered: 0, prospect: 0, due: 0 };
-    const emptyOptions: CustomerFilterOptions = { followPriorities: [], valueLevels: [], countries: [] };
+    const emptyCounts: CustomerOverviewCounts = {
+      all: 0,
+      ordered: 0,
+      prospect: 0,
+      due: 0,
+      unpaid: 0,
+      shippedUnpaid: 0,
+    };
+    const emptyOptions: CustomerFilterOptions = {
+      followPriorities: [],
+      valueLevels: [],
+      countries: [],
+      pipelineStages: [],
+      leadSources: [],
+      waChannels: [],
+      tags: [],
+    };
     const supabase = getSupabaseAdminClient();
     const rpc = await supabase.rpc("get_customer_overview_stats", { p_due_cutoff: dueCutoff });
     if (!rpc.error && rpc.data) {
       const parsed = rpc.data as {
-        counts?: { all: number; ordered: number; prospect: number; due: number };
-        filterOptions?: CustomerFilterOptions;
+        counts?: Partial<CustomerOverviewCounts>;
+        pipelineCounts?: Record<string, number>;
+        filterOptions?: Partial<CustomerFilterOptions>;
       };
       return emptyResult({
-        counts: parsed.counts ?? emptyCounts,
-        filterOptions: parsed.filterOptions ?? emptyOptions,
+        counts: { ...emptyCounts, ...(parsed.counts ?? {}) },
+        pipelineCounts: parsed.pipelineCounts ?? {},
+        filterOptions: { ...emptyOptions, ...(parsed.filterOptions ?? {}) },
       });
     }
     if (rpc.error && rpc.error.code !== "PGRST202" && rpc.error.code !== "42883") {
-      return emptyResult({ counts: emptyCounts, filterOptions: emptyOptions }, rpc.error.message);
+      return emptyResult({ counts: emptyCounts, pipelineCounts: {}, filterOptions: emptyOptions }, rpc.error.message);
     }
     const [counts, options] = await Promise.all([getCustomerCounts(), getCustomerFilterOptions()]);
     return emptyResult(
-      { counts: counts.data, filterOptions: options.data },
+      {
+        counts: { ...emptyCounts, ...counts.data },
+        pipelineCounts: {},
+        filterOptions: { ...emptyOptions, ...options.data },
+      },
       counts.error ?? options.error,
     );
   },
   ["customer-overview-stats"],
-  { revalidate: 30, tags: ["customers"] },
+  { revalidate: 30, tags: ["customers", "orders"] },
 );
 
 export async function getCustomerOverviewStats() {
   if (!isSupabaseConfigured()) {
     return emptyResult({
-      counts: { all: 0, ordered: 0, prospect: 0, due: 0 },
-      filterOptions: { followPriorities: [], valueLevels: [], countries: [] },
+      counts: { all: 0, ordered: 0, prospect: 0, due: 0, unpaid: 0, shippedUnpaid: 0 },
+      pipelineCounts: {} as Record<string, number>,
+      filterOptions: {
+        followPriorities: [],
+        valueLevels: [],
+        countries: [],
+        pipelineStages: [],
+        leadSources: [],
+        waChannels: [],
+        tags: [],
+      },
     });
   }
   return loadCustomerOverviewStats(addDays(hongKongToday(), 7));
+}
+
+const loadBuyerIntentRadar = unstable_cache(
+  async (hours: number, limit: number): Promise<DataResult<BuyerIntentSignal[]>> => {
+    const supabase = getSupabaseAdminClient();
+    const { data, error } = await supabase.rpc("get_buyer_intent_radar", {
+      p_hours: hours,
+      p_limit: limit,
+    });
+    if (error) {
+      if (["PGRST202", "42883"].includes(error.code ?? "")) {
+        return emptyResult([]);
+      }
+      return emptyResult([], error.message);
+    }
+    const rows = Array.isArray(data) ? (data as BuyerIntentSignal[]) : [];
+    return emptyResult(rows);
+  },
+  ["buyer-intent-radar"],
+  { revalidate: 30, tags: ["customers", "orders"] },
+);
+
+export async function getBuyerIntentRadar(hours = 72, limit = 10): Promise<DataResult<BuyerIntentSignal[]>> {
+  if (!isSupabaseConfigured()) return emptyResult([]);
+  return loadBuyerIntentRadar(hours, limit);
+}
+
+export async function getPipelineProspects(
+  filters: Pick<CustomerFilters, "search" | "country" | "leadSource" | "waChannel" | "tag"> = {},
+  limit = 200,
+): Promise<DataResult<Customer[]>> {
+  if (!isSupabaseConfigured()) return emptyResult([]);
+  const supabase = getSupabaseAdminClient();
+  const search = cleanFilter(filters.search);
+  const country = cleanFilter(filters.country);
+  const leadSource = cleanFilter(filters.leadSource);
+  const waChannel = cleanFilter(filters.waChannel);
+  const tag = cleanFilter(filters.tag);
+  const pattern = search ? "%" + escapeLike(search) + "%" : undefined;
+
+  const { data: rpcPage, error: rpcError } = await supabase.rpc("customer_list_page", {
+    p_filters: {
+      stage: "prospect",
+      country,
+      leadSource,
+      waChannel,
+      tag,
+      pattern,
+    },
+    p_sort: "due_asc",
+    p_offset: 0,
+    p_limit: limit,
+  });
+
+  if (!rpcError && rpcPage) {
+    const parsed = rpcPage as { rows?: Customer[] };
+    const rows = (parsed.rows ?? []).map((row) => {
+      const live = hydrateCustomerLiveMetrics(row);
+      return { ...live, pipeline_stage: resolveEffectivePipelineStage(live) };
+    });
+    return emptyResult(rows);
+  }
+  if (rpcError && !["PGRST202", "42883"].includes(rpcError.code ?? "")) {
+    return emptyResult([], rpcError.message);
+  }
+
+  let query = supabase
+    .from("customers")
+    .select("*")
+    .eq("total_orders", 0)
+    .order("next_follow_date", { ascending: true, nullsFirst: false })
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (country) query = query.eq("country", country);
+  const { data, error } = await query;
+  if (error) return emptyResult([], error.message);
+  const rows = ((data ?? []) as Customer[]).map((row) => {
+    const live = hydrateCustomerLiveMetrics(row);
+    return { ...live, pipeline_stage: resolveEffectivePipelineStage(live) };
+  });
+  return emptyResult(rows);
 }
 
 export async function getCustomerCounts() {
@@ -898,7 +1042,15 @@ function formatCustomerHistory(
 }
 
 export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFilterOptions>> {
-  const fallback: CustomerFilterOptions = { followPriorities: [], valueLevels: [], countries: [] };
+  const fallback: CustomerFilterOptions = {
+    followPriorities: [],
+    valueLevels: [],
+    countries: [],
+    pipelineStages: [],
+    leadSources: [],
+    waChannels: [],
+    tags: [],
+  };
   if (!isSupabaseConfigured()) return emptyResult(fallback);
 
   const supabase = getSupabaseAdminClient();
@@ -924,6 +1076,10 @@ export async function getCustomerFilterOptions(): Promise<DataResult<CustomerFil
     followPriorities: Array.from(followPriorities).sort(),
     valueLevels: Array.from(valueLevels).sort(),
     countries: Array.from(countries).sort(),
+    pipelineStages: [],
+    leadSources: [],
+    waChannels: [],
+    tags: [],
   });
 }
 
@@ -1053,6 +1209,7 @@ export type DashboardData = {
     Customer,
     "id" | "name" | "contact" | "country" | "total_sales_rmb" | "repurchase_status" | "next_follow_date" | "last_follow_date" | "last_follow_result" | "remark"
   >[];
+  buyerIntentRadar: BuyerIntentSignal[];
   pendingShipping: {
     count: number;
     readyCount: number;
@@ -1147,6 +1304,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     countrySales: [],
     followCustomers: [],
     dueFollowCustomers: [],
+    buyerIntentRadar: [],
     dueTodayCount: 0,
     pendingShipping: {
       count: 0,
@@ -1200,7 +1358,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
       .lte("next_follow_date", dueCutoff).order("next_follow_date").order("id").limit(10);
   };
 
-  const [summaryResult, customersResult, dueFollowResult, shippingRows, riskRows, otherRows] = await Promise.all([
+  const [summaryResult, customersResult, dueFollowResult, shippingRows, riskRows, otherRows, radarResult] = await Promise.all([
     supabase.rpc("business_dashboard_summary", {
       p_from: period.startDate, p_to: period.endDate, p_grain: period.grain, p_today: today,
     }),
@@ -1209,6 +1367,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
     shipping().limit(10),
     balanceQuery().in("shipping_status", riskStates).limit(10),
     balanceQuery().in("shipping_status", ["未发货", "备货中", "无需发货"]).limit(10),
+    getBuyerIntentRadar(72, 6),
   ]);
   const missingAggregate = summaryResult.error?.code === "PGRST202" || summaryResult.error?.code === "42883";
   const error = shippingRows.error ?? riskRows.error ?? otherRows.error ?? customersResult.error ?? dueFollowResult.error ?? (missingAggregate ? null : summaryResult.error);
@@ -1280,6 +1439,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
       countrySales: [...countries.values()].sort((a, b) => b.sales - a.sales),
       followCustomers,
       dueFollowCustomers,
+      buyerIntentRadar: radarResult.data,
       dueTodayCount: summary?.dueToday ?? dueFollowCustomers.filter(c => c.next_follow_date && c.next_follow_date <= today).length,
       pendingShipping: {
         count: summary?.shipping.count ?? pendingOrders.length,

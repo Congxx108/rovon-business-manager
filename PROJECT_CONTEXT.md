@@ -112,6 +112,7 @@
 33. `20261216050000_catalog_operations.sql` — 新增订单提交标识和非空唯一索引。七个函数只供服务端调用。订单列表使用 order_list_page，客户详情使用 customer_workspace，动销使用 catalog_sales_dashboard。save_order_workspace 在订单事务内更新客户统计及询盘，save_inquiry_pi 同步 PI 关联。insert_clearance_batch 按图片请求编号去重，record_catalog_view 原子核销查看次数并记事件。部署应用前先完成迁移，旧记录不回填。
 34. `20261219003158_order_line_pricing_and_source.sql` — order_items 追加可空的 business_line、manual_code、item_description、unit_price_rmb。单价为空时以原始行总额为准。save_order_with_catalog_items 在原事务内写入这些字段，保护新明细不被汇总 CSV 覆盖，不回填旧行。
 35. `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql` — 客户表追加 `secondary_contacts` 与 `shipping_warehouse`，新增 `customers_live` 动态视图（按香港当日实时计算沉默天数与跟进优先级，排除「不再跟进」）、`customer_list_page`（全字段搜索与多维排序）与 `update_customer_profile`（修改主联系方式前自动锚定历史订单/单据/分享/询盘归属），扩展 `customer_workspace` 返回关联 `#INQ` 展厅询盘并升级 `merge_customers` 保留副联系人与货代仓。
+36. `20261225120000_crm_step2_pipeline_radar_tags_risk.sql` — 客户表追加 `pipeline_stage`、`lost_reason`、`lead_source`、`wa_channel`、`tags`（`text[]` + GIN 索引），新增画册分享/PI/`#INQ`/订单四路只向前自动推进商机阶段触发器；扩展 `customers_live` 动态聚合客户级未结尾款/已发未结/待发货单数/客均订单额；新增 `get_buyer_intent_radar()`（近 72h 画册浏览与 `#INQ` 高意向买家雷达）与 `update_customer_crm_fields()` 原子更新 RPC；同步升级 `get_customer_overview_stats`、`customer_list_page` 与 `merge_customers`。
 
 ## 4. 核心业务计算口径
 
@@ -166,6 +167,7 @@
 - `test:p0-p1` — 用 PGlite 真实执行全部迁移验证 `business_line` 尾货迁入、工厂品类触发器隔离与 `merge_customers` 事务归并，以及应用层 `ROVON-NNN` 自动发号、统计隔离与尾货展厅解析
 - `test:p3-loop` — 访问限次、批量建款与重试、订单防重复提交与事务回滚、客户全景、销售榜外商品、多规格去重及函数权限。
 - `test:crm-step1` — 客户动态沉默天数与实时优先级老化、「不再跟进」自动排除、主联系方式安全改号并锚定历史订单、副联系人与货代仓保存/合并/全字段检索、多维排序以及客户全景 `#INQ` 询盘联动。
+- `test:crm-step2` — 商机阶段只向前自动推进触发器（画册分享/PI/`#INQ`/订单）、近 72h 买家意图雷达聚合与排除规则、客户级未结尾款/已发未结/待发货风控指标、标签/来源/WA 沟通号筛选与合并保留。
 - `test:factory-shares` — 预设发布、更新原地址、并发防重、暂停恢复、品牌照片访问、内部产品名防外流、多 WhatsApp 号码白名单分流与防劫持/旧尾标转接、专属分享权限、双币种和水印 PDF。数据库部分用隔离实例执行真实迁移并检查发布函数权限。
 - `test:r2-storage` — Cloudflare R2 AWS SigV4 上传/HEAD/删除、双读校验、画册直连 CDN stem 映射、后台 `_t.jpg` 缩略图改写与删除联动。
 - `test:share-preview` — 构建后启动隔离实例，通过实际 HTTP 响应验证 Open Graph 与 JPEG、两套语言声明、预览和 `HEAD` 零计数，以及正常访问、限次、密码、暂停和过期。

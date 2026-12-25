@@ -106,6 +106,16 @@ export type Customer = {
   default_payment_terms?: string | null;
   secondary_contacts?: CustomerSecondaryContact[] | null;
   shipping_warehouse?: string | null;
+  pipeline_stage?: string | null;
+  lost_reason?: string | null;
+  lead_source?: string | null;
+  wa_channel?: string | null;
+  tags?: string[] | null;
+  unpaid_balance_rmb?: number | null;
+  shipped_unpaid_rmb?: number | null;
+  shipped_unpaid_count?: number | null;
+  pending_ship_count?: number | null;
+  avg_order_value_rmb?: number | null;
   created_at: string;
   updated_at: string;
 };

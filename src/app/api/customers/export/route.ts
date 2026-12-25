@@ -1,4 +1,5 @@
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
+import { resolveEffectivePipelineStage } from "@/lib/crm";
 import { formatSecondaryContactsSummary, hongKongToday, hydrateCustomerLiveMetrics } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
@@ -9,6 +10,11 @@ const columns: Array<{ label: string; read: (c: Customer) => string | number | n
   { label: "主联系方式", read: (c) => c.contact },
   { label: "副联系方式", read: (c) => formatSecondaryContactsSummary(c.secondary_contacts) },
   { label: "国家/渠道", read: (c) => c.country },
+  { label: "商机阶段", read: (c) => resolveEffectivePipelineStage(c) },
+  { label: "丢单/暂缓原因", read: (c) => c.lost_reason },
+  { label: "获客来源", read: (c) => c.lead_source },
+  { label: "主沟通号", read: (c) => c.wa_channel },
+  { label: "客户标签", read: (c) => (Array.isArray(c.tags) ? c.tags.join(" / ") : "") },
   { label: "默认买方抬头", read: (c) => c.default_buyer_name },
   { label: "常用货代/仓库", read: (c) => c.shipping_warehouse },
   { label: "首单日期", read: (c) => c.first_order_date },
@@ -17,6 +23,10 @@ const columns: Array<{ label: string; read: (c: Customer) => string | number | n
   { label: "历史订单数", read: (c) => c.total_orders },
   { label: "历史购买数量", read: (c) => c.total_quantity },
   { label: "历史销售额RMB", read: (c) => c.total_sales_rmb },
+  { label: "客均订单额RMB", read: (c) => c.avg_order_value_rmb ?? 0 },
+  { label: "待收尾款RMB", read: (c) => c.unpaid_balance_rmb ?? 0 },
+  { label: "已发未结RMB", read: (c) => c.shipped_unpaid_rmb ?? 0 },
+  { label: "待发货订单数", read: (c) => c.pending_ship_count ?? 0 },
   { label: "复购状态", read: (c) => c.repurchase_status },
   { label: "客户价值等级", read: (c) => c.customer_value_level },
   { label: "复购潜力", read: (c) => c.repurchase_potential },

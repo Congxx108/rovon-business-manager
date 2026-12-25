@@ -12,6 +12,12 @@ import {
   hongKongToday,
   normalizeSecondaryContacts,
 } from "@/lib/followups";
+import {
+  normalizeCustomerTags,
+  normalizeLeadSource,
+  normalizePipelineStage,
+  normalizeWaChannel,
+} from "@/lib/crm";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export async function refreshCustomerStatsAction(formData?: FormData) {
@@ -94,6 +100,25 @@ function isMissingDefaultTradeCol(message?: string | null) {
   return Boolean(message && /default_buyer_|default_currency|default_incoterm|default_payment_terms/i.test(message));
 }
 
+function isMissingCrmStep2Col(message?: string | null) {
+  return Boolean(message && /pipeline_stage|lost_reason|lead_source|wa_channel|tags/i.test(message));
+}
+
+function inferProspectStageFromAction(action: string | null): string {
+  switch (action) {
+    case "发产品手册":
+      return "已发画册";
+    case "报价/PI":
+      return "报价/已发PI";
+    case "寄样/确认":
+      return "寄样/确认细节";
+    case "催定金/尾款":
+      return "待付定金";
+    default:
+      return "新线索";
+  }
+}
+
 export async function createProspectCustomer(formData: FormData) {
   await requireUser();
   const supabase = getSupabaseAdminClient();
@@ -105,6 +130,13 @@ export async function createProspectCustomer(formData: FormData) {
   const firstSummary = textValue(formData, "first_summary");
   const channelRaw = textValue(formData, "channel");
   const actionRaw = textValue(formData, "action_type");
+  const leadSource = normalizeLeadSource(textValue(formData, "lead_source"));
+  const waChannel = normalizeWaChannel(textValue(formData, "wa_channel"));
+  const requestedStage = normalizePipelineStage(textValue(formData, "pipeline_stage"));
+  const pipelineStage =
+    requestedStage && requestedStage !== "已成交"
+      ? requestedStage
+      : inferProspectStageFromAction(actionRaw);
 
   if (!name) {
     redirect(`/customers?error=${encodeURIComponent("新增意向客户失败：客户名不能为空")}`);
@@ -123,23 +155,38 @@ export async function createProspectCustomer(formData: FormData) {
   }
 
   const today = hongKongToday();
-  const { data: created, error } = await supabase
+  const baseInsert = {
+    customer_key: customerKey,
+    name,
+    contact,
+    country,
+    total_orders: 0,
+    total_quantity: 0,
+    total_sales_rmb: 0,
+    last_follow_date: firstSummary ? today : null,
+    last_follow_result: firstSummary ? "已联系-有兴趣" : null,
+    next_follow_date: nextFollowDate,
+    remark,
+  };
+
+  let { data: created, error } = await supabase
     .from("customers")
     .insert({
-      customer_key: customerKey,
-      name,
-      contact,
-      country,
-      total_orders: 0,
-      total_quantity: 0,
-      total_sales_rmb: 0,
-      last_follow_date: firstSummary ? today : null,
-      last_follow_result: firstSummary ? "已联系-有兴趣" : null,
-      next_follow_date: nextFollowDate,
-      remark,
+      ...baseInsert,
+      pipeline_stage: pipelineStage,
+      lead_source: leadSource,
+      wa_channel: waChannel,
     })
     .select("id")
     .single();
+
+  if (error && isMissingCrmStep2Col(error.message)) {
+    ({ data: created, error } = await supabase
+      .from("customers")
+      .insert(baseInsert)
+      .select("id")
+      .single());
+  }
 
   if (error || !created?.id) {
     redirect(`/customers?error=${encodeURIComponent(`新增意向客户失败：${error?.message ?? "未知错误"}`)}`);
@@ -245,6 +292,20 @@ export async function updateCustomerFollowFields(id: string, formData: FormData)
   const defaultIncoterm = textValue(formData, "default_incoterm");
   const defaultPaymentTerms = textValue(formData, "default_payment_terms");
   const shippingWarehouse = textValue(formData, "shipping_warehouse");
+  const pipelineStage = normalizePipelineStage(textValue(formData, "pipeline_stage"));
+  const lostReason = textValue(formData, "lost_reason");
+  const leadSource = normalizeLeadSource(textValue(formData, "lead_source"));
+  const waChannel = normalizeWaChannel(textValue(formData, "wa_channel"));
+
+  let tags: string[] | null = null;
+  const rawTags = formData.get("tags_json");
+  if (typeof rawTags === "string") {
+    try {
+      tags = normalizeCustomerTags(rawTags.trim() ? JSON.parse(rawTags) : []);
+    } catch {
+      tags = normalizeCustomerTags(rawTags);
+    }
+  }
 
   let secondaryContacts = [] as ReturnType<typeof normalizeSecondaryContacts>;
   const rawContacts = formData.get("secondary_contacts_json");
@@ -309,6 +370,29 @@ export async function updateCustomerFollowFields(id: string, formData: FormData)
 
     if (error) {
       redirect(`/customers/${id}/edit?error=${encodeURIComponent(`保存失败：${error.message}`)}`);
+    }
+  }
+
+  // Persist Step 2 CRM metadata (pipeline stage, lost reason, lead source, WA channel, tags) atomically when available.
+  const hasStep2Form =
+    formData.has("pipeline_stage") ||
+    formData.has("lead_source") ||
+    formData.has("wa_channel") ||
+    formData.has("tags_json");
+
+  if (hasStep2Form) {
+    const { error: crmError } = await supabase.rpc("update_customer_crm_fields", {
+      p_customer_id: id,
+      p_pipeline_stage: pipelineStage,
+      p_lost_reason: lostReason,
+      p_lead_source: leadSource,
+      p_wa_channel: waChannel,
+      p_tags: tags,
+      p_update_pipeline: formData.has("pipeline_stage"),
+      p_update_meta: formData.has("lead_source") || formData.has("wa_channel") || formData.has("tags_json"),
+    });
+    if (crmError && !["PGRST202", "42883"].includes(crmError.code ?? "")) {
+      redirect(`/customers/${id}/edit?error=${encodeURIComponent(`基础资料已保存，但商机/标签保存失败：${crmError.message}`)}`);
     }
   }
 

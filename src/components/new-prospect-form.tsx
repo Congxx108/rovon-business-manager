@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 import { createProspectCustomer } from "@/app/(admin)/customers/actions";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { detectCountryFromContact } from "@/lib/country-detection";
+import { LEAD_SOURCE_OPTIONS, PROSPECT_PIPELINE_STAGES, WA_CHANNEL_OPTIONS } from "@/lib/crm";
 import { FOLLOWUP_ACTION_TYPES, FOLLOWUP_CHANNELS } from "@/lib/followups";
 
 export function NewProspectForm({ countries }: { countries: readonly string[] }) {
@@ -128,6 +129,33 @@ export function NewProspectForm({ countries }: { countries: readonly string[] })
                       <select name="action_type" defaultValue="发产品手册" className={inputClassName}>
                         {FOLLOWUP_ACTION_TYPES.map((a) => (
                           <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      获客来源（选填）
+                      <select name="lead_source" defaultValue="" className={inputClassName}>
+                        <option value="">未填写</option>
+                        {LEAD_SOURCE_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      主沟通号（选填）
+                      <select name="wa_channel" defaultValue="" className={inputClassName}>
+                        <option value="">未填写</option>
+                        {WA_CHANNEL_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700 sm:col-span-2">
+                      初始商机阶段（留空按推进动作自动匹配）
+                      <select name="pipeline_stage" defaultValue="" className={inputClassName}>
+                        <option value="">自动匹配（如发产品手册 → 已发画册）</option>
+                        {PROSPECT_PIPELINE_STAGES.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
                         ))}
                       </select>
                     </label>
