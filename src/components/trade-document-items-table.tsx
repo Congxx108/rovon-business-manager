@@ -224,6 +224,8 @@ export function TradeDocumentItemsTable({
   type,
   data,
   disabled,
+  compact = false,
+  highlighted = false,
   uploadingIndex,
   catalogAvailable,
   onUpdateItem,
@@ -235,12 +237,13 @@ export function TradeDocumentItemsTable({
   onDuplicateRow,
   onMoveRow,
   onRemoveRow,
-  onUpdateFee,
   totalsSummary,
 }: {
   type: DocumentType;
   data: TradeData;
   disabled: boolean;
+  compact?: boolean;
+  highlighted?: boolean;
   uploadingIndex: number | null;
   catalogAvailable: boolean;
   onUpdateItem: (
@@ -256,7 +259,6 @@ export function TradeDocumentItemsTable({
   onDuplicateRow: (index: number) => void;
   onMoveRow: (index: number, direction: -1 | 1) => void;
   onRemoveRow: (index: number) => void;
-  onUpdateFee: (value: string) => void;
   totalsSummary: { quantity: number; amount: string; cartons: number; cbm: string } | null;
 }) {
   const canAddMore = data.items.length < 100;
@@ -272,7 +274,14 @@ export function TradeDocumentItemsTable({
   });
 
   return (
-    <section className="min-w-0 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-sm sm:p-4">
+    <section
+      data-editor-section="items"
+      className={`min-w-0 rounded-2xl border bg-white/95 p-3 shadow-sm transition sm:p-4 ${
+        highlighted
+          ? "border-blue-500 ring-2 ring-blue-500/20"
+          : "border-slate-200/80"
+      }`}
+    >
       {/* Toolbar Header */}
       <div className="mb-3 flex flex-col gap-2.5 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -320,8 +329,223 @@ export function TradeDocumentItemsTable({
         </div>
       </div>
 
-      {/* PI / CI High-Density Table */}
-      {type !== "packing" ? (
+      {/* PI / CI: Split-Pane Compact Cards (Zero Horizontal Scroll) OR Full-Width High-Density Table */}
+      {type !== "packing" && compact ? (
+        <div className="space-y-2">
+          {data.items.map((item, i) => {
+            const sub = safeLineAmount(item);
+            const snap = item.catalog_snapshot;
+            return (
+              <div
+                key={item.id}
+                className="group overflow-hidden rounded-xl border border-slate-200/90 bg-white transition hover:border-blue-300/80"
+              >
+                <div className="flex items-start gap-2.5 p-2.5">
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <span className="text-[11px] font-bold text-slate-400 tabular-nums">#{i + 1}</span>
+                    <ItemImageSlot
+                      item={item}
+                      index={i}
+                      disabled={disabled}
+                      uploading={uploadingIndex === i}
+                      onUpload={(file) => onUploadImage(file, i)}
+                      onClear={() => onUpdateItem(i, "image_path", "")}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-start gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <AutoGrowInput
+                          value={item.description}
+                          onChange={(v) => onUpdateItem(i, "description", v)}
+                          placeholder="英文品名描述，如 Women PU Handbag"
+                          ariaLabel={`第 ${i + 1} 行英文描述`}
+                          disabled={disabled}
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5 pt-1">
+                        {!disabled && data.items.length > 1 ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={i === 0}
+                              onClick={() => onMoveRow(i, -1)}
+                              title="上移"
+                              aria-label={`上移第 ${i + 1} 行`}
+                              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                            >
+                              <ArrowUp className="size-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={i === data.items.length - 1}
+                              onClick={() => onMoveRow(i, 1)}
+                              title="下移"
+                              aria-label={`下移第 ${i + 1} 行`}
+                              className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                            >
+                              <ArrowDown className="size-3" />
+                            </button>
+                          </>
+                        ) : null}
+                        {catalogAvailable ? (
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => onOpenCatalogForRow(i)}
+                            title={snap ? "从产品库换款" : "从产品库选款填入此行"}
+                            aria-label={snap ? `第 ${i + 1} 行换款` : `第 ${i + 1} 行选款`}
+                            className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-slate-500 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
+                          >
+                            <PackageSearch className="size-3.5" />
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={disabled || !canAddMore}
+                          onClick={() => onDuplicateRow(i)}
+                          title="复制本行"
+                          aria-label={`复制第 ${i + 1} 行`}
+                          className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-40"
+                        >
+                          <Copy className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={disabled || data.items.length === 1}
+                          onClick={() => onRemoveRow(i)}
+                          title="移除此行"
+                          aria-label={`移除第 ${i + 1} 行`}
+                          className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-30"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {snap ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                          #{snap.orderCode}
+                        </span>
+                        {snap.specification ? <span className="truncate">{snap.specification}</span> : null}
+                        {snap.referenceCny !== null ? (
+                          <span className="text-slate-400 tabular-nums">参考 ¥{snap.referenceCny}</span>
+                        ) : null}
+                        {!disabled ? (
+                          <button
+                            type="button"
+                            onClick={() => onUnlinkCatalog(i)}
+                            className="cursor-pointer text-slate-400 hover:text-rose-600 hover:underline"
+                          >
+                            解绑
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-[minmax(120px,1.7fr)_62px_82px_94px_88px]">
+                      <label className="col-span-2 block min-w-0 text-[10px] font-medium text-slate-500 sm:col-span-1">
+                        规格 / 款号
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          aria-label={`第 ${i + 1} 行规格型号`}
+                          placeholder="色号 / 尺寸"
+                          value={item.model}
+                          onChange={(e) => onUpdateItem(i, "model", e.target.value)}
+                          className="mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-950 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                        />
+                      </label>
+                      <label className="block min-w-0 text-[10px] font-medium text-slate-500">
+                        单位
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          aria-label={`第 ${i + 1} 行单位`}
+                          value={item.unit}
+                          onChange={(e) => onUpdateItem(i, "unit", e.target.value)}
+                          className="mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-1.5 text-center text-xs text-slate-950 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                        />
+                      </label>
+                      <label className="block min-w-0 text-[10px] font-medium text-slate-500">
+                        数量
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          disabled={disabled}
+                          aria-label={`第 ${i + 1} 行数量`}
+                          placeholder="0"
+                          value={item.quantity}
+                          onChange={(e) => onUpdateItem(i, "quantity", e.target.value)}
+                          className="mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-slate-950 tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                        />
+                      </label>
+                      <label className="block min-w-0 text-[10px] font-medium text-slate-500">
+                        单价
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          disabled={disabled}
+                          aria-label={`第 ${i + 1} 行单价`}
+                          placeholder="0.00"
+                          value={item.unit_price}
+                          onChange={(e) => onUpdateItem(i, "unit_price", e.target.value)}
+                          className="mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-slate-950 tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+                        />
+                      </label>
+                      <div className="col-span-2 flex flex-col justify-between text-right sm:col-span-1">
+                        <span className="text-[10px] font-medium text-slate-400">小计</span>
+                        <div className="flex h-8 items-center justify-end truncate text-xs font-bold text-[#0f274a] tabular-nums">
+                          {sub !== null ? formatMoney(sub) : <span className="font-normal text-slate-300">—</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={disabled || !canAddMore}
+                onClick={onAddEmptyRow}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <Plus className="size-3.5" />
+                添加一行
+              </button>
+              {catalogAvailable ? (
+                <button
+                  type="button"
+                  disabled={disabled || !canAddMore}
+                  onClick={onOpenCatalogBatch}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
+                >
+                  <PackageSearch className="size-3.5" />
+                  批量选款
+                </button>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-3 tabular-nums">
+              <span className="text-slate-600">{totalsSummary ? `${totalsSummary.quantity} 件` : "—"}</span>
+              {feeNum > 0 && goodsSubtotal !== null ? (
+                <span className="text-slate-500">
+                  含{data.fee_label || "费用"} {formatMoney(String(feeNum))}
+                </span>
+              ) : null}
+              <span className="text-sm font-bold text-[#0f274a]">
+                {totalsSummary ? `${data.currency} ${formatMoney(totalsSummary.amount)}` : "—"}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : type !== "packing" ? (
         <div className="overflow-x-auto rounded-xl border border-slate-200/90">
           <table className="w-full min-w-[820px] table-fixed text-left text-sm">
             <colgroup>
@@ -582,17 +806,7 @@ export function TradeDocumentItemsTable({
                     </div>
                   )}
                 </td>
-                <td className="px-2 py-2.5 text-right">
-                  {!disabled && feeNum === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateFee("0.00")}
-                      className="sr-only"
-                    >
-                      设置费用
-                    </button>
-                  ) : null}
-                </td>
+                <td className="px-2 py-2.5 text-right" />
               </tr>
             </tfoot>
           </table>

@@ -11,7 +11,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
-import { getCustomerById, getOrderOptions, getOrderById, getOrderItemsByOrderId } from "@/lib/data";
+import { getCustomerById, getCustomerOptions, getOrderOptions, getOrderById, getOrderItemsByOrderId } from "@/lib/data";
 import { decodePackingHandoff } from "@/lib/packing-estimator";
 import {
   DOCUMENT_TYPES,
@@ -36,9 +36,10 @@ export default async function NewTradeDocumentPage({
   await requireUser();
   const p = await searchParams,
     type = isDocumentType(p.type) ? p.type : "pi";
-  const [settings, orderResult] = await Promise.all([
+  const [settings, orderResult, customerResult] = await Promise.all([
     readSettings(),
     getOrderOptions(),
+    getCustomerOptions(),
   ]);
   let data = newTradeData(settings.data),
     orderId = p.order ?? "",
@@ -362,6 +363,7 @@ export default async function NewTradeDocumentPage({
         type={type}
         settings={settings.data}
         orders={orderResult.data}
+        customers={customerResult.data}
         sourceId={sourceId}
         sourceInquiryId={sourceInquiryId}
         initialOrderId={orderId}

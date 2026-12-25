@@ -90,19 +90,27 @@ export function ShellMain({
   maxWidthClassName?: string;
 }) {
   const pathname = usePathname();
+  const isTradeDocEditor =
+    pathname === "/trade-documents/new" ||
+    /^\/trade-documents\/[0-9a-f-]{36}$/i.test(pathname);
   const widthClass =
     maxWidthClassName ??
     (wide
       ? "max-w-none"
-      : pathname === "/orders"
-        ? "max-w-[2240px]"
-        : pathname === "/customers"
-          ? "max-w-none"
-          : pathname.startsWith("/trade-documents")
-            ? "max-w-[1720px]"
-            : "max-w-[1480px]");
+      : isTradeDocEditor
+        ? "max-w-[1920px]"
+        : pathname === "/orders"
+          ? "max-w-[2240px]"
+          : pathname === "/customers"
+            ? "max-w-none"
+            : pathname.startsWith("/trade-documents")
+              ? "max-w-[1720px]"
+              : "max-w-[1480px]");
+  const paddingClass = isTradeDocEditor
+    ? "px-3 py-4 md:px-5 md:py-5"
+    : "px-4 py-6 md:px-8 md:py-8";
   return (
-    <main id="main-content" className={`mx-auto w-full ${widthClass} px-4 py-6 md:px-8 md:py-8`}>
+    <main id="main-content" className={`mx-auto w-full ${widthClass} ${paddingClass}`}>
       {children}
     </main>
   );

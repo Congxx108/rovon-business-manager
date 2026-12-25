@@ -12,8 +12,10 @@ import {
 import {
   DEFAULT_CARTON_TEMPLATES,
   EMPTY_BANK,
+  resolveSellerProfiles,
   type BankProfile,
   type CartonTemplate,
+  type SellerProfile,
   type TradeSettings,
 } from "@/lib/trade-documents/model";
 
@@ -27,20 +29,79 @@ export function TradeSettingsEditor({
   initial: TradeSettings;
   revision: number;
 }) {
-  const [data, setData] = useState(initial),
+  const [data, setData] = useState<TradeSettings>(() => ({
+      ...initial,
+      seller_profiles: resolveSellerProfiles(initial),
+    })),
     [revision, setRevision] = useState(initialRevision),
+    [selectedSellerId, setSelectedSellerId] = useState(
+      () => resolveSellerProfiles(initial)[0]?.id ?? "seller-default",
+    ),
     [selected, setSelected] = useState(initial.banks[0]?.id ?? ""),
     [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
 
+  const sellerProfiles = data.seller_profiles ?? resolveSellerProfiles(data);
+  const activeSeller = sellerProfiles.find((s) => s.id === selectedSellerId) ?? sellerProfiles[0];
   const bank = data.banks.find((b) => b.id === selected);
   const cartonTemplates = data.carton_templates ?? [];
 
   function change(next: TradeSettings) {
     setData(next);
     setDirty(true);
+  }
+
+  function updateSellerProfiles(nextProfiles: SellerProfile[]) {
+    const primary = nextProfiles[0];
+    change({
+      ...data,
+      seller_profiles: nextProfiles,
+      seller: primary
+        ? {
+            name: primary.name,
+            address: primary.address,
+            contact: primary.contact,
+            phone: primary.phone,
+          }
+        : data.seller,
+    });
+  }
+
+  function updateActiveSeller<K extends keyof SellerProfile>(key: K, value: SellerProfile[K]) {
+    if (!activeSeller) return;
+    updateSellerProfiles(
+      sellerProfiles.map((p) => (p.id === activeSeller.id ? { ...p, [key]: value } : p)),
+    );
+  }
+
+  function addSellerProfile() {
+    const id = `seller-${crypto.randomUUID().slice(0, 8)}`;
+    const next: SellerProfile = {
+      id,
+      label: `卖方抬头 ${sellerProfiles.length + 1}`,
+      name: "",
+      contact: activeSeller?.contact ?? "",
+      phone: activeSeller?.phone ?? "",
+      address: "",
+    };
+    updateSellerProfiles([...sellerProfiles, next]);
+    setSelectedSellerId(id);
+  }
+
+  function setPrimarySellerProfile(id: string) {
+    const target = sellerProfiles.find((p) => p.id === id);
+    if (!target) return;
+    updateSellerProfiles([target, ...sellerProfiles.filter((p) => p.id !== id)]);
+  }
+
+  function removeActiveSeller() {
+    if (!activeSeller || sellerProfiles.length <= 1) return;
+    if (!window.confirm(`移除卖方抬头「${activeSeller.label}」？历史单据不受影响。`)) return;
+    const nextProfiles = sellerProfiles.filter((p) => p.id !== activeSeller.id);
+    updateSellerProfiles(nextProfiles);
+    setSelectedSellerId(nextProfiles[0]?.id ?? "");
   }
 
   function updateCarton(index: number, key: keyof CartonTemplate, value: string) {
@@ -156,32 +217,137 @@ export function TradeSettingsEditor({
 
       <fieldset disabled={busy} className="space-y-5">
         <FormSection
-          title="公司信息"
-          description="作为新单据的默认卖方资料；已有单据保存独立副本，不受后续修改影响。"
+          title="卖方公司抬头档案"
+          description="可维护多套出口抬头（如工厂主体、义乌主体、离岸抬头）。第一套作为新单据默认卖方资料；已有单据保存独立副本，不受后续修改影响。"
         >
-          <div className="grid gap-3 md:grid-cols-2">
-            {(
-              [
-                ["name", "公司名称"],
-                ["contact", "联系人"],
-                ["phone", "联系电话"],
-                ["address", "详细地址"],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key} className={labelClassName}>
-                {label}
-                <input
-                  className={inputClassName}
-                  value={data.seller[key]}
-                  onChange={(e) =>
-                    change({
-                      ...data,
-                      seller: { ...data.seller, [key]: e.target.value },
-                    })
-                  }
-                />
-              </label>
-            ))}
+          <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-2">
+              <div className="mb-2 flex items-center justify-between px-1.5">
+                <span className="text-xs font-semibold text-slate-600">
+                  已配置抬头（{sellerProfiles.length}）
+                </span>
+                <button
+                  type="button"
+                  disabled={sellerProfiles.length >= 20}
+                  onClick={addSellerProfile}
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-blue-200 bg-white px-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-40"
+                >
+                  <Plus className="size-3" />
+                  添加
+                </button>
+              </div>
+              <div className="space-y-1">
+                {sellerProfiles.map((profile, idx) => {
+                  const active = profile.id === activeSeller?.id;
+                  return (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      onClick={() => setSelectedSellerId(profile.id)}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                        active
+                          ? "bg-[#0f274a] font-semibold text-white shadow-xs"
+                          : "bg-white/80 text-slate-700 hover:bg-white hover:text-slate-950"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate">{profile.label || "未命名抬头"}</div>
+                        <div
+                          className={`mt-0.5 truncate text-[10px] ${
+                            active ? "text-blue-200" : "text-slate-400"
+                          }`}
+                        >
+                          {profile.name || "未填公司名"}
+                        </div>
+                      </div>
+                      {idx === 0 ? (
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            active ? "bg-white/20 text-white" : "bg-blue-50 text-blue-700"
+                          }`}
+                        >
+                          默认
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {activeSeller ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div className="text-sm font-semibold text-slate-900">
+                    {activeSeller.label || "编辑抬头"}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {sellerProfiles[0]?.id !== activeSeller.id ? (
+                      <button
+                        type="button"
+                        onClick={() => setPrimarySellerProfile(activeSeller.id)}
+                        className="inline-flex h-7 cursor-pointer items-center rounded-md border border-blue-200 bg-blue-50 px-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                      >
+                        设为默认抬头
+                      </button>
+                    ) : null}
+                    {sellerProfiles.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={removeActiveSeller}
+                        className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                        移除
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <label className={labelClassName}>
+                    档案简称（下拉菜单显示）
+                    <input
+                      className={inputClassName}
+                      value={activeSeller.label}
+                      placeholder="如：白沟工厂抬头 / 义乌公司抬头"
+                      onChange={(e) => updateActiveSeller("label", e.target.value)}
+                    />
+                  </label>
+                  <label className={labelClassName}>
+                    单据公司全称
+                    <input
+                      className={inputClassName}
+                      value={activeSeller.name}
+                      onChange={(e) => updateActiveSeller("name", e.target.value)}
+                    />
+                  </label>
+                  <label className={labelClassName}>
+                    联系人
+                    <input
+                      className={inputClassName}
+                      value={activeSeller.contact}
+                      onChange={(e) => updateActiveSeller("contact", e.target.value)}
+                    />
+                  </label>
+                  <label className={labelClassName}>
+                    联系电话
+                    <input
+                      className={inputClassName}
+                      value={activeSeller.phone}
+                      onChange={(e) => updateActiveSeller("phone", e.target.value)}
+                    />
+                  </label>
+                  <label className={`${labelClassName} md:col-span-2`}>
+                    详细地址
+                    <input
+                      className={inputClassName}
+                      value={activeSeller.address}
+                      onChange={(e) => updateActiveSeller("address", e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : null}
           </div>
         </FormSection>
 

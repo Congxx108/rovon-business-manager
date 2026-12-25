@@ -758,6 +758,33 @@ export async function getCustomerById(id: string): Promise<DataResult<Customer |
   return emptyResult(data as Customer);
 }
 
+export type TradeCustomerOption = {
+  id: string;
+  name: string;
+  contact: string | null;
+  country: string | null;
+  default_buyer_name: string | null;
+  default_buyer_address: string | null;
+  default_currency: string | null;
+  default_incoterm: string | null;
+  default_payment_terms: string | null;
+};
+
+export async function getCustomerOptions(): Promise<{ data: TradeCustomerOption[] }> {
+  if (!isSupabaseConfigured()) return { data: [] };
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("customers")
+    .select(
+      "id,name,contact,country,default_buyer_name,default_buyer_address,default_currency,default_incoterm,default_payment_terms",
+    )
+    .order("total_sales_rmb", { ascending: false })
+    .order("updated_at", { ascending: false })
+    .limit(300);
+  if (error) return { data: [] };
+  return { data: (data ?? []) as TradeCustomerOption[] };
+}
+
 export async function getOrdersForCustomer(customer: Customer, limit?: number): Promise<DataResult<Order[]>> {
   if (!isSupabaseConfigured()) return emptyResult([]);
 

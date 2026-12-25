@@ -465,6 +465,14 @@ export async function renderTradePdf(
   if (rows.length <= templateRows) {
     const page = pdf.addPage([width, height]);
     page.drawPage(await pdf.embedPage(sourcePage));
+    // Patch the missing row-4 PHOTO cell borders inherited from the original PI base sheet.
+    if (kind === "pi") {
+      const borderColor = rgb(0.898, 0.914, 0.941);
+      const yBottom = height - 551.88;
+      page.drawRectangle({ x: 65.88, y: yBottom, width: 69.0, height: 0.6, color: borderColor });
+      page.drawRectangle({ x: 65.88, y: yBottom, width: 0.6, height: 61.68, color: borderColor });
+      page.drawRectangle({ x: 134.28, y: yBottom, width: 0.6, height: 61.68, color: borderColor });
+    }
     drawCells(page, fields, 0, firstItemRow);
     rows.forEach((_, i) => drawItem(page, i, firstItemRow + i, ys[firstItemRow + i]));
     drawCells(page, fields, footerRow, ys.length);

@@ -30,6 +30,19 @@ export type Seller = {
   contact: string;
   phone: string;
 };
+export type SellerProfile = Seller & {
+  id: string;
+  label: string;
+};
+export type SendChannel = "whatsapp" | "email" | "wechat" | "other";
+export type SendLogEntry = {
+  id: string;
+  sent_at: string;
+  channel: SendChannel;
+  version: number;
+  recipient: string;
+  note: string;
+};
 export type CartonTemplate = {
   id: string;
   name: string;
@@ -42,6 +55,7 @@ export type CartonTemplate = {
 };
 export type TradeSettings = {
   seller: Seller;
+  seller_profiles?: SellerProfile[];
   banks: BankProfile[];
   terms: string[];
   currencies: string[];
@@ -75,6 +89,7 @@ export type PackingGroup = {
 };
 export type TradeData = {
   seller: Seller;
+  seller_profile_id?: string;
   buyer: Seller;
   currency: string;
   incoterm: string;
@@ -98,6 +113,7 @@ export type TradeData = {
   promised_delivery_date?: string;
   customization_notes?: string;
   sample_confirmation?: string;
+  send_logs?: SendLogEntry[];
   items: TradeItem[];
   packing_groups: PackingGroup[];
   template_version: string;
@@ -240,10 +256,29 @@ export function emptyGroup(id: string): PackingGroup {
     height: "",
   };
 }
+export function resolveSellerProfiles(settings: TradeSettings): SellerProfile[] {
+  if (settings.seller_profiles && settings.seller_profiles.length > 0) {
+    return settings.seller_profiles;
+  }
+  return [
+    {
+      id: "seller-default",
+      label: "默认卖方抬头",
+      ...settings.seller,
+    },
+  ];
+}
 export function newTradeData(settings: TradeSettings): TradeData {
   const bank = settings.banks.find((b) => b.currency === "USD");
+  const primarySeller = resolveSellerProfiles(settings)[0];
   return {
-    seller: { ...settings.seller },
+    seller: {
+      name: primarySeller.name,
+      address: primarySeller.address,
+      contact: primarySeller.contact,
+      phone: primarySeller.phone,
+    },
+    ...(settings.seller_profiles?.length ? { seller_profile_id: primarySeller.id } : {}),
     buyer: { name: "", address: "", contact: "", phone: "" },
     currency: "USD",
     incoterm: "EXW",
@@ -440,6 +475,30 @@ export function normalizeTradeData(value: unknown): TradeData {
     ...(typeof v.sample_confirmation === "string" && v.sample_confirmation.trim()
       ? { sample_confirmation: str(v.sample_confirmation, "样品确认依据", 600) }
       : {}),
+    ...(typeof v.seller_profile_id === "string" && v.seller_profile_id.trim()
+      ? { seller_profile_id: str(v.seller_profile_id, "卖方档案标识", 100) }
+      : {}),
+    ...(Array.isArray(v.send_logs) && v.send_logs.length > 0
+      ? {
+          send_logs: v.send_logs.slice(0, 30).map((raw, i): SendLogEntry => {
+            const entry = record(raw);
+            const ch = str(entry.channel ?? "whatsapp", `外发记录 ${i + 1} 渠道`, 20);
+            const channel: SendChannel =
+              ch === "whatsapp" || ch === "email" || ch === "wechat" || ch === "other"
+                ? ch
+                : "other";
+            const ver = Number(entry.version ?? 0);
+            return {
+              id: str(entry.id, `外发记录 ${i + 1} 标识`, 80) || `send-${i + 1}`,
+              sent_at: str(entry.sent_at, `外发记录 ${i + 1} 时间`, 40),
+              channel,
+              version: Number.isFinite(ver) && ver >= 0 ? Math.floor(ver) : 0,
+              recipient: str(entry.recipient ?? "", `外发记录 ${i + 1} 接收人`, 160),
+              note: str(entry.note ?? "", `外发记录 ${i + 1} 备注`, 300),
+            };
+          }),
+        }
+      : {}),
     items,
     packing_groups: groups,
     template_version: TEMPLATE_VERSION,
@@ -554,8 +613,32 @@ export function normalizeSettings(value: unknown): TradeSettings {
     if (new Set(cartonTemplates.map((t) => t.id)).size !== cartonTemplates.length)
       throw new Error("箱规模板标识重复");
   }
+  let sellerProfiles: SellerProfile[] | undefined;
+  if (v.seller_profiles !== undefined) {
+    if (!Array.isArray(v.seller_profiles) || v.seller_profiles.length > 20)
+      throw new Error("卖方抬头档案最多 20 套");
+    sellerProfiles = v.seller_profiles.map((raw, i) => {
+      const x = record(raw);
+      const id = str(x.id, `卖方档案 ${i + 1} 标识`, 100);
+      const label = str(x.label, `卖方档案 ${i + 1} 别名`, 100);
+      const base = party(x, `卖方档案 ${i + 1}`);
+      if (!id || !label) throw new Error(`卖方档案 ${i + 1} 须填写名称`);
+      return { id, label, ...base };
+    });
+    if (new Set(sellerProfiles.map((p) => p.id)).size !== sellerProfiles.length)
+      throw new Error("卖方档案标识重复");
+  }
+  const primarySeller = sellerProfiles?.[0]
+    ? {
+        name: sellerProfiles[0].name,
+        address: sellerProfiles[0].address,
+        contact: sellerProfiles[0].contact,
+        phone: sellerProfiles[0].phone,
+      }
+    : party(v.seller, "卖方");
   return {
-    seller: party(v.seller, "卖方"),
+    seller: primarySeller,
+    ...(sellerProfiles !== undefined ? { seller_profiles: sellerProfiles } : {}),
     terms: texts(v.terms, "条款", 4, 450),
     banks,
     currencies: [...new Set(currencies)],

@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { TextParseHelper } from "@/components/text-parse-helper";
+import { TradeCustomerCombobox } from "@/components/trade-document-customer-picker";
 import {
   Button,
   inputClassName as baseInputClassName,
   textareaClassName as baseTextareaClassName,
 } from "@/components/ui";
+import type { TradeCustomerOption } from "@/lib/data";
 import type { estimatePackingLoad } from "@/lib/packing-estimator";
 import {
   emptyGroup,
+  resolveSellerProfiles,
   type CartonTemplate,
   type Seller,
   type TradeData,
@@ -24,19 +27,35 @@ export const tradeLabelClassName = "block min-w-0 text-xs font-medium text-slate
 export function FormSection({
   title,
   description,
+  sectionId,
+  highlighted = false,
+  action,
   children,
 }: {
   title: string;
   description?: string;
+  sectionId?: string;
+  highlighted?: boolean;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 rounded-xl border border-slate-200/80 bg-white/95 p-3 shadow-sm sm:p-4">
-      <div className="mb-2 border-b border-slate-100 pb-2">
-        <h2 className="text-sm font-semibold text-slate-950">{title}</h2>
-        {description && (
-          <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
-        )}
+    <section
+      data-editor-section={sectionId}
+      className={`min-w-0 rounded-xl border bg-white/95 p-3 shadow-sm transition sm:p-4 ${
+        highlighted
+          ? "border-blue-500 ring-2 ring-blue-500/20"
+          : "border-slate-200/80"
+      }`}
+    >
+      <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-slate-950">{title}</h2>
+          {description && (
+            <p className="mt-0.5 text-xs leading-5 text-slate-500">{description}</p>
+          )}
+        </div>
+        {action}
       </div>
       {children}
     </section>
@@ -137,77 +156,194 @@ export function SelectField({
 
 export function PartyFieldsSection({
   data,
+  settings,
+  customers,
+  selectedCustomerId,
   locked,
+  sellerOpen,
+  highlightedSection,
+  onToggleSeller,
+  onSelectSellerProfile,
+  onSelectCustomer,
+  onClearCustomer,
   onPartyChange,
   onBuyerReplace,
 }: {
   data: TradeData;
+  settings: TradeSettings;
+  customers: TradeCustomerOption[];
+  selectedCustomerId: string | null;
   locked: boolean;
+  sellerOpen: boolean;
+  highlightedSection?: string | null;
+  onToggleSeller: (open: boolean) => void;
+  onSelectSellerProfile: (profileId: string) => void;
+  onSelectCustomer: (customer: TradeCustomerOption) => void;
+  onClearCustomer: () => void;
   onPartyChange: (key: "buyer" | "seller", field: keyof Seller, value: string) => void;
   onBuyerReplace: (next: Seller) => void;
 }) {
+  const sellerProfiles = resolveSellerProfiles(settings);
+  const currentSellerProfileId =
+    data.seller_profile_id && sellerProfiles.some((p) => p.id === data.seller_profile_id)
+      ? data.seller_profile_id
+      : sellerProfiles.find((p) => p.name === data.seller.name)?.id ?? "";
+
   return (
-    <div className="grid gap-3 xl:grid-cols-2">
-      {(["buyer", "seller"] as const).map((key) => (
-        <FormSection
-          key={key}
-          title={key === "buyer" ? "买方资料" : "卖方资料"}
-          description={
-            key === "seller"
-              ? "本单保存独立副本，设置更新不会修改历史单据。"
-              : undefined
-          }
-        >
-          {key === "buyer" && !locked ? (
-            <div className="mb-2.5">
-              <TextParseHelper
-                mode="trade"
-                onApply={(parsed) => {
-                  const nextName = parsed.companyName || parsed.customerName || data.buyer.name;
-                  const nextContact = parsed.customerName || data.buyer.contact;
-                  const nextPhone = parsed.contact || data.buyer.phone;
-                  const nextAddress = parsed.address
-                    ? parsed.country && !parsed.address.toLowerCase().includes(parsed.country.toLowerCase())
-                      ? `${parsed.address}, ${parsed.country}`
-                      : parsed.address
-                    : data.buyer.address;
-                  onBuyerReplace({
-                    name: nextName,
-                    contact: nextContact,
-                    phone: nextPhone,
-                    address: nextAddress,
-                  });
-                }}
-              />
+    <div className="space-y-3">
+      {/* Buyer Card — High-Frequency Primary Input */}
+      <FormSection
+        title="买方资料"
+        sectionId="buyer"
+        highlighted={highlightedSection === "buyer"}
+        description="支持选老客户一键带入抬头与默认条款，或粘贴客户名片由 AI 自动拆分。"
+      >
+        {!locked ? (
+          <div className="mb-2.5 grid gap-2 sm:grid-cols-2">
+            {customers.length > 0 ? (
+              <div className={tradeLabelClassName}>
+                <span>关联客户（一键带入）</span>
+                <TradeCustomerCombobox
+                  customers={customers}
+                  value={selectedCustomerId}
+                  onSelect={onSelectCustomer}
+                  onClear={onClearCustomer}
+                  disabled={locked}
+                />
+              </div>
+            ) : null}
+            <div className={customers.length > 0 ? "flex items-end" : ""}>
+              <div className="w-full">
+                <TextParseHelper
+                  mode="trade"
+                  onApply={(parsed) => {
+                    const nextName = parsed.companyName || parsed.customerName || data.buyer.name;
+                    const nextContact = parsed.customerName || data.buyer.contact;
+                    const nextPhone = parsed.contact || data.buyer.phone;
+                    const nextAddress = parsed.address
+                      ? parsed.country && !parsed.address.toLowerCase().includes(parsed.country.toLowerCase())
+                        ? `${parsed.address}, ${parsed.country}`
+                        : parsed.address
+                      : data.buyer.address;
+                    onBuyerReplace({
+                      name: nextName,
+                      contact: nextContact,
+                      phone: nextPhone,
+                      address: nextAddress,
+                    });
+                  }}
+                />
+              </div>
             </div>
-          ) : null}
-          <div className="grid grid-cols-2 gap-2">
+          </div>
+        ) : null}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Field
+            className="col-span-2"
+            label="公司 / 名称"
+            value={data.buyer.name}
+            onChange={(v) => onPartyChange("buyer", "name", v)}
+          />
+          <Field
+            label="联系人"
+            value={data.buyer.contact}
+            onChange={(v) => onPartyChange("buyer", "contact", v)}
+          />
+          <Field
+            label="联系方式"
+            value={data.buyer.phone}
+            onChange={(v) => onPartyChange("buyer", "phone", v)}
+          />
+          <Field
+            label="详细地址（含国家）"
+            value={data.buyer.address}
+            onChange={(v) => onPartyChange("buyer", "address", v)}
+            className="col-span-2 sm:col-span-4"
+            wide
+          />
+        </div>
+      </FormSection>
+
+      {/* Seller Profile Selector — Compact by Default, Expandable to Fine-Tune */}
+      <section
+        data-editor-section="seller"
+        className={`min-w-0 rounded-xl border bg-white/95 p-3 shadow-sm transition sm:px-4 sm:py-3 ${
+          highlightedSection === "seller"
+            ? "border-blue-500 ring-2 ring-blue-500/20"
+            : "border-slate-200/80"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-slate-950">卖方抬头档案</h2>
+              <span className="truncate text-xs text-slate-500">
+                {data.seller.name || "未填写卖方名称"}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {sellerProfiles.length > 1 ? (
+              <select
+                aria-label="切换卖方公司档案"
+                disabled={locked}
+                value={currentSellerProfileId}
+                onChange={(e) => {
+                  if (e.target.value) onSelectSellerProfile(e.target.value);
+                }}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
+              >
+                {!currentSellerProfileId ? <option value="">本单自定义抬头</option> : null}
+                {sellerProfiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.label}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <Link
+              href="/trade-documents/settings"
+              className="text-xs font-medium text-blue-700 hover:underline"
+            >
+              管理抬头
+            </Link>
+          </div>
+        </div>
+        <details
+          className="mt-2"
+          open={sellerOpen}
+          onToggle={(e) => onToggleSeller(e.currentTarget.open)}
+        >
+          <summary className="cursor-pointer text-xs font-medium text-slate-600 hover:text-blue-700">
+            {sellerOpen ? "收起本单卖方详情" : "展开微调本单卖方地址 / 联系人 / 电话"}
+          </summary>
+          <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5">
             <Field
               className="col-span-2"
-              label="公司 / 名称"
-              value={data[key].name}
-              onChange={(v) => onPartyChange(key, "name", v)}
+              label="卖方公司名称"
+              value={data.seller.name}
+              onChange={(v) => onPartyChange("seller", "name", v)}
             />
             <Field
               label="联系人"
-              value={data[key].contact}
-              onChange={(v) => onPartyChange(key, "contact", v)}
+              value={data.seller.contact}
+              onChange={(v) => onPartyChange("seller", "contact", v)}
             />
             <Field
               label="联系方式"
-              value={data[key].phone}
-              onChange={(v) => onPartyChange(key, "phone", v)}
+              value={data.seller.phone}
+              onChange={(v) => onPartyChange("seller", "phone", v)}
             />
             <Field
-              label="详细地址（含国家）"
-              value={data[key].address}
-              onChange={(v) => onPartyChange(key, "address", v)}
+              label="详细地址"
+              value={data.seller.address}
+              onChange={(v) => onPartyChange("seller", "address", v)}
               className="col-span-2"
               wide
             />
           </div>
-        </FormSection>
-      ))}
+        </details>
+      </section>
     </div>
   );
 }
@@ -216,6 +352,7 @@ export function PackingGroupsSection({
   data,
   cartonTemplates,
   packingEstimate,
+  highlighted = false,
   onApplyTemplate,
   onUpdateGroup,
   onChangeData,
@@ -224,6 +361,7 @@ export function PackingGroupsSection({
   data: TradeData;
   cartonTemplates: CartonTemplate[];
   packingEstimate: ReturnType<typeof estimatePackingLoad> | null;
+  highlighted?: boolean;
   onApplyTemplate: (index: number, templateId: string) => void;
   onUpdateGroup: (index: number, key: keyof TradeData["packing_groups"][number], value: string) => void;
   onChangeData: (next: TradeData) => void;
@@ -232,6 +370,8 @@ export function PackingGroupsSection({
   return (
     <FormSection
       title="实际装箱资料"
+      sectionId="packing"
+      highlighted={highlighted}
       description="重量填单箱 kg，外箱长宽高填 cm。可一键套用常用箱规模板，自动实时核算 CBM 与整柜装载率。"
     >
       {packingEstimate && packingEstimate.totalCartons > 0 ? (
@@ -342,14 +482,20 @@ export function BankAndTermsSection({
   data,
   settings,
   bankOpen,
+  clausesOpen,
+  highlightedSection,
   onToggleBank,
+  onToggleClauses,
   onSelectBank,
   onPatch,
 }: {
   data: TradeData;
   settings: TradeSettings;
   bankOpen: boolean;
+  clausesOpen: boolean;
+  highlightedSection?: string | null;
   onToggleBank: (open: boolean) => void;
+  onToggleClauses: (open: boolean) => void;
   onSelectBank: (id: string) => void;
   onPatch: <K extends keyof TradeData>(key: K, value: TradeData[K]) => void;
 }) {
@@ -357,6 +503,8 @@ export function BankAndTermsSection({
     <>
       <FormSection
         title="收款账户"
+        sectionId="bank"
+        highlighted={highlightedSection === "bank"}
         description="PI、CI 共用币种账户；已保存单据保留本单资料，可编辑或手动覆盖。"
       >
         <label className={`${tradeLabelClassName} max-w-md`}>
@@ -422,7 +570,16 @@ export function BankAndTermsSection({
           </div>
         </details>
       </FormSection>
-      <details className="rounded-xl border border-slate-200 bg-white/95 p-3 sm:p-4">
+      <details
+        data-editor-section="clauses"
+        open={clausesOpen}
+        onToggle={(e) => onToggleClauses(e.currentTarget.open)}
+        className={`rounded-xl border bg-white/95 p-3 transition sm:p-4 ${
+          highlightedSection === "clauses"
+            ? "border-blue-500 ring-2 ring-blue-500/20"
+            : "border-slate-200"
+        }`}
+      >
         <summary className="cursor-pointer text-sm font-semibold text-slate-950">
           条款{" "}
           <span className="ml-2 text-xs font-normal text-slate-500">

@@ -2,7 +2,7 @@ import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { PageHeader } from "@/components/page-header";
 import { TradeDocumentEditor } from "@/components/trade-document-editor";
 import { requireUser } from "@/lib/auth";
-import { getOrderOptions, getOrderById } from "@/lib/data";
+import { getCustomerOptions, getOrderOptions, getOrderById } from "@/lib/data";
 import {
   readDocument,
   readConvertedPiOrder,
@@ -18,10 +18,11 @@ export default async function EditTradeDocumentPage({
 }) {
   await requireUser();
   const { id } = await params;
-  const [doc, settings, orders, versions] = await Promise.all([
+  const [doc, settings, orders, customers, versions] = await Promise.all([
     readDocument(id),
     readSettings(),
     getOrderOptions(),
+    getCustomerOptions(),
     readVersions(id),
   ]);
   const convertedOrder = doc.document_type === "pi" ? await readConvertedPiOrder(doc.id) : null;
@@ -43,6 +44,7 @@ export default async function EditTradeDocumentPage({
         type={doc.document_type}
         settings={settings.data}
         orders={orders.data}
+        customers={customers.data}
         versions={versions}
         sourceId={doc.source_document_id}
         convertedOrder={convertedOrder}
