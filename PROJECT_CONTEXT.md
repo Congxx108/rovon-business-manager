@@ -1,6 +1,6 @@
 # ROVON 经营管理系统 — 项目上下文（架构与技术真相源）
 
-> 最后同步 2026-12-25
+> 最后同步 2026-12-26
 > 本文件记录系统当前的技术架构、路由与代码地图、数据库结构与核心计算口径。历史发布记录见 [CHANGELOG.md](CHANGELOG.md)，维护纪律见 [AGENT.md](AGENT.md)。
 
 ## 1. 技术栈与运行模式
@@ -13,16 +13,18 @@
 
 ## 2. 路由与代码地图
 
-### 2.1 经营管理与设置中心（`/dashboard`、`/orders`、`/customers`、`/settings`、`/data-check`）
+### 2.1 经营管理与履约中心（`/dashboard`、`/customers`、`/samples`、`/orders`、`/production`、`/settings`）
 
 | 模块 | 路由 | 关键文件 |
 | --- | --- | --- |
-| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/app/(admin)/layout.tsx`（唯一持久 `AppShell`）、`src/components/app-shell.tsx`、`src/components/nav-client.tsx` |
-| 工作台（Dashboard） | `/dashboard` | `src/app/dashboard/page.tsx`、`src/app/dashboard/dashboard-action-queue.tsx`、`src/app/dashboard/dashboard-charts.tsx`、`src/lib/data.ts` |
-| 订单与收发货 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick` | `src/app/(admin)/orders/actions.ts`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/order-row-controls.tsx`、`src/components/slide-over-drawer.tsx`、`src/app/api/orders/export/route.ts`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts` |
-| 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/lib/parse-text-client.ts`、`src/components/text-parse-helper.tsx` |
+| 全局壳与导航 | `/`、`/login` | `src/proxy.ts`、`src/lib/auth.ts`、`src/lib/auth-header.ts`、`src/lib/cache-tags.ts`、`src/app/(admin)/layout.tsx`（唯一持久 `AppShell`）、`src/components/app-shell.tsx`、`src/components/nav-client.tsx`（侧栏按业务履约流排序并支持样品/订单/阻塞预警角标） |
+| 工作台（Dashboard） | `/dashboard` | `src/app/(admin)/dashboard/page.tsx`、`dashboard-action-queue.tsx`、`dashboard-charts.tsx`、`src/components/fulfillment-queue.tsx`、`src/lib/data.ts` |
 | 客户与跟进 | `/customers`、`/customers/[id]`、`/customers/[id]/edit`、`/api/customers/[id]/quick`、`/api/customers/[id]/crm`、`/api/customers/[id]/samples*`、`/api/customers/search`、`/api/customers/export` | `src/app/(admin)/customers/actions.ts`、`src/components/customers-workspace.tsx`、`src/components/buyer-intent-radar.tsx`、`src/components/customer-pipeline-board.tsx`、`src/components/customer-stage-control.tsx`、`src/components/customer-crm-fields.tsx`、`src/components/customer-contacts-editor.tsx`、`src/components/customer-samples-panel.tsx`、`src/components/wa-template-picker.tsx`、`src/components/customer-quick-drawer.tsx`、`src/components/new-prospect-form.tsx`、`src/components/customer-followup-panel.tsx`、`src/components/customer-panoramic-tabs.tsx`、`src/components/duplicate-customers-card.tsx`、`src/lib/followups.ts`、`src/lib/crm.ts`、`src/lib/crm-timeline.ts`、`src/lib/wa-templates.ts`、`src/lib/country-detection.ts` |
-| 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/settings/page.tsx`、`src/app/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/data-cleanup/` |
+| 样品管理 | `/samples`、`/api/samples` | `src/app/(admin)/samples/page.tsx`、`src/components/sample-create-trigger.tsx`、`src/components/sample-panel.tsx`、`src/components/sample-form.tsx`、`src/lib/samples.ts`、`src/lib/sample-server.ts` |
+| 订单、收发与盈利复盘 | `/orders`、`/orders/new`、`/orders/[id]/edit`、`/orders/costs`、`/orders/import`、`/api/orders/export`、`/api/orders/[id]/quick`、`/api/orders/shipments`、`/api/orders/delivery` | `src/app/(admin)/orders/actions.ts`、`src/app/(admin)/orders/costs/*`、`src/components/order-form-shell.tsx`、`src/components/order-quick-drawer.tsx`、`src/components/order-row-controls.tsx`、`src/components/slide-over-drawer.tsx`、`src/components/order-form-controls.tsx`、`src/components/record-payment-form.tsx`、`src/components/mark-shipped-form.tsx`、`src/components/order-attachments-panel.tsx`、`src/lib/payment.ts`、`src/lib/shipping.ts`、`src/lib/shipments.ts`、`src/lib/shipment-server.ts`、`src/lib/fulfillment.ts` |
+| 生产跟单与通知单 | `/production`、`/api/production`、`/api/production/sheet` | `src/app/(admin)/production/page.tsx`、`src/components/production-editor.tsx`、`src/lib/production/model.ts`、`src/lib/production/card.ts`、`src/lib/production/pdf.ts` |
+| 订单附件与 AI | `/api/orders/[id]/attachments`、`/api/ai/parse-text`、`/api/ai/ocr-waybill` | `src/lib/ai-helpers.ts`、`src/lib/parse-text-client.ts`、`src/components/text-parse-helper.tsx` |
+| 系统设置与数据维护 | `/settings`、`/data-check`、`/data-cleanup` | `src/app/(admin)/settings/page.tsx`、`src/app/(admin)/data-check/page.tsx`、`src/lib/customer-dedup.ts`、`src/app/(admin)/data-cleanup/` |
 
 ### 2.2 外贸单据与装柜估算（`/trade-documents`）
 
@@ -51,8 +53,8 @@
 
 ### 3.1 主要数据表
 
-- **订单与履约**：`orders`（含生成列 `sales_amount_effective_rmb`）、`order_items`（含可选 `catalog_snapshot`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账）、`order_attachments`（水单/底单/装箱实拍附件元数据）。
-- **客户与跟进**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种 + 副联系人 `secondary_contacts` + 常用货代仓 `shipping_warehouse` + 商机阶段 `pipeline_stage` / 丢单原因 `lost_reason` / 获客来源 `lead_source` / 主沟通号 `wa_channel` / 标签 `tags text[]`）、`customers_live` 动态视图（实时沉默天数、实时优先级、排除「不再跟进」、实时未结尾款/已发未结/待发单数/客均单额）、`customer_followups`（追加式结构化跟进时间线）、`customer_samples`（轻量现货样/OEM打样/色卡追踪表，独立于大货订单营收统计）。
+- **订单、生产、发货与成本**：`orders`（含生成列 `sales_amount_effective_rmb`、交期/履约模式与外币合同结清字段）、`order_items`（含可选 `catalog_snapshot`、`supply_mode`、`ready_qty`）、`order_number_counters`、`order_number_aliases`、`order_payments`（分笔/跨币种收款台账，含外币折抵原币）、`order_attachments`（水单/底单/装箱实拍/工艺图/验货实拍元数据）、`order_shipments` & `order_shipment_items`（分批出货记录与特批留痕）、`order_costs` & `order_item_costs`（订单与明细直接成本）、`production_tasks` / `production_task_items` / `production_task_versions` / `production_sheets` 与 `production_board` 视图、`staff_roles`（`owner` / `assistant` 角色配置）。
+- **客户与样品**：`customers`（自动统计 + 人工跟进 + 默认单据抬头/地址/币种 + 副联系人 `secondary_contacts` + 常用货代仓 `shipping_warehouse` + 商机阶段 `pipeline_stage` / 丢单原因 `lost_reason` / 获客来源 `lead_source` / 主沟通号 `wa_channel` / 标签 `tags text[]`）、`customers_live` 动态视图（实时沉默天数、实时优先级、排除「不再跟进」、实时未结尾款/已发未结/待发单数/客均单额）、`customer_followups`（追加式结构化跟进时间线）、`customer_samples`、`sample_revisions`（多版本打样记录与私有附件）、`sample_credits`（样费实收/退款/大货抵扣/折价/冲销流水）及 `sample_workspace` / `sample_funds` 视图。
 - **外贸单据**：`trade_documents`、`trade_document_versions`（不可变出具快照与 PDF SHA-256）、`trade_document_settings`（公司、共用银行账户、条款、常用箱规模板）。
 - **产品与手册**：`factory_products`（含 `business_line` 区分 `factory` 常规工厂款与 `clearance` 尾货现货）、`factory_sku_ledger`、`catalog_settings`（`factory:taxonomy` / `factory:global` / `factory:order` / `factory:analytics`）、`products`（历史尾货表，已幂等迁入 `factory_products` 并保留原表回滚安全）、`catalog_staff`（历史表，已不再做二次拦截）、`catalog_presets`、`catalog_share_links`、`catalog_share_views`、`catalog_inquiries`（对客展厅 `#INQ-XXXX` 选品单快照与 PI/订单状态关联）。
 
@@ -71,13 +73,14 @@
 - `public.publish_catalog_preset_link(...)` 仅由 `service_role` 调用。按预览时的预设版本校验并原子发布，一个预设只占用一条长期链接。再次发布更新标题、范围和币种，沿用原 Token、暂停状态及浏览记录。
 - `public.get_order_filter_options()` / `public.get_repeat_order_ids(uuid[])` / `public.get_customer_overview_stats(date)` / `public.refresh_customer_stats_for_keys(text[], uuid[])` / `public.get_showroom_sku_demand()`：仅由 `service_role` 调用的单 RTT 聚合与按受影响客户增量刷新统计函数（均保留应用层降级兼容）。
 - `public.merge_customers(p_source_id uuid, p_target_id uuid)`：仅由 `service_role` 调用。事务内按 ID 顺序加锁，原子将源客户的订单（含未绑外键但匹配 `customer_key` 的历史订单）、外贸单据、跟进时间线、画册分享、展厅 `#INQ` 询盘与样品记录 `customer_samples` 归并至目标主档案，保留并去重副联系人（源主号不同时自动归档为「原合并号码」）、合并货代仓/备注/默认单据/标签并集、保留来源与 WA 主号及更高商机阶段，删除重复档案并增量重算目标客户统计。
+- **工厂履约全链路函数（均仅 `service_role` 可调用）**：`save_sample_revision()`（多版本打样与并发 `updated_at` 保护）、`fulfillment_queue(date)`（工作台样品待办与交期预警聚合）、`save_production_task()`（按订单加锁拆厂排产与重算明细 `ready_qty`）、`issue_production_sheet()`（核对版本并固化本厂脱敏生产通知单快照）、`confirm_order_shipment()` / `void_order_shipment()` / `refresh_shipment_totals()`（分批出货、期初核对、老板 `owner` 特批放行校验与冲销）。
 
 ### 3.3 媒体与存储（Cloudflare R2 + Supabase Storage）
 
 - **Cloudflare R2（`R2_BUCKET=rovon-media`，`media.rovonglobal.com`，可选启用）**：托管公开商品图（原图 + `_t.jpg` + `_f.jpg`，带 `public, max-age=31536000, immutable` 缓存头与 CORS）。代码层采用双读单写策略：配置 `R2_*` 变量后新上传直写 R2、存量通过 `scripts/catalog/migrate-images-to-r2.mjs` 幂等迁移；未配置时无缝回退 Supabase `catalog-product-images`。
 - `catalog-product-images`（Supabase Storage）：历史商品图与未启用 R2 时的回退桶。
 - `catalog-template-assets` / `catalog-template-staging`：手册整页模板及 >4 MiB 大图限时中转桶（处理后清理，上限 20 MiB）。
-- `trade-document-files`（私有，服务端签发 300s 链接）：外贸单据商品图 (`images/`)、PDF 版本，以及订单凭证附件 (`order-attachments/<order_id>/`)。
+- `trade-document-files`（私有，服务端签发短时链接）：外贸单据商品图 (`images/`)、PDF 版本、订单凭证/工艺图/验货实拍附件 (`order-attachments/<order_id>/`) 及样品附件 (`sample-attachments/<sample_id>/`，单文件 ≤4 MiB，60s 签名)。
 - `order-attachment-staging`（私有，单文件上限 8 MiB）。订单附件超过 4 MiB 时直传暂存桶。服务端复核文件类型和大小，保存附件记录后移除暂存对象。底单 OCR 读取已留档图片。
 
 ### 3.4 迁移文件列表（`supabase/migrations/`）
@@ -120,6 +123,11 @@
 36. `20261225120000_crm_step2_pipeline_radar_tags_risk.sql` — 客户表追加 `pipeline_stage`、`lost_reason`、`lead_source`、`wa_channel`、`tags`（`text[]` + GIN 索引），新增画册分享/PI/`#INQ`/订单四路只向前自动推进商机阶段触发器；扩展 `customers_live` 动态聚合客户级未结尾款/已发未结/待发货单数/客均订单额；新增 `get_buyer_intent_radar()`（近 72h 画册浏览与 `#INQ` 高意向买家雷达）与 `update_customer_crm_fields()` 原子更新 RPC；同步升级 `get_customer_overview_stats`、`customer_list_page` 与 `merge_customers`。
 37. `20261225150000_crm_step3_samples_and_timeline.sql` — 新增 `public.customer_samples` 轻量化样品/OEM打样追踪表（启用 RLS 仅 `service_role` 可读写）、活跃样品自动推进 `寄样/确认细节` 触发器与 `save_customer_sample()` 原子 RPC（寄出自动设定 7–10 天回访提醒，不覆盖更早提醒、不激活「不再跟进」客户）；扩展 `customer_workspace(uuid)` 单 RTT 返回 `samples` 与 `payments` 供全景活动时间轴归并；升级 `merge_customers()` 同步迁移样品记录。
 38. `20261225180000_crm_polish_alignment.sql` — 对齐 `save_customer_followup()` 与 `update_customer_crm_fields()` 的商机阶段及提醒语义（人工跟进按动作自动向前推进商机阶段、标记「不再跟进」自动转入 `暂缓/丢单` 并清提醒；移入 `暂缓/丢单` 自动清空 `next_follow_date`，重新激活时同步唤醒 `follow_priority`）；`customer_list_page()` 增加 `last_follow_desc` 排序以统一替代旧版独立「近 5 日已跟进」子表。
+39. `20261226010000_sample_fulfillment.sql` — 新增 `staff_roles`、`sample_revisions`、`sample_credits` 与 `sample_workspace` / `sample_funds` 视图，新增 `save_sample_revision()` 与 `fulfillment_queue()`，支持多版本打样、样品附件、样费收退与大货抵扣流水、承诺交期与实际交付日跟踪。
+40. `20261226020000_production.sql` — 新增 `production_tasks`、`production_task_items`、`production_task_versions`、`production_sheets` 与 `production_board` 视图，新增 `save_production_task()` 与 `issue_production_sheet()`，支持按自有/外协工厂拆单排产、缺料阻塞、验货合格/返工重算 `ready_qty` 与脱敏生产通知单 PDF 版本固化。
+41. `20261226030000_shipments.sql` — 新增 `order_shipments` 与 `order_shipment_items`，新增 `confirm_order_shipment()`、`void_order_shipment()`、`refresh_shipment_totals()`，支持分批出货、历史部分发货期初核对、老板 `owner` 单批例外特批放行、批次冲销与批次关联 CI/PL 数量校验。
+42. `20261226040000_order_costs.sql` — 新增订单与明细直接成本表，支持按人民币分录入行成本、卖方运费、加工费与其他直接费用，支撑 `/orders/costs` 按月/款号盈利复盘。
+43. `20261226050000_factory_settlement.sql` — 支持外币合同按原币余额控放货（跨币种收款支持登记「本次折抵合同原币」，样费按比例折抵）、按发货批次派生 CI/PL（保留显式整单合开）与询盘/PI 返单防重联动。
 
 ## 4. 核心业务计算口径
 
@@ -128,15 +136,15 @@
 - 周期配置由 `getDashboardData()` 统一解析：`default_12m` / `this_year` 按月；`this_month` / `last_30d` / `last_90d` 按天；`custom` 跨度 ≤ 90 天按天、> 90 天按月，图表标题随粒度自动切换。
 - 首屏分为「今日实时待办」与「周期经营表现」两段：上半区展示 4 张核心状态卡与 Tab 切换紧凑处理队列（`待收尾款` / `待发货订单` / `需跟进客户`），始终按当前状态实时汇总；下半区集成周期切换与折叠式自定义日期范围，由 `business_dashboard_summary()` 按日或月、按国家聚合。
 
-### 4.2 订单、分笔收款与发货
+### 4.2 订单、样品、生产跟单、分批出货与盈利复盘
 
-- **多明细汇总**：`orders.quantity` 和 `orders.sales_amount_rmb` 等于 `order_items` 合计；单品类保留原类目，多品类汇总为 `混合`。
-- **分笔收款与减免**。首次登记导入旧付款汇总作为期初记录。`record_order_payment()` 锁定订单，按单笔请求 ID 防重。汇总保存累计人民币实收与减免，应收余额为成交额减实收与减免。减免保留原因和经手人，销售额口径保持按成交额统计。
-- **发货状态**。数据库校验部分发货和已发货的状态切换。未结清或已取消的订单不可标记发货。存量已发未清订单可在 Dashboard 核对。未取消/退款且处于未发货、备货中或部分发货的订单计入待发货。本地物流允许物流单号留空。
-- **订单展示与回跳**。履约状态先判断取消/退款，`src/lib/shipping.ts` 的 `shippingCaption` 仅对有效未发货和备货中订单计算下单天数。部分发货显示已有日期，不推断约定交期。已取消订单的原始物流和收款历史保留，关联单据仍可查阅。`list-feedback.tsx` 负责列表切换反馈，`list-position.tsx` 仅在当前标签页内存保存列表位置，刷新或切换侧栏不保证恢复。
-- **工作台和订单导航**：工作台默认处理待发货，切换队列由 `queue` 记录。订单状态和筛选回跳见 `src/lib/order-navigation.ts`。工作台及订单页共用 `OrderNextAction`，从这两个页面打开的订单速览也可登记收款或发货。
-- **订单操作与表单体验**：订单列表按业务铁律对未结清定金单优先展示「收尾款」、已结清待发展示「标记已发货」，并将物流三字段与取消标记收拢以减少横滚；订单新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`，彻底移除 `window` 自定义事件总线），校验或保存出错时原位保留全部已填字段；明细按下单号与规格录入，服务端从商品快照确认货源和品类。无货号行按 `orderProductLineOptions()` 校验启用的工厂品类和独立的尾货品类，历史行可保留原值。尾货沿用业务线 clearance，明细品类来自 registry.clearanceCategories 和商品的 clearanceCategory（缺省 handbag）。PI 缺外币汇率时需人工核价。
-- **国家与货币自动识别**：`src/lib/country-detection.ts` 按区号（`+234` 尼日利亚、`+233` 加纳、`+255` 坦桑尼亚、`+254` 肯尼亚、`+971` 阿联酋等）与微信关键字识别国家并建议付款币种，不覆盖用户手动修改。
+- **月度短编号与 CSV 导入**：格式为 `R` + 订单日期 `YYMM` + 3 位起月度流水号（如 `R2610-001`），由 `order_number_counters` 原子分配并固定不变；历史旧号保留在 `legacy_order_no` 与 `order_number_aliases`（可互搜、删单持续占号）。CSV 导入兼容 UTF-8 / GBK / GB18030 且由 `import_business_orders()` 事务防错；关联商品明细、生产模式或已发生样费抵扣的订单禁止被汇总 CSV 覆盖。
+- **多明细汇总与收款结算**：`orders.quantity` 和 `orders.sales_amount_rmb` 等于 `order_items` 合计；单品类保留原类目，多品类汇总为 `混合`。`record_order_payment()` 锁定订单防重登记分笔到账与减免（减免不计入现金实收）。勾选「按外币合同结清后放货」的订单（外币 PI 转单默认勾选，含附加费）按合同原币余额校验放货，跨币种收款须填写约定「本次折抵合同原币」，样费按订单人民币销售额与合同总额比例折抵；人民币销售统计与看板汇总仍统一按有效人民币成交额与实际到账口径。
+- **样品管理与样费抵扣 (`/samples`)**：样品独立于大货营收统计；每次改版保留旧版物流与反馈，确认满意后可转大货 PI 或订单（样品 PI 禁止直接转大货单）。样费仅实收净额在约定上限以内的部分可登记「抵扣货款」（减少订单应收、不增现金实收）或「报价已折价」（仅占用额度）；取消单需逐笔释放额度，实际退款另记流水。
+- **生产跟单与通知单 (`/production`)**：订单在「交期与定制」启用「生产跟单」后进入看板；支持按自有/外协工厂拆单、标注关键物料缺料与预计到料日、累计登记合格与返工数（驱动 `order_items.ready_qty`）。生产通知单 PDF 仅投影本厂工艺、包装、勾选工艺图与样品依据，屏蔽客户信息、价格及其他工厂资料，正式下发按快照固化版本（已引用工艺图禁止删除）。
+- **分批出货、老板特批与实际交付**：整单尾款结清后方可发货（现货可发 = 订购 − 已发，生产款可发 = 合格 − 已发）；例外放行须由 `staff_roles` 配置为 `owner` 的账号逐批勾选特批并填原因（不冲减欠款，工作台「已发未结清」持续提示）。历史部分发货单先完成期初核对后再录新批；从订单/PI 派生 CI/PL 时按实发批次锁定数量（确需整单合开须显式确认）。交货代仓/装船订单在发齐后补填实际交付日，工厂交货/国际快递取发货日。
+- **直接成本与盈利复盘 (`/orders/costs`)**：订单明细行成本、卖方运费、加工费及其他直接费用按人民币分保存；订单贡献 = 有效成交额 − 货品成本 − 卖方运费 − 加工费 − 其他直接费用（样品净收支仅旁注展示，不并入大货贡献）。盈利复盘按月汇总全部有效订单成交额，贡献合计仅统计成本完整的订单，款号毛利仅统计有单价成本的明细。
+- **订单展示、回跳与表单体验**：履约状态先判断取消/退款，`src/lib/shipping.ts` 的 `shippingCaption` 仅对有效未发货和备货中订单计算下单天数。`list-feedback.tsx` 负责列表切换反馈（覆盖工作台/订单/单据/样品/生产跟单），`list-position.tsx` 仅在当前标签页内存保存列表位置。工作台及订单页共用 `OrderNextAction`，新建/编辑使用 `useActionState` 与 `OrderFormContext`（`OrderFormShell`），校验失败原位保留字段。`src/lib/country-detection.ts` 按国际区号与关键字自动识别国家与建议币种，不覆盖手动修改。
 
 ### 4.3 客户跟进、商机漏斗、意图雷达与去重
 
@@ -170,6 +178,7 @@
 
 `package.json` 中的专项测试脚本（均可在无真实库写入的隔离环境运行）：
 
+- `test:fulfillment` — PGlite 全量迁移隔离回归，覆盖工厂履约 Phase 1–4 与外币合同结算：样品改版/并发锁/样费抵扣与冲销、按厂拆单/缺料/返工/脱敏生产通知单快照、分批出货/期初核对/老板特批/批次单据与冲销、订单直接成本与盈利复盘、外币原币结清放货、跨币种折抵、询盘回写与 CSV 防覆盖。
 - `test:batch4` — 装柜/CBM 估算、箱规模板校验、WhatsApp 文本拆分、重复客户检测、款号动销/滞销统计
 - `test:batch3` — 跟进到期分级、意向客户匹配键、WhatsApp 直链、PI 工厂定制字段
 - `test:batch2` — 尾款余额与已发未清风控、单据外币建议单价换算

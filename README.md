@@ -1,18 +1,16 @@
 # ROVON 经营管理系统
 
-面向箱包外贸工厂（老板与助理协作）的经营管理系统，将产品库、定制目录与客户在线画册、外贸单据、订单与分笔收款、发货履约、客户全景跟进和经营看板整合在同一后台。[正式系统](https://rovon-business-manager.vercel.app/)
-
-## 工厂订单操作
-
-[样品与交期](docs/PHASE1_SAMPLE_OPERATIONS.md) · [生产跟单](docs/PHASE2_PRODUCTION.md) · [分批发货](docs/PHASE3_SHIPMENTS.md) · [直接成本](docs/PHASE4_COSTS.md) · [外币放货、批次单据与返单](docs/FACTORY_SETTLEMENT.md)
+面向箱包外贸工厂（老板与助理协作）的经营管理系统，将产品库、定制目录与客户在线画册、客户跟进、打样与样费抵扣、订单与外币/分笔收款、工厂生产跟单、分批出货与外贸单据、直接成本复盘和经营看板整合在同一后台。[正式系统](https://rovon-business-manager.vercel.app/)
 
 ## 核心模块
 
-- **工作台总览** (`/dashboard`)：上半区聚焦今日实时待办（已发未清、待收尾款、可安排发货、到期跟进、近 72h 买家看款意图雷达及 Tab 切换紧凑处理队列）；下半区按所选周期展示销售额、订单数、销量、均单额、趋势与国家排行。
+- **工作台总览** (`/dashboard`)：上半区聚焦今日实时待办（样品待办与交期预警条、已结清待发、已发未结清、待收尾款、到期及逾期跟进、近 72h 买家看款意图雷达及 Tab 切换紧凑处理队列）；下半区按所选周期展示销售额、订单数、销量、均单额、趋势与国家排行。
+- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正，支持粘贴 WhatsApp 聊天一键建档/记跟进）；具备动态沉默天数与实时跟进优先级（自动排除「不再跟进」）、近 72h 买家意图雷达、列表/商机看板双视图（发画册/建 PI/寄样/下单自动向前推进）、多联系人与常用货代仓、标签/获客来源/WA1–WA4 主号定向筛选、客户级尾款与待发风控预警、展厅 `#INQ` 询盘双向关联、多语种（EN/FR/ES/AR）WhatsApp 话术一键发送、速览抽屉与全景活动时间轴。
+- **样品管理** (`/samples`)：独立样品工作台，支持 7 个状态快捷视图计数、多字段检索与弹窗选客建样；覆盖多版本改版记录、私有桶样图/确认资料附件、样费应收/实收/退款与大货订单抵扣台账（或报价已折价），确认满意后可一键转大货 PI 或正式订单，寄出自动设定 7–10 天回访提醒。
+- **订单管理与盈利复盘** (`/orders`、`/orders/costs`)：月度短编号 (`R2610-001`)、订单右侧速览抽屉、[按货号或看图批量录单](docs/PRODUCT_CATALOG.md#订单与单据选款)、工厂与尾货混单、单价或整批计价、WhatsApp 客户文本一键填表、跨币种分笔收款台账与外币合同原币结清放货校验、分批出货记录与老板（`owner`）单批例外特批、发货底单留档（可选 AI 识单号）、实际交付日确认、订单直接成本与按月/款号盈利复盘（`/orders/costs`）、CSV 导入导出、安全取消/退款。
+- **生产跟单** (`/production`)：工厂排产与进度看板（6 个状态快捷视图计数 + 生产单位/工厂/跟单/阶段多维筛选）；支持将生产模式订单按自有工厂/外协加工拆单分配、记录关键物料缺料与预计到料日、跟进累计合格与返工数、上传验货实拍、生成屏蔽客户与价格信息的生产通知单 PDF（带版本固化与重绘）及一键生成 WhatsApp 验货放行摘要。
+- **外贸单据与装柜估算** (`/trade-documents`、`/trade-documents/calculator`)：左右分屏 0ms 实时纸面预览与纯只读 PDF 预览，独立或关联制作 PI / CI / 装箱单（选款自动带图带价、从展厅 `#INQ` 询盘一键带入、样品 PI 禁转大货单、外币 PI 转单自动勾选原币结清、返单「复制为新 PI」、按发货批次锁定数量派生 CI/PL、多卖方抬头档案、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器。[单据规范](docs/TRADE_DOCUMENTS.md)
 - **商品与获客** (`/catalog/products`、`/catalog/clearance`、`/catalog/shares`、`/catalog/analytics`)：维护工厂产品库（`businessLine = 'factory'`）、尾货专区（`businessLine = 'clearance'`，极速批量传图、独立流水号）、在线画册与防扩散分享、展厅回流询盘（`#INQ-XXXX` 一键转 PI / 录订单），以及产品结构、款号动销与高询盘低转化预警。工厂款与尾货共用统一 `/c/[token]` 四语移动端在线展厅与 WhatsApp 选品车。[操作说明](docs/PRODUCT_CATALOG.md)
-- **订单管理** (`/orders`)：月度短编号 (`R2610-001`)、订单右侧速览抽屉、[按货号或看图批量录单](docs/PRODUCT_CATALOG.md#订单与单据选款)、工厂与尾货混单、单价或整批计价、WhatsApp 客户文本一键填表、跨币种分笔收款台账、发货状态与底单留档（可选 AI 识单号）、CSV 导入导出、安全取消/退款。[订单编号与导入](docs/ORDER_NUMBERING.md)
-- **外贸单据与装柜估算** (`/trade-documents`、`/trade-documents/calculator`)：独立或关联制作 PI / CI / 装箱单（选款自动带图带价、支持从展厅 `#INQ` 询盘一键带入、PI 交期/定制打样确认、一键转正式订单、共用币种账户、常用箱规模板、市场参考汇率、PDF 版本固化）与售前装柜/拼箱 CBM 估算器。[单据规范](docs/TRADE_DOCUMENTS.md)
-- **客户管理** (`/customers`)：由有效订单自动汇总统计，同时支持高意向未成单客户建档（首单自动合并转正，支持粘贴 WhatsApp 聊天一键建档/记跟进）；具备动态沉默天数与实时跟进优先级（自动排除「不再跟进」）、近 72h 买家意图雷达、列表/商机看板双视图（发画册/建 PI/寄样/下单自动向前推进）、多联系人与常用货代仓、标签/获客来源/WA1–WA4 主号定向筛选、客户级尾款与待发风控预警、展厅 `#INQ` 询盘双向关联、轻量样品/OEM打样追踪（寄出自动 7–10 天回访提醒）、多语种（EN/FR/ES/AR）WhatsApp 话术一键发送、速览抽屉与全景活动时间轴。
 - **系统设置与数据维护** (`/settings`、`/data-check`、`/data-cleanup`)：统一收口品牌展厅与汇率、品类与货号规则、单据银行与箱规模板、订单/客户/发货全量健康检查、疑似重复客户一键事务合并、客户统计兜底重算与测试数据清理。
 
 > 每日潜客统计已迁移至 SaleSmartly 统一查看；2026-01-06 至 2026-11-24 的 222 条历史记录备份在本地 `每日潜客备份/ROVON_daily_leads_2026-12-11.csv`（不入 Git）。
@@ -48,7 +46,7 @@ npm run dev
 
 ## 数据库迁移
 
-当前版本依赖 `20261225090000_crm_step1_live_metrics_contacts_inquiries.sql`、`20261225120000_crm_step2_pipeline_radar_tags_risk.sql`、`20261225150000_crm_step3_samples_and_timeline.sql` 与 `20261225180000_crm_polish_alignment.sql`（均为纯增量向后兼容迁移）。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。
+最新一轮数据库变更为工厂履约全链路与外币结算迁移（`20261226010000_sample_fulfillment.sql`、`20261226020000_production.sql`、`20261226030000_shipments.sql`、`20261226040000_order_costs.sql`、`20261226050000_factory_settlement.sql`），均为纯增量向后兼容迁移。先部署数据库变更，再发布应用。新环境按文件名顺序执行 `supabase/migrations/` 下全部 SQL，已有环境核对迁移记录后仅补缺失项。老板特批发货权限需在 Supabase `public.staff_roles` 表按小写邮箱配置 `owner`（普通账号为 `assistant`）。
 
 按文件名顺序在目标 Supabase 项目执行 `supabase/migrations/` 下的全部 SQL（Vercel 部署不会自动执行数据库迁移）：
 
@@ -58,11 +56,7 @@ npx supabase link --project-ref your-project-ref
 npx supabase db push
 ```
 
-也可在 Supabase Dashboard → SQL Editor 中按序执行。完整迁移列表与表结构见 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)。
-
-已有库升级时，按顺序应用尚未执行的迁移。已登记分笔台账的订单会按现有台账重算收款状态；无分笔记录的旧订单保留原付款汇总。历史疑似重复客户保留各自档案，供人工核对。
-
-2026-12-12 全链路升级依次应用目录分享、分笔台账、客户跟进和附件基础四项迁移，再应用收发款保护至事务导入六项迁移。随后应用 `20261212160000_catalog_preset_publications.sql`，为常用预设增加长期发布能力，现有预设可按需发布。以目标库的迁移记录和实际表结构确认待执行项。生产早期手工建表的迁移记录可能不齐，应核对存量结构后再执行。[迁移清单](PROJECT_CONTEXT.md#34-迁移文件列表supabasemigrations)
+也可在 Supabase Dashboard → SQL Editor 中按序执行。完整迁移清单与表结构见 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md#34-迁移文件列表supabasemigrations)。
 
 ## 构建与测试
 
@@ -70,10 +64,11 @@ npx supabase db push
 npx tsc --noEmit
 npm run lint
 npm run build
+npm run test:fulfillment
 npm run test:share-preview
 ```
 
-专项回归脚本（`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:r2-storage`、`test:batch2`、`test:batch3`、`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`、`test:crm-step1`、`test:crm-step2`、`test:crm-step3`）见 `package.json`。
+专项回归脚本（`test:fulfillment`、`test:trade-documents`、`test:order-numbering`、`test:factory*`、`test:r2-storage`、`test:batch2`–`test:batch4`、`test:business-integrity`、`test:p0-p1`、`test:p3-loop`、`test:crm-step1`–`test:crm-step3`）见 `package.json`。
 
 ## 生产部署与账号
 
@@ -90,11 +85,9 @@ npm run test:share-preview
 
 | 文档 | 内容 |
 | --- | --- |
-| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | 系统架构、路由与代码地图、数据库表/函数/迁移、业务计算口径 |
+| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | 系统架构、路由与代码地图、数据库表/函数/迁移清单、核心业务计算口径与回归索引 |
 | [AGENT.md](AGENT.md) | AI 与维护者交接规范、业务边界、开发与 UI 约束、排障速查 |
-| [docs/PRODUCT_CATALOG.md](docs/PRODUCT_CATALOG.md) | 产品录入、预设长期手册、客户专属画册、Cason 展厅配置、WhatsApp 询价与动销复盘 |
+| [CHANGELOG.md](CHANGELOG.md) | 按时间倒序的功能迭代与数据库迁移里程碑 |
+| [docs/PRODUCT_CATALOG.md](docs/PRODUCT_CATALOG.md) | 产品录入、预设长期手册、客户专属画册、展厅配置、WhatsApp 询价与动销复盘 |
 | [docs/TRADE_DOCUMENTS.md](docs/TRADE_DOCUMENTS.md) | PI/CI/装箱单、箱规模板、装柜 CBM 估算与 PDF 模板边界 |
-| [docs/ORDER_NUMBERING.md](docs/ORDER_NUMBERING.md) | 订单月度短编号、别名、CSV 导入与列表列宽规则 |
-| [docs/CATALOG_INTEGRATION.md](docs/CATALOG_INTEGRATION.md) | 2026-12-11 手册并库历史迁移与回退记录 |
-| [docs/FUNCTIONAL_ROADMAP_SUGGESTIONS.md](docs/FUNCTIONAL_ROADMAP_SUGGESTIONS.md) | 功能演进落地状态与后续可选方向 |
-| [CHANGELOG.md](CHANGELOG.md) | 按时间倒序的变更记录 |
+| `docs/design/` | 产品主图处理、工厂 PDF 手册美学与网站界面视觉规范 |
