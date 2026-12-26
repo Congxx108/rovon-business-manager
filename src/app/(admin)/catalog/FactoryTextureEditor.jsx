@@ -1,6 +1,6 @@
 'use client';
 import { catalogFetch as fetch } from '@/lib/catalog/catalogSession';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { DEFAULT_MATERIALS } from '@/lib/catalog/factoryTaxonomy';
 import { texturePreviewUrl } from '@/lib/catalog/factoryTextureModel';
 
@@ -23,8 +23,15 @@ async function prepareTexture(file) {
 export default function FactoryTextureEditor({ value, material, busy, onChange, onBusy, showHelp = true, helpId }) {
   const inputRef = useRef(null), [error, setError] = useState(''), [message, setMessage] = useState('');
   const custom = value?.type === 'custom';
-  const [crop, setCrop] = useState({ x: value?.x ?? 0.5, y: value?.y ?? 0.5 });
-  useEffect(() => { setCrop({ x: value?.x ?? 0.5, y: value?.y ?? 0.5 }); }, [value]);
+  const [cropState, setCropState] = useState({ base: value, x: value?.x ?? 0.5, y: value?.y ?? 0.5 });
+  const crop = cropState.base === value ? cropState : { x: value?.x ?? 0.5, y: value?.y ?? 0.5 };
+  function setCrop(updater) {
+    setCropState(prev => {
+      const current = prev.base === value ? prev : { x: value?.x ?? 0.5, y: value?.y ?? 0.5 };
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { base: value, x: next.x, y: next.y };
+    });
+  }
   async function process(file) {
     if (busy) return;
     onBusy(true); setError(''); setMessage('');

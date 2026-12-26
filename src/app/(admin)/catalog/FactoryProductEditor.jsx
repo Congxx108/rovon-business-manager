@@ -44,7 +44,12 @@ export default function FactoryProductEditor({ draft, creatingProduct, settings,
   const legacySku = numbering ? draft.legacySku || (!draft.numbered ? draft.sku : '') : '';
   const canIssue = !draft.numbered && category?.active && category?.skuActiveRange && MATERIALS.some(m => m.key === draft.material);
   function bindSpecs(type, rows, first = 0) {
-    const mapped = rows.map(({ suffix, ...v }, i) => first ? { ...v, suffix: i === 0 ? first : 3 - first } : v);
+    const mapped = rows.map((row, i) => {
+      const next = { ...row };
+      if (first) next.suffix = i === 0 ? first : 3 - first;
+      else delete next.suffix;
+      return next;
+    });
     change('variantType', type);
     change('variants', first === 2 ? mapped.reverse() : mapped);
   }

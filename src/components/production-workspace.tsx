@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Factory } from "lucide-react";
 import useSWR from "swr";
+import { FilterForm } from "@/components/list-feedback";
 import { StatusTabs } from "@/components/status-tabs";
 import {
   Badge,
@@ -38,6 +39,12 @@ export type ProductionListDataset = {
   truncated: boolean;
   today: string;
   soonDate: string;
+};
+
+type ProductionServerFallback = {
+  rows: ProductionBoardRow[];
+  total: number;
+  tabCounts: Record<ProductionView, number> | null;
 };
 
 type FilterState = {
@@ -103,11 +110,14 @@ function matchesProductionView(row: ProductionBoardRow, view: ProductionView, so
 export function ProductionWorkspace({
   initialData,
   initialFilters,
+  serverFallback,
 }: {
   initialData: ProductionListDataset;
   initialFilters: FilterState;
+  serverFallback?: ProductionServerFallback;
 }) {
-  const { data } = useSWR<ProductionListDataset>("/api/production", {
+  const isServerMode = Boolean(serverFallback);
+  const { data } = useSWR<ProductionListDataset>(isServerMode ? null : "/api/production", {
     fallbackData: initialData,
     revalidateOnMount: true,
   });
@@ -116,6 +126,7 @@ export function ProductionWorkspace({
   const [filters, setFilters] = useState<FilterState>(initialFilters);
 
   useEffect(() => {
+    if (isServerMode) return;
     const onPopState = () => {
       const params = new URLSearchParams(window.location.search);
       setFilters({
@@ -129,7 +140,7 @@ export function ProductionWorkspace({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [isServerMode]);
 
   function updateFilters(patch: Partial<FilterState>) {
     setFilters((prev) => {
@@ -183,20 +194,26 @@ export function ProductionWorkspace({
     });
   }, [dataset.rows, dataset.soonDate, filters]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const safePage = Math.min(filters.page, totalPages - 1);
+  const activeFilters = isServerMode ? initialFilters : filters;
+  const totalCount = serverFallback ? serverFallback.total : filteredRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const safePage = isServerMode ? initialFilters.page : Math.min(filters.page, totalPages - 1);
   const pageRows = useMemo(
-    () => filteredRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
-    [filteredRows, safePage],
+    () =>
+      serverFallback
+        ? serverFallback.rows
+        : filteredRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
+    [serverFallback, filteredRows, safePage],
   );
+  const resolvedTabCounts = serverFallback ? serverFallback.tabCounts : tabCounts;
 
   const today = dataset.today;
   const hasFilters = Boolean(
-    filters.view !== "all" ||
-      filters.type ||
-      filters.factory.trim() ||
-      filters.owner.trim() ||
-      filters.stage,
+    activeFilters.view !== "all" ||
+      activeFilters.type ||
+      activeFilters.factory.trim() ||
+      activeFilters.owner.trim() ||
+      activeFilters.stage,
   );
 
   function resetAll() {
@@ -207,83 +224,138 @@ export function ProductionWorkspace({
     <>
       <StatusTabs
         label="生产状态视图"
-        activeKey={filters.view}
-        onSelect={(key) => updateFilters({ view: normalizeView(key), page: 0 })}
+        activeKey={activeFilters.view}
+        onSelect={isServerMode ? undefined : (key) => updateFilters({ view: normalizeView(key), page: 0 })}
         items={QUICK_TABS.map((tab) => ({
           key: tab.key,
           label: tab.label,
-          href: productionHref({ ...filters, view: tab.key, page: 0 }),
-          count: tabCounts[tab.key],
+          href: productionHref({ ...activeFilters, view: tab.key, page: 0 }),
+          count: resolvedTabCounts?.[tab.key],
           tone: tab.tone,
         }))}
       />
 
       <FilterBar className="list-filter-panel !mb-0">
-        <form
-          className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            updateFilters({ page: 0 });
-          }}
-        >
-          <label className="flex flex-col text-sm font-medium text-slate-700">
-            <span className="text-xs font-medium text-slate-600">生产单位</span>
-            <select
-              name="type"
-              className={inputClassName}
-              value={filters.type}
-              onChange={(event) => updateFilters({ type: event.target.value })}
-            >
-              <option value="">全部生产单位</option>
-              <option value="in_house">自有工厂</option>
-              <option value="outsourced">外协加工</option>
-            </select>
-          </label>
-          <label className="flex flex-col text-sm font-medium text-slate-700">
-            <span className="text-xs font-medium text-slate-600">工厂名称</span>
-            <input
-              className={inputClassName}
-              name="factory"
-              placeholder="输入工厂名称"
-              value={filters.factory}
-              onChange={(event) => updateFilters({ factory: event.target.value })}
-            />
-          </label>
-          <label className="flex flex-col text-sm font-medium text-slate-700">
-            <span className="text-xs font-medium text-slate-600">跟单负责人</span>
-            <input
-              className={inputClassName}
-              name="owner"
-              placeholder="输入跟单邮箱"
-              value={filters.owner}
-              onChange={(event) => updateFilters({ owner: event.target.value })}
-            />
-          </label>
-          <label className="flex flex-col text-sm font-medium text-slate-700">
-            <span className="text-xs font-medium text-slate-600">生产阶段</span>
-            <select
-              name="stage"
-              className={inputClassName}
-              value={filters.stage}
-              onChange={(event) => updateFilters({ stage: event.target.value })}
-            >
-              <option value="">全部阶段</option>
-              {stages.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
-            <Button type="submit">筛选</Button>
-            {hasFilters ? (
-              <Button type="button" variant="secondary" onClick={resetAll}>
-                重置
-              </Button>
-            ) : null}
-          </div>
-        </form>
+        {isServerMode ? (
+          <FilterForm
+            key={`${activeFilters.view}:${activeFilters.type}:${activeFilters.factory}:${activeFilters.owner}:${activeFilters.stage}`}
+            className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]"
+            action="/production"
+          >
+            {activeFilters.view !== "all" ? <input type="hidden" name="view" value={activeFilters.view} /> : null}
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">生产单位</span>
+              <select name="type" className={inputClassName} defaultValue={activeFilters.type}>
+                <option value="">全部生产单位</option>
+                <option value="in_house">自有工厂</option>
+                <option value="outsourced">外协加工</option>
+              </select>
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">工厂名称</span>
+              <input
+                className={inputClassName}
+                name="factory"
+                placeholder="输入工厂名称"
+                defaultValue={activeFilters.factory}
+              />
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">跟单负责人</span>
+              <input
+                className={inputClassName}
+                name="owner"
+                placeholder="输入跟单邮箱"
+                defaultValue={activeFilters.owner}
+              />
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">生产阶段</span>
+              <select name="stage" className={inputClassName} defaultValue={activeFilters.stage}>
+                <option value="">全部阶段</option>
+                {stages.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
+              <Button type="submit">筛选</Button>
+              {hasFilters ? (
+                <Button href="/production" variant="secondary">
+                  重置
+                </Button>
+              ) : null}
+            </div>
+          </FilterForm>
+        ) : (
+          <form
+            className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]"
+            onSubmit={(event) => {
+              event.preventDefault();
+              updateFilters({ page: 0 });
+            }}
+          >
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">生产单位</span>
+              <select
+                name="type"
+                className={inputClassName}
+                value={filters.type}
+                onChange={(event) => updateFilters({ type: event.target.value })}
+              >
+                <option value="">全部生产单位</option>
+                <option value="in_house">自有工厂</option>
+                <option value="outsourced">外协加工</option>
+              </select>
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">工厂名称</span>
+              <input
+                className={inputClassName}
+                name="factory"
+                placeholder="输入工厂名称"
+                value={filters.factory}
+                onChange={(event) => updateFilters({ factory: event.target.value })}
+              />
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">跟单负责人</span>
+              <input
+                className={inputClassName}
+                name="owner"
+                placeholder="输入跟单邮箱"
+                value={filters.owner}
+                onChange={(event) => updateFilters({ owner: event.target.value })}
+              />
+            </label>
+            <label className="flex flex-col text-sm font-medium text-slate-700">
+              <span className="text-xs font-medium text-slate-600">生产阶段</span>
+              <select
+                name="stage"
+                className={inputClassName}
+                value={filters.stage}
+                onChange={(event) => updateFilters({ stage: event.target.value })}
+              >
+                <option value="">全部阶段</option>
+                {stages.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1">
+              <Button type="submit">筛选</Button>
+              {hasFilters ? (
+                <Button type="button" variant="secondary" onClick={resetAll}>
+                  重置
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        )}
       </FilterBar>
 
       <div className="ui-panel overflow-hidden">
@@ -431,9 +503,15 @@ export function ProductionWorkspace({
             </p>
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
               {hasFilters ? (
-                <Button type="button" variant="secondary" onClick={resetAll}>
-                  查看全部任务
-                </Button>
+                isServerMode ? (
+                  <Button href="/production" variant="secondary">
+                    查看全部任务
+                  </Button>
+                ) : (
+                  <Button type="button" variant="secondary" onClick={resetAll}>
+                    查看全部任务
+                  </Button>
+                )
               ) : (
                 <Button href="/orders" variant="secondary">
                   前往订单管理
@@ -445,27 +523,45 @@ export function ProductionWorkspace({
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-xs text-slate-500">
           <span className="tabular-nums">
-            共 <strong className="font-semibold text-slate-700">{filteredRows.length}</strong> 条记录
-            {filteredRows.length > PAGE_SIZE ? ` · 第 ${safePage + 1} / ${totalPages} 页` : ""}
+            共 <strong className="font-semibold text-slate-700">{totalCount}</strong> 条记录
+            {totalCount > PAGE_SIZE ? ` · 第 ${safePage + 1} / ${totalPages} 页` : ""}
           </span>
           <div className="flex items-center gap-2">
             {safePage > 0 ? (
-              <button
-                type="button"
-                onClick={() => updateFilters({ page: safePage - 1 })}
-                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                上一页
-              </button>
+              isServerMode ? (
+                <Link
+                  href={productionHref({ ...activeFilters, page: safePage - 1 })}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  上一页
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ page: safePage - 1 })}
+                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  上一页
+                </button>
+              )
             ) : null}
-            {(safePage + 1) * PAGE_SIZE < filteredRows.length ? (
-              <button
-                type="button"
-                onClick={() => updateFilters({ page: safePage + 1 })}
-                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                下一页
-              </button>
+            {(safePage + 1) * PAGE_SIZE < totalCount ? (
+              isServerMode ? (
+                <Link
+                  href={productionHref({ ...activeFilters, page: safePage + 1 })}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  下一页
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ page: safePage + 1 })}
+                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  下一页
+                </button>
+              )
             ) : null}
           </div>
         </footer>

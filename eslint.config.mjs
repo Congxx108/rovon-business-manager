@@ -6,11 +6,9 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["src/app/(admin)/catalog/*.jsx"],
     rules: {
-      // The migrated editors keep their existing effect-driven draft and focus behavior.
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/refs": "warn",
+      // Catalog, showroom, and trade-document previews intentionally use authenticated API / blob <img> URLs.
+      "@next/next/no-img-element": "off",
     },
   },
   // Override default ignores of eslint-config-next.

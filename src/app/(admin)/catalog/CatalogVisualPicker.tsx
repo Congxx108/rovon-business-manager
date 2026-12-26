@@ -139,7 +139,6 @@ export function CatalogVisualPicker({
                 >
                   <div className="relative aspect-square w-full overflow-hidden bg-slate-100">
                     {p.mainImage ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={factoryImageSrc(p.mainImage, 0, "thumb")}
                         alt={label}
@@ -257,7 +256,6 @@ export function CatalogVisualPicker({
                 />
                 <div className="relative size-11 shrink-0 overflow-hidden rounded-md border border-slate-100 bg-white">
                   {p.mainImage ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={factoryImageSrc(p.mainImage, 0, "thumb")}
                       alt={label}
@@ -381,7 +379,6 @@ export function CatalogVisualPicker({
               </button>
             </div>
             <div className="flex max-h-[65vh] items-center justify-center bg-slate-50 p-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={factoryImageSrc(zoomProduct.mainImage, 0, "full")}
                 alt={zoomProduct.sku || "产品大图"}

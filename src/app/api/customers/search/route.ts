@@ -1,14 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
+import { escapeLike } from "@/lib/format";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import type { Customer } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-function escapeLike(value: string) {
-  return value.replace(/[%_\\]/g, (m) => `\\${m}`);
-}
 
 function projectSearchRow(row: Partial<Customer>) {
   return {

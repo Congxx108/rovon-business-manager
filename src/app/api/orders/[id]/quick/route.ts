@@ -26,21 +26,23 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   }
 
   try {
-    const orderRes = await getOrderById(id);
+    const supabase = getSupabaseAdminClient();
+    const [orderRes, paymentsRes, attachmentsRes] = await Promise.all([
+      getOrderById(id),
+      getOrderPaymentsByOrderId(id),
+      supabase
+        .from("order_attachments")
+        .select("id", { count: "exact", head: true })
+        .eq("order_id", id),
+    ]);
     if (!orderRes.data) {
       return NextResponse.json({ error: "订单不存在" }, { status: 404 });
     }
     const order = orderRes.data;
-    const supabase = getSupabaseAdminClient();
 
-    const [itemsRes, paymentsRes, tradeDocs, attachmentsRes] = await Promise.all([
+    const [itemsRes, tradeDocs] = await Promise.all([
       getOrderItemsByOrderId(order),
-      getOrderPaymentsByOrderId(order.id),
       readTradeDocsForOrder(order),
-      supabase
-        .from("order_attachments")
-        .select("id", { count: "exact", head: true })
-        .eq("order_id", order.id),
     ]);
 
     return NextResponse.json(

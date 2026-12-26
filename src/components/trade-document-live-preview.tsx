@@ -151,7 +151,6 @@ export function TradeDocumentLivePreview({
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/trade-rovon-logo.png"
               alt="ROVON"
@@ -305,7 +304,6 @@ export function TradeDocumentLivePreview({
                   </td>
                   <td className="border-x border-slate-100 px-1 py-1 text-center">
                     {imgUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={imgUrl}
                         alt=""
@@ -513,7 +511,6 @@ function PackingListSheet({
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/trade-rovon-logo.png"
               alt="ROVON"
@@ -654,7 +651,6 @@ function PackingListSheet({
                   <td className="border-x border-slate-200/70 px-1 py-1 tabular-nums">{idx + 1}</td>
                   <td className="border-r border-slate-200/70 px-1 py-1">
                     {imgUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
                       <img src={imgUrl} alt="" className="mx-auto h-7 w-7 object-contain" />
                     ) : (
                       <span className="text-[7px] text-slate-300">—</span>

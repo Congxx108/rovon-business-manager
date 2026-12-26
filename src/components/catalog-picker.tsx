@@ -184,7 +184,6 @@ export function CatalogPicker({ open, onClose, onPick, max = Infinity, defaultMu
                   <div className="flex min-w-0 items-center gap-3">
                     {multiple && <span className="w-5 text-blue-700">{selected.includes(option) ? "✓" : "○"}</span>}
                     {option.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={factoryImageSrc(option.imageUrl, 0, "thumb")}
                         alt={option.catalogSku}

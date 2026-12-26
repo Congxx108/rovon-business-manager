@@ -12,6 +12,7 @@ import {
   type CustomerQuoteRecord,
 } from "@/lib/followups";
 import { resolveEffectivePipelineStage, type BuyerIntentSignal } from "@/lib/crm";
+import { escapeLike } from "@/lib/format";
 import { productionBlocked } from "./fulfillment";
 import type { Customer, CustomerFollowup, CustomerSample, Order, OrderItem, OrderPayment } from "@/lib/types";
 import type { TradeDocument } from "@/lib/trade-documents/model";
@@ -1654,10 +1655,6 @@ function nextMonth(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
   const date = new Date(Date.UTC(year, monthNumber, 1));
   return date.toISOString().slice(0, 10);
-}
-
-function escapeLike(value: string) {
-  return value.replace(/[%_]/g, (match) => `\\${match}`);
 }
 
 function resolveDashboardPeriod(input: DashboardPeriodInput): DashboardPeriodConfig {

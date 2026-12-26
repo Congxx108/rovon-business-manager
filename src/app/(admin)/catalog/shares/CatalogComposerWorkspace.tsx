@@ -2702,7 +2702,6 @@ export function CatalogComposerWorkspace({
                             className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1 text-xs"
                           >
                             <div className="flex min-w-0 items-center gap-2">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={factoryImageSrc(p.mainImage, 0, "thumb")}
                                 alt={label}
@@ -2799,7 +2798,6 @@ export function CatalogComposerWorkspace({
                           key={p.id}
                           className="group flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 px-2.5 py-1.5 transition hover:border-slate-200 hover:bg-white"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={factoryImageSrc(p.mainImage, 0, "thumb")}
                             alt={label}

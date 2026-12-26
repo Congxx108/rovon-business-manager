@@ -150,7 +150,6 @@ function ItemImageSlot({
 
       {imageUrl ? (
         <div className="group/img relative size-12 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageUrl}
             alt={item.description || `商品 ${index + 1}`}

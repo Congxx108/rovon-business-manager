@@ -26,7 +26,13 @@ export function ProductImagePreviewProvider({ children, enabled = true, scope })
   const [preview, setPreview] = useState(null);
   const active = useRef(null), pending = useRef(null), openTimer = useRef(null), closeTimer = useRef(null);
   const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  useEffect(() => {
+    enabledRef.current = enabled;
+    clearTimeout(openTimer.current);
+    clearTimeout(closeTimer.current);
+    pending.current = null;
+    active.current = null;
+  }, [enabled, scope]);
 
   const cancelClose = useCallback(() => { clearTimeout(closeTimer.current); }, []);
   const close = useCallback(() => {
@@ -52,9 +58,9 @@ export function ProductImagePreviewProvider({ children, enabled = true, scope })
       const position = previewPosition(item.anchor);
       if (!position) return;
       active.current = item;
-      setPreview({ ...item, position });
+      setPreview({ ...item, scope, position });
     }, HOVER_DELAY);
-  }, [cancelClose]);
+  }, [cancelClose, scope]);
 
   const leave = useCallback(anchor => {
     if (anchor.matches(':focus-visible')) return;
@@ -72,7 +78,6 @@ export function ProductImagePreviewProvider({ children, enabled = true, scope })
     if (active.current?.anchor === anchor || pending.current?.anchor === anchor) close();
   }, [close]);
 
-  useEffect(() => { close(); }, [enabled, scope, close]);
   useEffect(() => {
     const keydown = event => { if (event.key === 'Escape') close(); };
     // One set of listeners for the whole list, including its horizontal scroll container.
@@ -92,26 +97,28 @@ export function ProductImagePreviewProvider({ children, enabled = true, scope })
     };
   }, [close]);
 
+  const visiblePreview = enabled && preview && preview.scope === scope ? preview : null;
   const controls = useMemo(() => ({ show, leave, closeFor }), [show, leave, closeFor]);
   return <PreviewContext.Provider value={controls}>
     {children}
-    {enabled && preview && createPortal(
-      <div id={preview.id} role="tooltip" className="f-image-preview" style={preview.position}
-        onPointerEnter={cancelClose} onPointerLeave={() => leave(preview.anchor)}>
-        <div className="f-image-preview-picture"><img key={preview.src} src={preview.src} alt={`${preview.label}放大预览`} decoding="async" draggable={false} onError={close} /></div>
-        <strong className="f-image-preview-label" title={preview.label}>{preview.label}</strong>
+    {visiblePreview && createPortal(
+      <div id={visiblePreview.id} role="tooltip" className="f-image-preview" style={visiblePreview.position}
+        onPointerEnter={cancelClose} onPointerLeave={() => leave(visiblePreview.anchor)}>
+        <div className="f-image-preview-picture"><img key={visiblePreview.src} src={visiblePreview.src} alt={`${visiblePreview.label}放大预览`} decoding="async" draggable={false} onError={close} /></div>
+        <strong className="f-image-preview-label" title={visiblePreview.label}>{visiblePreview.label}</strong>
       </div>, document.querySelector('.catalog-workspace') || document.body
     )}
   </PreviewContext.Provider>;
 }
 
 export default function ProductImage({ src, label = '产品' }) {
-  const [failed, setFailed] = useState(false), [retry, setRetry] = useState(0);
+  const [imgState, setImgState] = useState({ src, failed: false, retry: 0 });
+  const failed = imgState.src === src ? imgState.failed : false;
+  const retry = imgState.src === src ? imgState.retry : 0;
   const anchor = useRef(null), id = useId();
   const controls = useContext(PreviewContext);
   const closeFor = controls?.closeFor;
   const url = src ? factoryImageSrc(src, retry, 'thumb') : '';
-  useEffect(() => { setFailed(false); setRetry(0); }, [src]);
   useEffect(() => {
     const image = anchor.current;
     return () => { if (image) closeFor?.(image); };
@@ -119,7 +126,7 @@ export default function ProductImage({ src, label = '产品' }) {
 
   function show(image, keyboard = false) { controls?.show({ anchor: image, src: url, label, id }, keyboard); }
   if (!src) return <span className="f-thumbnail">待补图</span>;
-  if (failed) return <button className="f-thumbnail text-red-700" onClick={() => { setFailed(false); setRetry(Date.now()); }}>读图失败<br />点击重试</button>;
+  if (failed) return <button className="f-thumbnail text-red-700" onClick={() => setImgState({ src, failed: false, retry: Date.now() })}>读图失败<br />点击重试</button>;
   return <img ref={anchor} className="f-thumbnail f-image-preview-trigger" src={url} alt={`${label}主图`} loading="lazy" decoding="async" draggable={false}
     tabIndex={controls ? 0 : undefined} aria-describedby={controls ? id : undefined}
     onPointerEnter={event => { if (event.pointerType === 'mouse' || event.pointerType === 'pen') show(event.currentTarget); }}
@@ -131,5 +138,5 @@ export default function ProductImage({ src, label = '产品' }) {
       if (image.matches(':focus-visible')) show(image, true);
       else if (image.matches(':hover')) show(image);
     }}
-    onError={() => { closeFor?.(anchor.current); setFailed(true); }} />;
+    onError={() => { closeFor?.(anchor.current); setImgState({ src, failed: true, retry }); }} />;
 }

@@ -8,6 +8,7 @@
 - **样品管理 (`/samples`) 与生产跟单 (`/production`) 0ms 本地筛选**：新增 `SamplesWorkspace` / `ProductionWorkspace` 与 `GET /api/samples?mode=list`、`GET /api/production`，活跃单量 ≤500 条时由前端 `useMemo` 即时计算状态 Tab 计数、多条件筛选、关键词检索与分页并同步浏览器 URL（超 500 条自动回退服务端分页），切换状态与筛选真正 0ms 响应。
 - **商品与获客 6 个子页签共享 `CatalogDataProvider`**：将工厂产品、尾货、品牌设置、品类材质、展厅排序与动销配置统一收敛至 `src/app/(admin)/catalog/layout.tsx` 首屏预取并通过 SWR 跨页签共享，后台静默预热画册分享/询盘数据（`/api/catalog/factory/bootstrap`），在产品库 / 尾货专区 / 在线画册与分享 / 产品结构与动销 / 品类与材质 / 品牌与模板设置之间来回切换实现零重复查库与 0ms 秒切，任一页签修改即刻全模块同步。
 - **订单管理 (`/orders`) 与客户管理 (`/customers`) SWR 筛选缓存**：新增 `GET /api/orders`、`OrdersWorkspace` 与 `GET /api/customers`，按状态 Tab、筛选条件、视图模式（列表/商机看板）与页码做 SWR 内存缓存并支持悬停预热，切回「全部」「待收尾款」「有未结尾款」「商机看板」等高频视图时先 0ms 展示缓存并后台静默刷新。
+- **全仓代码优雅性收口与速览并发提速**：删除 916 行历史遗留孤立组件 `CatalogPresetsShares.jsx` 及 5 个默认脚手架 SVG；将 `/samples` 与 `/production` 的本地筛选与服务端分页回退统一收敛至单组件渲染（净减 ~1,300 行）；统一 `escapeLike` 至 `src/lib/format.ts`；修复画册 7 个 `.jsx` 编辑器全部 React 19 Hook 规范问题并清理 `eslint.config.mjs` 历史豁免，达成全仓 0 TypeScript 错误、0 ESLint 警告；并将订单/客户速览抽屉接口（`/api/orders/[id]/quick`、`/api/customers/[id]/quick`）独立子查询提前与主查询并发。
 
 ## 2026-12-26 — 侧边栏业务流重排与样品管理 / 生产跟单版面升级（无数据库迁移）
 

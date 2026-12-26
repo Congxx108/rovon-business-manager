@@ -192,7 +192,6 @@ export function OrderAttachmentsPanel({ orderId, taskNo }: { orderId: string; ta
                           rel="noreferrer"
                           className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={viewUrl}
                             alt={item.file_name}

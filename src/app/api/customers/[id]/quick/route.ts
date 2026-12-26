@@ -28,32 +28,34 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   }
 
   try {
-    const custRes = await getCustomerById(id);
-    if (!custRes.data) {
-      return NextResponse.json({ error: "客户不存在" }, { status: 404 });
-    }
-    const customer = custRes.data;
     const supabase = getSupabaseAdminClient();
-
-    const [ordersRes, followupsRes, docsRes, recentInquiries, recentSamples, shareRes] = await Promise.all([
-      getOrdersForCustomer(customer, 5),
-      getCustomerFollowups(customer.id),
+    const [custRes, followupsRes, docsRes, recentSamples, shareRes] = await Promise.all([
+      getCustomerById(id),
+      getCustomerFollowups(id),
       supabase
         .from("trade_documents")
         .select("id, document_no, document_type, document_date, status, current_version, data")
-        .eq("customer_id", customer.id)
+        .eq("customer_id", id)
         .order("document_date", { ascending: false })
         .limit(5),
-      getCustomerInquiries(customer.id, customer.contact, 5),
-      getCustomerSamples(customer.id, 3),
+      getCustomerSamples(id, 3),
       supabase
         .from("catalog_share_links")
         .select("id, token, short_code, title")
-        .eq("customer_id", customer.id)
+        .eq("customer_id", id)
         .is("published_preset_id", null)
         .is("revoked_at", null)
         .order("created_at", { ascending: false })
         .limit(1),
+    ]);
+    if (!custRes.data) {
+      return NextResponse.json({ error: "客户不存在" }, { status: 404 });
+    }
+    const customer = custRes.data;
+
+    const [ordersRes, recentInquiries] = await Promise.all([
+      getOrdersForCustomer(customer, 5),
+      getCustomerInquiries(customer.id, customer.contact, 5),
     ]);
 
     const recentDocs = (docsRes.data ?? []).map((doc) => ({

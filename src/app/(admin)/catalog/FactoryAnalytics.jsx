@@ -17,7 +17,15 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
   const [filters, setFilters] = useState(defaultAnalyticsFilters);
   const [view, setView] = useState('price');
   const [drill, setDrill] = useState(null), [page, setPage] = useState(0);
-  const [editing, setEditing] = useState(false), [draft, setDraft] = useState(() => structuredClone(config.priceBands));
+  const [editing, setEditing] = useState(false);
+  const [draftState, setDraftState] = useState(() => ({ base: config, value: structuredClone(config.priceBands) }));
+  const draft = draftState.base === config ? draftState.value : config.priceBands;
+  function setDraft(updater) {
+    setDraftState(prev => {
+      const current = prev.base === config ? prev.value : structuredClone(config.priceBands);
+      return { base: config, value: typeof updater === 'function' ? updater(current) : updater };
+    });
+  }
   const [editCategory, setEditCategory] = useState('travel');
   const [lookup, setLookup] = useState('');
   const [result, setResult] = useState(null);
@@ -52,10 +60,9 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
   }, [products]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(config.priceBands);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
-  useEffect(() => { setDraft(structuredClone(config.priceBands)); }, [config]);
   const base = useMemo(() => listedFactoryProducts(products), [products]);
   const dims = useMemo(() => analyticsDimensions(base, registry), [base, registry]);
-  useEffect(() => { if (!dims.categories.some(c => c.key === editCategory)) setEditCategory(dims.categories[0].key); }, [dims.categories, editCategory]);
+  const activeEditCategory = dims.categories.some(c => c.key === editCategory) ? editCategory : (dims.categories[0]?.key || 'travel');
   const selection = useMemo(() => {
     try { return { items: filterAnalyticsProducts(products, filters, config.priceBands, registry), error: '' }; }
     catch (e) { return { items: [], error: e.message }; }
@@ -79,20 +86,20 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
     setDrill({ title, matches }); setPage(0);
     requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
-  function setBands(rows) { setDraft(d => ({ ...d, [editCategory]: rows })); }
+  function setBands(rows) { setDraft(d => ({ ...d, [activeEditCategory]: rows })); }
   function editBand(i, patch) {
-    const rows = structuredClone(categoryPriceBands(draft, editCategory)); rows[i] = { ...rows[i], ...patch };
+    const rows = structuredClone(categoryPriceBands(draft, activeEditCategory)); rows[i] = { ...rows[i], ...patch };
     if ('max' in patch && rows[i + 1]) rows[i + 1].min = patch.max;
     setBands(rows);
   }
   function addBand() {
-    const rows = structuredClone(categoryPriceBands(draft, editCategory));
+    const rows = structuredClone(categoryPriceBands(draft, activeEditCategory));
     const next = Math.min(999999, (Number(rows.at(-1).min) || 0) + 10); rows.at(-1).max = next;
     let n = rows.length + 1; while (rows.some(r => r.label === `价格段${n}`)) n++;
     setBands([...rows, { label: `价格段${n}`, min: next, max: null }]);
   }
   function removeBand(i) {
-    const rows = structuredClone(categoryPriceBands(draft, editCategory)); rows.splice(i, 1);
+    const rows = structuredClone(categoryPriceBands(draft, activeEditCategory)); rows.splice(i, 1);
     rows[0].min = 0; rows.forEach((r, j) => { r.max = rows[j + 1]?.min ?? null; }); setBands(rows);
   }
   async function saveBands() {
@@ -107,15 +114,15 @@ export default function FactoryAnalytics({ products, config, registry, busy, onS
     {!!config.unconfiguredCategories?.length && <div className="f-analytics-example" role="status">{dims.categories.filter(c => config.unconfiguredCategories.includes(c.key)).map(c => c.zh).join('、')}尚未设置价格段，暂按“全部价格”统计；可在“设置品类价格段”中调整。</div>}
     {editing && <section className="f-panel f-section f-band-editor" aria-label="品类价格段设置">
       <div className="f-title"><div><h2>品类价格段设置</h2><p className="f-help">每个品类独立设置 1–8 段；下限包含、上限不包含，末段不限上限。</p></div><button className="f-button" disabled={busy} onClick={() => setEditing(false)} aria-label="收起价格段设置"><X size={16} /></button></div>
-      <Choice label="设置品类" value={editCategory} options={dims.categories} onChange={setEditCategory} disabled={busy} />
-      <fieldset disabled={busy} className="f-band-rows">{categoryPriceBands(draft, editCategory).map((b, i, all) => <div className="f-band-row" key={i}>
+      <Choice label="设置品类" value={activeEditCategory} options={dims.categories} onChange={setEditCategory} disabled={busy} />
+      <fieldset disabled={busy} className="f-band-rows">{categoryPriceBands(draft, activeEditCategory).map((b, i, all) => <div className="f-band-row" key={i}>
         <label className="f-field">第 {i + 1} 段名称<input aria-label={`第${i + 1}段名称`} value={b.label} maxLength={16} onChange={e => editBand(i, { label: e.target.value })} /></label>
         <label className="f-field">下限（含，元）<input value={b.min} readOnly aria-label={`第${i + 1}段下限`} /></label>
         <label className="f-field">上限（不含，元）{i === all.length - 1 ? <input value="不限" readOnly /> : <input aria-label={`第${i + 1}段上限`} inputMode="decimal" value={b.max} onChange={e => editBand(i, { max: e.target.value })} />}</label>
         <button className="f-button" disabled={all.length === 1} onClick={() => removeBand(i)} aria-label={`移除第${i + 1}段`}>移除</button>
       </div>)}</fieldset>
       {draftError && <p className="f-filter-error" role="alert">{draftError}</p>}
-      <div className="f-actions"><button className="f-button" disabled={busy || categoryPriceBands(draft, editCategory).length >= 8} onClick={addBand}><Plus size={15} />增加价格段</button><button className="f-button" disabled={busy || !dirty} onClick={() => setDraft(structuredClone(config.priceBands))}>放弃修改</button><button className="f-button primary" disabled={busy || !!draftError || (!dirty && !config.isExample)} onClick={saveBands}>保存价格段</button></div>
+      <div className="f-actions"><button className="f-button" disabled={busy || categoryPriceBands(draft, activeEditCategory).length >= 8} onClick={addBand}><Plus size={15} />增加价格段</button><button className="f-button" disabled={busy || !dirty} onClick={() => setDraft(structuredClone(config.priceBands))}>放弃修改</button><button className="f-button primary" disabled={busy || !!draftError || (!dirty && !config.isExample)} onClick={saveBands}>保存价格段</button></div>
       <p className="f-help">修改后的统计在保存成功后生效，不修改产品原价、汇率或手册模板。未保存时刷新数据不可用。</p>
     </section>}
     <section className="f-panel f-section" aria-label="统计组合筛选"><div className="f-analytics-filters">

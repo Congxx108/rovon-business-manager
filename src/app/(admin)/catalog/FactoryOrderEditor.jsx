@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, X } from 'lucide-react';
 import { minimumPrice, sortFactoryProductsForCatalog } from '@/lib/catalog/factoryCatalog';
 import { factoryProductLabel, matchesFactorySearch } from '@/lib/catalog/factorySku';
@@ -15,23 +15,37 @@ export default function FactoryOrderEditor({ products, candidates, registry, con
   const [error, setError] = useState(''), [conflict, setConflict] = useState(false);
   const [dragging, setDragging] = useState(''), [over, setOver] = useState('');
   const editorRef = useRef(null), dirtyRef = useRef(false), busyRef = useRef(busy);
-  busyRef.current = busy;
   const dirty = fingerprint(chapters) !== fingerprint(baseline.chapters);
-  dirtyRef.current = dirty;
+  useEffect(() => {
+    busyRef.current = busy;
+    dirtyRef.current = dirty;
+  }, [busy, dirty]);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   const groups = useMemo(() => registry.categories.flatMap(category => registry.materials.flatMap(material => {
     const count = candidates.filter(p => p.category === category.key && p.material === material.key).length;
     return count ? [{ category, material, count, key: chapterOrderKey(category.key, material.key) }] : [];
   })), [registry, candidates]);
   const current = groups.find(group => group.key === scope) || groups[0];
-  const fullItems = useMemo(() => current ? sortFactoryProductsForCatalog(products.filter(p => p.businessLine === 'factory' && !p.deletionPending && p.category === current.category.key && p.material === current.material.key), { ...registry, catalogOrder: { chapters } }) : [], [products, registry, chapters, current?.key]);
+  const currentCategory = current?.category.key;
+  const currentMaterial = current?.material.key;
+  const fullItems = useMemo(() => (currentCategory && currentMaterial)
+    ? sortFactoryProductsForCatalog(
+        products.filter(p => p.businessLine === 'factory' && !p.deletionPending && p.category === currentCategory && p.material === currentMaterial),
+        { ...registry, catalogOrder: { chapters } }
+      )
+    : [], [products, registry, chapters, currentCategory, currentMaterial]);
   const candidateIds = useMemo(() => new Set(candidates.map(p => p.id)), [candidates]);
   const items = fullItems.filter(p => candidateIds.has(p.id) && matchesFactorySearch(p, search, registry));
   const selectedSet = new Set(selected), selectedItems = items.filter(p => selectedSet.has(p.id));
   const saved = current && savedChapterOrder(baseline, current.category.key, current.material.key);
   const savedIds = new Set(saved?.ids || []);
   const manual = current && savedChapterOrder({ chapters }, current.category.key, current.material.key);
-  useEffect(() => { setSelected([]); setTarget(''); setDragging(''); setOver(''); }, [current?.key, search]);
+  function resetSelection() { setSelected([]); setTarget(''); setDragging(''); setOver(''); }
+  const close = useCallback(() => {
+    if (busyRef.current) return;
+    if (dirtyRef.current && !window.confirm('出册顺序尚未保存，确认放弃这些调整？')) return;
+    onClose();
+  }, [onClose]);
   useLayoutEffect(() => {
     const focus = document.activeElement, x = window.scrollX, y = window.scrollY;
     const overflow = document.body.style.overflow, anchor = document.documentElement.style.overflowAnchor;
@@ -52,12 +66,7 @@ export default function FactoryOrderEditor({ products, candidates, registry, con
       if (focus?.isConnected) focus.focus({ preventScroll: true });
       window.scrollTo({ left: x, top: y, behavior: 'instant' });
     };
-  }, []);
-  function close() {
-    if (busyRef.current) return;
-    if (dirtyRef.current && !window.confirm('出册顺序尚未保存，确认放弃这些调整？')) return;
-    onClose();
-  }
+  }, [close]);
   function reorder(ids) {
     if (busy || !current) return;
     const chapter = { category: current.category.key, material: current.material.key, ids: mergeVisibleFactoryOrder(fullItems.map(p => p.id), ids) };
@@ -81,7 +90,7 @@ export default function FactoryOrderEditor({ products, candidates, registry, con
   return <div className="f-overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}><section ref={editorRef} role="dialog" aria-modal="true" aria-labelledby="order-title" className="f-editor f-order-editor">
     <div className="f-editor-heading"><div><h2 id="order-title">调整出册顺序</h2><p>{dirty ? '有未保存的顺序调整' : '同系列连续排列 · 保存后用于产品库和手册'}</p></div><button className="f-button" aria-label="关闭顺序面板" disabled={busy} onClick={close}><X size={18}/></button></div>
     <fieldset disabled={busy} className="f-editor-body f-order-body">
-      <div className="f-grid"><label className="f-field">编排章节<select value={current?.key || ''} onChange={event => { setScope(event.target.value); setSearch(''); }}>{groups.map(group => <option key={group.key} value={group.key}>{group.category.zh} · {group.material.zh}（{group.count}款）</option>)}</select></label><label className="f-field">查找当前章节<input value={search} onChange={event => setSearch(event.target.value)} placeholder="输入货号或产品名称" /></label></div>
+      <div className="f-grid"><label className="f-field">编排章节<select value={current?.key || ''} onChange={event => { setScope(event.target.value); setSearch(''); resetSelection(); }}>{groups.map(group => <option key={group.key} value={group.key}>{group.category.zh} · {group.material.zh}（{group.count}款）</option>)}</select></label><label className="f-field">查找当前章节<input value={search} onChange={event => { setSearch(event.target.value); resetSelection(); }} placeholder="输入货号或产品名称" /></label></div>
       <p className="f-help">沿用当前手册筛选，仅调整同一品类和材质中的款式顺序。隐藏款式保持原位置；系列可连续跨页。</p>
       <div className="f-order-summary"><span>{manual ? '采用人工顺序' : '按最低人民币价格排列'} · 显示 {items.length} 款</span><div className="f-actions"><button className="f-button" disabled={busy || !manual} onClick={() => { setChapters(previous => previous.filter(c => chapterOrderKey(c.category, c.material) !== current.key)); setSelected([]); }}>恢复本章节默认排序</button><button className="f-button" disabled={busy || !chapters.length} onClick={() => { if (window.confirm('全部章节将恢复价格默认排序，保存后生效。确认恢复？')) { setChapters([]); setSelected([]); } }}>全部恢复默认排序</button></div></div>
       <div className="f-order-bulk"><label><input type="checkbox" aria-label="全选当前编排款式" checked={items.length > 0 && selectedItems.length === items.length} onChange={event => setSelected(event.target.checked ? items.map(p => p.id) : [])}/> 全选 · 已选 {selectedItems.length} 款</label><label className="f-field">移动目标<select value={target} onChange={event => setTarget(event.target.value)}><option value="">选择一款产品</option>{items.filter(p => !selectedSet.has(p.id)).map(p => <option key={p.id} value={p.id}>{factoryProductLabel(p, registry)}</option>)}</select></label><label className="f-field">放置位置<select value={placement} onChange={event => setPlacement(event.target.value)}><option value="before">目标前面</option><option value="after">目标后面</option></select></label><button className="f-button" disabled={busy || !selectedItems.length || !target || selectedSet.has(target) || !items.some(p => p.id === target)} onClick={() => move(selectedItems.map(p => p.id), target, placement)}>整体移动</button></div>

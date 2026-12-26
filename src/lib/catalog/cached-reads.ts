@@ -9,19 +9,12 @@ import { readFactoryOrder } from "@/lib/catalog/factoryOrderRepository";
 import {
   readFactoryProducts,
   readFactorySettings,
-  readProductCategories,
 } from "@/lib/catalog/factoryRepository";
 import { readTaxonomySettings } from "@/lib/catalog/factoryTaxonomyRepository";
 
 const getProductsCached = unstable_cache(
   async (line: "all" | "factory" | "clearance") => readFactoryProducts(line),
   ["catalog-factory-products"],
-  { revalidate: 60, tags: ["catalog"] },
-);
-
-const getProductCategoriesCached = unstable_cache(
-  async () => readProductCategories(),
-  ["catalog-product-categories"],
   { revalidate: 60, tags: ["catalog"] },
 );
 
@@ -76,11 +69,6 @@ const getInquiriesCached = unstable_cache(
 export async function cachedFactoryProducts(line: "all" | "factory" | "clearance" = "all") {
   if (!isSupabaseMode()) return readFactoryProducts(line);
   return getProductsCached(line).catch(() => readFactoryProducts(line));
-}
-
-export async function cachedProductCategories() {
-  if (!isSupabaseMode()) return readProductCategories();
-  return getProductCategoriesCached().catch(() => readProductCategories());
 }
 
 export async function cachedFactorySettings() {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PackageCheck } from "lucide-react";
 import useSWR from "swr";
+import { FilterForm } from "@/components/list-feedback";
 import { SampleCreateTrigger } from "@/components/sample-create-trigger";
 import { StatusTabs } from "@/components/status-tabs";
 import {
@@ -40,6 +41,12 @@ export type SampleListDataset = {
   total: number;
   truncated: boolean;
   today: string;
+};
+
+type SampleServerFallback = {
+  rows: Sample[];
+  total: number;
+  tabCounts: Record<SampleTab, number> | null;
 };
 
 function normalizeTab(raw: string | null | undefined): SampleTab {
@@ -110,13 +117,16 @@ export function SamplesWorkspace({
   initialTab,
   initialQuery,
   initialPage,
+  serverFallback,
 }: {
   initialData: SampleListDataset;
   initialTab: SampleTab;
   initialQuery: string;
   initialPage: number;
+  serverFallback?: SampleServerFallback;
 }) {
-  const { data } = useSWR<SampleListDataset>("/api/samples?mode=list", {
+  const isServerMode = Boolean(serverFallback);
+  const { data } = useSWR<SampleListDataset>(isServerMode ? null : "/api/samples?mode=list", {
     fallbackData: initialData,
     revalidateOnMount: true,
   });
@@ -127,6 +137,7 @@ export function SamplesWorkspace({
   const [page, setPage] = useState<number>(initialPage);
 
   useEffect(() => {
+    if (isServerMode) return;
     const onPopState = () => {
       const params = new URLSearchParams(window.location.search);
       setTab(normalizeTab(params.get("tab")));
@@ -135,7 +146,7 @@ export function SamplesWorkspace({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [isServerMode]);
 
   function syncUrl(nextTab: SampleTab, nextQuery: string, nextPage: number) {
     if (typeof window === "undefined") return;
@@ -192,63 +203,101 @@ export function SamplesWorkspace({
     });
   }, [dataset.rows, tab, query]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
+  const activeTab = isServerMode ? initialTab : tab;
+  const activeQuery = isServerMode ? initialQuery : query;
+  const trimmedQuery = activeQuery.trim();
+  const totalCount = serverFallback ? serverFallback.total : filteredRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const safePage = isServerMode ? initialPage : Math.min(page, totalPages - 1);
   const pageRows = useMemo(
-    () => filteredRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
-    [filteredRows, safePage],
+    () =>
+      serverFallback
+        ? serverFallback.rows
+        : filteredRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE),
+    [serverFallback, filteredRows, safePage],
   );
+  const resolvedTabCounts = serverFallback ? serverFallback.tabCounts : tabCounts;
 
   const today = dataset.today;
-  const trimmedQuery = query.trim();
-  const hasFilter = Boolean(trimmedQuery || tab !== "全部");
+  const hasFilter = Boolean(trimmedQuery || activeTab !== "全部");
 
   return (
     <>
       <StatusTabs
         label="样品状态视图"
-        activeKey={tab}
-        onSelect={(nextKey) => applyState(normalizeTab(nextKey), query, 0)}
+        activeKey={activeTab}
+        onSelect={isServerMode ? undefined : (nextKey) => applyState(normalizeTab(nextKey), query, 0)}
         items={SAMPLE_TABS.map((t) => ({
           key: t,
           label: t,
           href: sampleListHref(t, trimmedQuery),
-          count: tabCounts[t],
+          count: resolvedTabCounts?.[t],
           tone: TAB_TONES[t],
         }))}
       />
 
       <FilterBar className="list-filter-panel !mb-0">
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyState(tab, query, 0);
-          }}
-        >
-          <label className={`${labelClassName} min-w-0 flex-1`}>
-            <span className="block text-xs font-medium text-slate-600">搜索样品</span>
-            <input
-              name="q"
-              value={query}
-              onChange={(event) => applyState(tab, event.target.value, 0)}
-              placeholder="搜索样品编号、客户名称、国家、款号或跟单邮箱"
-              className={`${inputClassName} block`}
-            />
-          </label>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button type="submit">筛选</Button>
-            {trimmedQuery ? (
-              <Button type="button" variant="secondary" onClick={() => applyState(tab, "", 0)}>
-                清除搜索
-              </Button>
-            ) : tab !== "全部" ? (
-              <Button type="button" variant="secondary" onClick={() => applyState("全部", "", 0)}>
-                查看全部
-              </Button>
-            ) : null}
-          </div>
-        </form>
+        {isServerMode ? (
+          <FilterForm
+            key={`${activeTab}:${trimmedQuery}`}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            action="/samples"
+          >
+            {activeTab !== "全部" ? <input type="hidden" name="tab" value={activeTab} /> : null}
+            <label className={`${labelClassName} min-w-0 flex-1`}>
+              <span className="block text-xs font-medium text-slate-600">搜索样品</span>
+              <input
+                name="q"
+                defaultValue={trimmedQuery}
+                placeholder="搜索样品编号、客户名称、国家、款号或跟单邮箱"
+                className={`${inputClassName} block`}
+              />
+            </label>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="submit">筛选</Button>
+              {trimmedQuery ? (
+                <Button href={sampleListHref(activeTab)} variant="secondary">
+                  清除搜索
+                </Button>
+              ) : activeTab !== "全部" ? (
+                <Button href="/samples" variant="secondary">
+                  查看全部
+                </Button>
+              ) : null}
+            </div>
+          </FilterForm>
+        ) : (
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault();
+              applyState(tab, query, 0);
+            }}
+          >
+            <label className={`${labelClassName} min-w-0 flex-1`}>
+              <span className="block text-xs font-medium text-slate-600">搜索样品</span>
+              <input
+                name="q"
+                value={query}
+                onChange={(event) => applyState(tab, event.target.value, 0)}
+                placeholder="搜索样品编号、客户名称、国家、款号或跟单邮箱"
+                className={`${inputClassName} block`}
+              />
+            </label>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button type="submit">筛选</Button>
+              {trimmedQuery ? (
+                <Button type="button" variant="secondary" onClick={() => applyState(tab, "", 0)}>
+                  清除搜索
+                </Button>
+              ) : tab !== "全部" ? (
+                <Button type="button" variant="secondary" onClick={() => applyState("全部", "", 0)}>
+                  查看全部
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        )}
       </FilterBar>
 
       <div className="ui-panel overflow-hidden">
@@ -361,9 +410,15 @@ export function SamplesWorkspace({
             </p>
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
               {hasFilter ? (
-                <Button type="button" variant="secondary" onClick={() => applyState("全部", "", 0)}>
-                  查看全部样品
-                </Button>
+                isServerMode ? (
+                  <Button href="/samples" variant="secondary">
+                    查看全部样品
+                  </Button>
+                ) : (
+                  <Button type="button" variant="secondary" onClick={() => applyState("全部", "", 0)}>
+                    查看全部样品
+                  </Button>
+                )
               ) : (
                 <SampleCreateTrigger variant="secondary" />
               )}
@@ -373,27 +428,45 @@ export function SamplesWorkspace({
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-3 text-xs text-slate-500">
           <span className="tabular-nums">
-            共 <strong className="font-semibold text-slate-700">{filteredRows.length}</strong> 条记录
-            {filteredRows.length > PAGE_SIZE ? ` · 第 ${safePage + 1} / ${totalPages} 页` : ""}
+            共 <strong className="font-semibold text-slate-700">{totalCount}</strong> 条记录
+            {totalCount > PAGE_SIZE ? ` · 第 ${safePage + 1} / ${totalPages} 页` : ""}
           </span>
           <div className="flex items-center gap-2">
             {safePage > 0 ? (
-              <button
-                type="button"
-                onClick={() => applyState(tab, query, safePage - 1)}
-                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                上一页
-              </button>
+              isServerMode ? (
+                <Link
+                  href={sampleListHref(activeTab, trimmedQuery, safePage - 1)}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  上一页
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => applyState(tab, query, safePage - 1)}
+                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  上一页
+                </button>
+              )
             ) : null}
-            {(safePage + 1) * PAGE_SIZE < filteredRows.length ? (
-              <button
-                type="button"
-                onClick={() => applyState(tab, query, safePage + 1)}
-                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                下一页
-              </button>
+            {(safePage + 1) * PAGE_SIZE < totalCount ? (
+              isServerMode ? (
+                <Link
+                  href={sampleListHref(activeTab, trimmedQuery, safePage + 1)}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  下一页
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => applyState(tab, query, safePage + 1)}
+                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  下一页
+                </button>
+              )
             ) : null}
           </div>
         </footer>

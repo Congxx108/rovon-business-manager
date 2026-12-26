@@ -82,16 +82,6 @@ export function EmptyState({ message }: { message: string }) {
   );
 }
 
-export function SectionCard({
-  children,
-  className = "",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return <section className={`${sectionCardClassName} ${className}`}>{children}</section>;
-}
-
 export function FilterBar({
   children,
   className = "",

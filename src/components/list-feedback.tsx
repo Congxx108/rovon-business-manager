@@ -21,7 +21,7 @@ export function LinkProgress() {
   return <ListProgress pending={pending} />;
 }
 
-export function useListNavigation() {
+function useListNavigation() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   function navigate(href: string) {

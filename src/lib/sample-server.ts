@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import "server-only";
+import { escapeLike } from "./format";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "./supabase/admin";
 import type { Sample } from "./samples";
 
@@ -16,10 +17,6 @@ export const fulfillmentEnabled = cache(async () => {
     .limit(1);
   return !error;
 });
-
-function escapeLike(value: string) {
-  return value.replace(/[%_\\]/g, (m) => `\\${m}`);
-}
 
 function createSampleQuery(tab: string) {
   let query = getSupabaseAdminClient().from("sample_workspace").select("*", { count: "exact" });

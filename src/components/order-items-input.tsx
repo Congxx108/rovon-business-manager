@@ -41,7 +41,6 @@ function total(row: Row) {
 function Thumbnail({ url }: { url?: string }) {
   const [failed, setFailed] = useState(false);
   if (!url || failed) return <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400"><ImageOff size={17} /></div>;
-  // eslint-disable-next-line @next/next/no-img-element
   return <img src={factoryImageSrc(url, 0, "thumb")} onError={() => setFailed(true)} loading="lazy" alt="" className="size-12 shrink-0 rounded-lg border border-slate-200 object-contain" />;
 }
 

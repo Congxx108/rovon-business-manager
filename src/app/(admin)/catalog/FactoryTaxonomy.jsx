@@ -6,10 +6,16 @@ import { factoryNumberingEnabled } from '@/lib/catalog/factorySku';
 import FactoryTextureEditor from './FactoryTextureEditor';
 
 export default function FactoryTaxonomy({ config, products, templates, busy, onSave, onRefresh, onDirty, onBusy }) {
-  const [draft, setDraft] = useState(() => structuredClone(config.registry));
+  const [draftState, setDraftState] = useState(() => ({ base: config, value: structuredClone(config.registry) }));
+  const draft = draftState.base === config ? draftState.value : config.registry;
+  function setDraft(updater) {
+    setDraftState(prev => {
+      const current = prev.base === config ? prev.value : structuredClone(config.registry);
+      return { base: config, value: typeof updater === 'function' ? updater(current) : updater };
+    });
+  }
   const [openRangeKey, setOpenRangeKey] = useState('');
   const dirty = JSON.stringify(draft) !== JSON.stringify(config.registry);
-  useEffect(() => { setDraft(structuredClone(config.registry)); }, [config]);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   let validation = ''; try { normalizeTaxonomy(draft); } catch (e) { validation = e.message; }
   function update(field, index, patch) { setDraft(d => ({ ...d, [field]: d[field].map((r, i) => i === index ? { ...r, ...patch } : r) })); }
