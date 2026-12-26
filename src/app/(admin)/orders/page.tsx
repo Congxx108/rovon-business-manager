@@ -1,3 +1,4 @@
+import { deliveryLabel } from "@/lib/fulfillment";
 import { FilterForm, LinkProgress } from "@/components/list-feedback";
 import { ListPosition } from "@/components/list-position";
 import Link from "next/link";
@@ -92,7 +93,10 @@ export default async function OrdersPage({
         actionLabel="新增订单"
         secondaryActionHref="/orders/import"
         secondaryActionLabel="导入订单"
-        actions={<Button href="/api/orders/export" variant="secondary">导出订单 CSV</Button>}
+        actions={<>
+          <Button href="/orders/costs" variant="secondary">盈利复盘</Button>
+          <Button href="/api/orders/export" variant="secondary">导出订单 CSV</Button>
+        </>}
       />
       <StatusNote configured={result.configured} error={result.error ?? filterOptions.error} />
       <OrderActionNotice />
@@ -259,11 +263,12 @@ export default async function OrdersPage({
                     </td>
 
                     <td className="px-4 py-2.5">
+                      {balance.creditRmb > 0 && <small>样费已抵 {formatRmb(balance.creditRmb)}</small>}
                       <PaymentSummary
                         cancelled={cancelled}
                         status={order.payment_status}
                         depositAmount={Number(order.deposit_amount_rmb ?? 0)}
-                        balanceRmb={balance.balanceRmb}
+                        balanceRmb={balance.balanceRmb} dueLabel={balance.dueLabel}
                         isPendingBalance={!order.is_refund_or_cancelled && balance.isPendingBalance}
                         currency={order.payment_currency}
                       />
@@ -271,6 +276,8 @@ export default async function OrdersPage({
 
                     <td className="px-4 py-2.5">
                       <div className="flex flex-col items-start gap-1">
+                        <span className={deliveryLabel(order).includes("逾期") ? "text-xs text-red-700" : "text-xs text-slate-600"}>{deliveryLabel(order)}</span>
+                        {order.legacy_partial_needs_reconcile && <strong className="text-xs text-red-700">历史已发数量待核对</strong>}
                         <ShippingStatusBadge value={order.shipping_status} cancelled={cancelled} />
                         {caption && (
                           <span className={`text-xs tabular-nums ${caption === "未填发货日期" ? "text-amber-700" : "text-slate-500"}`}>
@@ -387,6 +394,7 @@ function PaymentSummary({
   cancelled,
   status,
   depositAmount,
+  dueLabel,
   balanceRmb,
   isPendingBalance,
   currency,
@@ -394,6 +402,7 @@ function PaymentSummary({
   cancelled: boolean;
   status: string;
   depositAmount: number;
+  dueLabel: string | null;
   balanceRmb: number;
   isPendingBalance: boolean;
   currency?: string | null;
@@ -405,7 +414,7 @@ function PaymentSummary({
       <div className={isPendingBalance ? "font-semibold text-amber-800" : "text-slate-800"}>{label}</div>
       <div className="mt-0.5 text-xs text-slate-500">
         {isPendingBalance && balanceRmb > 0 ? (
-          <span className="text-amber-700 tabular-nums">待收 {formatRmb(balanceRmb)}</span>
+          <span className="text-amber-700 tabular-nums">待收 {dueLabel ?? formatRmb(balanceRmb)}</span>
         ) : (
           currencyLabel || "\u00a0"
         )}

@@ -1,3 +1,7 @@
+import { CostPanel } from "../../costs/panel";
+import { ShipmentPanel } from "@/components/shipment-panel";
+import { DeliveryFields } from "@/components/delivery-fields";
+import { DeliveryConfirmation } from "@/components/delivery-confirmation";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { orderEditHref, orderListReturn } from "@/lib/order-navigation";
 import { notFound } from "next/navigation";
@@ -39,6 +43,10 @@ export default async function EditOrderPage({
     readTradeDocsForOrder(order),
   ]);
   const balance = computeOrderBalance(order);
+  const shipped = ["部分发货", "已发货"].includes(order.shipping_status);
+  const managed = shipped && order.legacy_partial_needs_reconcile !== undefined &&
+    (order.legacy_partial_needs_reconcile || orderItemsResult.data.some(item => item.shipped_qty));
+
 
   const saveAction = updateOrderAction.bind(null, id);
   const cancelAction = markOrderCancelled.bind(null, id, returnTo);
@@ -65,7 +73,12 @@ export default async function EditOrderPage({
         />
       ) : null}
 
-      <OrderFormShell action={saveAction} initialError={error ?? null} initialCountry={order.country ?? ""}>
+      {order.fulfillment_mode==="production" && <div className="ui-panel flex flex-wrap justify-between gap-2 p-4 text-sm">
+        <strong>{order.production_stage||"待排产"} · 生产合格 {orderItemsResult.data.reduce((n,i)=>n+(i.supply_mode!=="spot"?i.ready_qty??0:0),0)}
+        / {orderItemsResult.data.reduce((n,i)=>n+(i.supply_mode!=="spot"?i.quantity:0),0)} 件</strong>
+        <a className="text-blue-700" href={"/production?order="+id}>安排生产 / 验货 / 生产单 →</a>
+      </div>}
+      <OrderFormShell confirmCreditCancellation={!order.is_refund_or_cancelled && !!(order.sample_credit_applied_rmb || order.source_sample_id)} action={saveAction} initialError={error ?? null} initialCountry={order.country ?? ""}>
         <input type="hidden" name="back" value={returnTo} />
         <FormSection title="基础信息">
           <div className="business-field-grid order-basic-grid">
@@ -84,12 +97,17 @@ export default async function EditOrderPage({
           />
         </FormSection>
 
+        {order.delivery_milestone && <DeliveryFields order={order}/>}
         <FormSection title="付款状态" description="付款和取消/退款信息会保留记录；取消/退款订单不计入销售、数量和客户统计。">
           <div className="business-field-grid order-payment-grid">
-            {order.payments_tracked ? (
+            {order.payments_tracked || (order.legacy_partial_needs_reconcile!==undefined && order.payment_status==="定金") ? (
               <div className="col-span-full rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-                已实收 {formatRmb(balance.paidRmb)} · 已减免 {formatRmb(balance.waivedRmb)} · 应收 {formatRmb(balance.balanceRmb)}
-                <p className="mt-1 text-xs text-slate-600">请在下方台账登记收款或减免。</p>
+                {balance.contract && <>合同 {balance.contract.currency} {balance.contract.amount} · </>}已实收 {formatRmb(balance.paidRmb)} · 样费抵扣 {formatRmb(balance.creditRmb)} · 已减免 {formatRmb(balance.waivedRmb)} · 应收 {balance.dueLabel ?? formatRmb(balance.balanceRmb)}
+                <p className="mt-1 text-xs text-slate-600">请在下方台账登记收款。</p>
+                <input type="hidden" name="payment_status" value={order.payment_status} />
+                <input type="hidden" name="deposit_amount_rmb" value={order.deposit_amount_rmb ?? 0} />
+                <input type="hidden" name="payment_currency" value={order.payment_currency ?? ""} />
+                <input type="hidden" name="rmb_payment_method" value={order.rmb_payment_method ?? ""} />
                 <input type="hidden" name="payment_remark" value={order.payment_remark ?? ""} />
               </div>
             ) : <PaymentFields
@@ -118,9 +136,15 @@ export default async function EditOrderPage({
           </label>
         </FormSection>
 
-        <FormSection title="发货信息" description="这里是避免重复发货和漏发货的关键字段。已发货但信息不完整时仍可保存，系统会给出提醒。">
+        {managed ? <div className="ui-panel p-4 text-sm">
+          {(["shipping_status","shipping_method","shipping_company","tracking_no","shipping_date","shipping_remark"] as const).map(name=>
+            <input key={name} type="hidden" name={name} value={order[name]??""}/>)}
+          <a className={order.legacy_partial_needs_reconcile?"font-semibold text-rose-700":"text-blue-700"} href="#shipments">
+            {order.legacy_partial_needs_reconcile?"历史已发数量待核对":order.shipping_status} · 查看批次与物流 →
+          </a>
+        </div> : <FormSection title="发货信息" description="这里是避免重复发货和漏发货的关键字段。已发货但信息不完整时仍可保存，系统会给出提醒。">
           <div className="business-field-grid">
-            <SelectField label="发货状态" name="shipping_status" defaultValue={order.shipping_status ?? "未发货"} options={SHIPPING_STATUSES} />
+            <SelectField label="发货状态" name="shipping_status" defaultValue={order.shipping_status ?? "未发货"} options={SHIPPING_STATUSES.filter(s => shipped ? s===order.shipping_status : s!=="部分发货")} />
             <SelectField label="物流方式" name="shipping_method" defaultValue={order.shipping_method ?? ""} options={SHIPPING_METHODS} emptyLabel="未填写" />
             <FormField label="物流/快运公司" name="shipping_company" defaultValue={order.shipping_company ?? ""} />
             <FormField label="物流单号/货运单号" name="tracking_no" defaultValue={order.tracking_no ?? ""} />
@@ -129,13 +153,15 @@ export default async function EditOrderPage({
           <div className="mt-3">
             <FormField label="发货备注" name="shipping_remark" textarea rows={3} defaultValue={order.shipping_remark ?? ""} />
           </div>
-        </FormSection>
+        </FormSection>}
 
         <div className="sticky bottom-0 z-10 -mx-2 mt-6 flex flex-wrap justify-end gap-3 rounded-t-2xl border border-slate-200 bg-white/92 px-3 py-3 shadow-lg shadow-slate-900/5 backdrop-blur">
           <Button href={returnTo} variant="secondary">{returnLabel}</Button>
           <Button type="submit">保存订单</Button>
         </div>
       </OrderFormShell>
+      {!orderItemsResult.error && <ShipmentPanel order={order} items={orderItemsResult.data}/>}
+      <DeliveryConfirmation order={order}/>
 
       {!order.is_refund_or_cancelled ? (
         <section className="mt-5 rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/70">
@@ -145,7 +171,7 @@ export default async function EditOrderPage({
                 <h2 className="text-base font-semibold tracking-tight text-slate-950">分笔 / 跨币种收款台账</h2>
                 {balance.isPendingBalance ? (
                   <Badge tone={balance.isShippedUnpaid ? "danger" : "warning"}>
-                    待收尾款 {formatRmb(balance.balanceRmb)}
+                    待收尾款 {balance.dueLabel ?? formatRmb(balance.balanceRmb)}
                   </Badge>
                 ) : (
                   <Badge tone="success">已付全款</Badge>
@@ -155,7 +181,7 @@ export default async function EditOrderPage({
                 适用于定金与尾款使用不同币种或分次收款的订单；登记收款会自动汇总更新上方付款状态。
               </p>
             </div>
-            {order.payments_tracked !== undefined && <RecordPaymentForm
+            {order.payments_tracked !== undefined && <RecordPaymentForm contract={balance.contract}
               key={order.updated_at}
               orderId={order.id}
               orderNo={order.order_no}
@@ -163,7 +189,7 @@ export default async function EditOrderPage({
               country={order.country}
               salesAmountRmb={balance.effectiveSales}
               paidAmountRmb={balance.paidRmb}
-              waivedAmountRmb={balance.waivedRmb}
+              waivedAmountRmb={balance.waivedRmb} creditRmb={balance.creditRmb}
               defaultCurrency={order.payment_currency}
               defaultRmbMethod={order.rmb_payment_method}
               shippingStatus={order.shipping_status}
@@ -196,6 +222,8 @@ export default async function EditOrderPage({
                       <td className="px-4 py-2.5">
                         {formatPaymentCurrency(row.payment_currency)}
                         {row.foreign_amount !== null ? ` ${row.foreign_amount}` : ""}
+                        {row.contract_applied != null && order.contract_currency && formatPaymentCurrency(row.payment_currency)!==order.contract_currency &&
+                          <p>折抵 {order.contract_currency} {row.contract_applied}</p>}
                         {row.rmb_payment_method ? ` · ${row.rmb_payment_method}` : ""}
                       </td>
                       <td className="px-4 py-2.5 text-right font-medium">{formatRmb(Number(row.amount_rmb ?? 0))}</td>
@@ -207,9 +235,15 @@ export default async function EditOrderPage({
                       </td>
                       <td className="px-4 py-2.5">
                         <form action={deleteOrderPayment.bind(null, order.id, row.id, returnTo)}>
-                          <button type="submit" className="text-xs font-semibold text-rose-700 hover:underline">
-                            删除
-                          </button>
+                          {shipped && order.legacy_partial_needs_reconcile !== undefined ? (
+                            <details>
+                              <summary className="cursor-pointer text-xs text-rose-700">删除已发单收款</summary>
+                              <label className="block text-xs text-rose-700">可能产生未结尾款，请输入“确认删除”
+                                <input name="confirm_shipped" required pattern="确认删除" className={inputClassName}/>
+                              </label>
+                              <button className="text-xs font-semibold text-rose-700" type="submit">确认删除收款</button>
+                            </details>
+                          ) : <button type="submit" className="text-xs font-semibold text-rose-700">删除</button>}
                         </form>
                       </td>
                     </tr>
@@ -220,19 +254,20 @@ export default async function EditOrderPage({
           ) : (
             <p className="mt-3 text-sm text-slate-500">
               暂未登记分笔收款明细（当前订单汇总：{order.payment_status}
-              {order.payment_status === "定金" ? `，已收定金 ${formatRmb(balance.paidRmb)}，应收尾款 ${formatRmb(balance.balanceRmb)}` : ""}
+              {order.payment_status === "定金" ? `，已收定金 ${formatRmb(balance.paidRmb)}，应收尾款 ${balance.dueLabel ?? formatRmb(balance.balanceRmb)}` : ""}
               ）。
             </p>
           )}
         </section>
       ) : null}
 
+      {!orderItemsResult.error && <CostPanel order={order} items={orderItemsResult.data} />}
       <OrderAttachmentsPanel orderId={order.id} />
 
       {!order.is_refund_or_cancelled ? (
         <form action={cancelAction} className="mt-5 max-w-none rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-amber-900">安全处理：不物理删除订单，只标记为取消/退款并刷新客户统计。</p>
+            <p className="text-sm text-amber-900">取消后将刷新客户统计。如有样费抵扣或报价折价，请在台账中手动释放或退款。</p>
             <Button type="submit" variant="warning">标记为取消/退款</Button>
           </div>
         </form>

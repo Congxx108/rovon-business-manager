@@ -10,7 +10,7 @@ import { decodePDFRawStream, PDFDocument, PDFRawStream } from "pdf-lib";
 const require = createRequire(import.meta.url),
   root = path.resolve(import.meta.dirname, ".."),
   temp = await fs.mkdtemp(path.join(os.tmpdir(), "rovon-trade-tests-"));
-for (const name of ["model", "pdf", "order-linkage", "sales-selection"]) {
+for (const name of ["model", "assets", "pdf", "order-linkage", "sales-selection"]) {
   const source = await fs.readFile(
     path.join(root, name === "sales-selection" ? "src/lib/catalog" : "src/lib/trade-documents", name + ".ts"),
     "utf8",
@@ -23,6 +23,7 @@ for (const name of ["model", "pdf", "order-linkage", "sales-selection"]) {
     },
   }).outputText;
   js = js
+    .replaceAll('require("./assets")', 'require("./assets.cjs")')
     .replaceAll('require("./model")', 'require("./model.cjs")')
     .replaceAll('require("../catalog/sales-selection")', 'require("./sales-selection.cjs")')
     .replace(

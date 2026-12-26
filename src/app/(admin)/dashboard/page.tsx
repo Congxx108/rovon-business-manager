@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { FulfillmentQueue } from "@/components/fulfillment-queue";
 import { CalendarDays, Info } from "lucide-react";
 import { FilterForm } from "@/components/list-feedback";
 import { ListPosition } from "@/components/list-position";
@@ -49,6 +51,7 @@ export default async function DashboardPage({
           <StatusNote configured={result.configured} error={result.error} />
 
           <OrderActionNotice />
+          <Suspense fallback={null}><FulfillmentQueue/></Suspense>
           <ListPosition list="/dashboard" />
           <section aria-label="今日实时待办">
             <div className="ui-panel dashboard-tasks grid grid-cols-2">

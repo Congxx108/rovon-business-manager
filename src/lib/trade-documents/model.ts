@@ -107,9 +107,15 @@ export type TradeData = {
   destination: string;
   delivery: string;
   shipment_label: string;
+  shipment_id?: string;
+  combined_order_id?: string;
   invoice_reference: string;
   remark: string;
   declaration: string;
+  document_purpose?: "sample" | "bulk";
+  source_sample_id?: string;
+  source_sample_revision?: number;
+  delivery_milestone?: string;
   promised_delivery_date?: string;
   customization_notes?: string;
   sample_confirmation?: string;
@@ -119,12 +125,14 @@ export type TradeData = {
   template_version: string;
 };
 export type TradeDocument = {
+  document_purpose?: "sample" | "bulk";
   customer_id?: string | null;
   id: string;
   document_type: DocumentType;
   document_no: string;
   document_date: string;
   order_id: string | null;
+  shipment_id?: string | null;
   source_document_id: string | null;
   status: "draft" | "issued" | "void";
   revision: number;
@@ -466,6 +474,11 @@ export function normalizeTradeData(value: unknown): TradeData {
     invoice_reference: str(v.invoice_reference, "关联发票编号", 100),
     remark: str(v.remark, "备注", 650),
     declaration: str(v.declaration, "声明", 650),
+    ...(v.combined_order_id ? {combined_order_id: str(v.combined_order_id,"整单合开",36)} : {}),
+    ...(v.shipment_id ? {shipment_id: str(v.shipment_id, "发货批次", 36)} : {}),
+    ...(v.document_purpose === "sample" ? { document_purpose: "sample" as const } : {}),
+    ...(v.source_sample_id ? {source_sample_id: str(v.source_sample_id, "样品", 36), source_sample_revision: Number(v.source_sample_revision)} : {}),
+    ...(v.delivery_milestone ? {delivery_milestone: str(v.delivery_milestone, "交货节点", 30)} : {}),
     ...(typeof v.promised_delivery_date === "string" && v.promised_delivery_date.trim()
       ? { promised_delivery_date: validDate(v.promised_delivery_date, "承诺交期", true) }
       : {}),

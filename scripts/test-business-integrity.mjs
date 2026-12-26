@@ -55,8 +55,10 @@ try {
   const finalPayment = randomUUID();
   await record(finalPayment, 6900, 99, "尾款减免");
   assert.deepEqual(await getPayment(), { payment_status: "已付全款", received_amount_rmb: "9901.00", waived_amount_rmb: "99.00" });
-  await db.query("update public.orders set shipping_status='已发货' where id=$1", [id]);
-  await db.query("select public.delete_order_payment($1,$2)", [id, finalPayment]);
+  await assert.rejects(db.query("update public.orders set shipping_status='已发货' where id=$1", [id]),/批次/);
+  await db.query("select confirm_order_shipment($1,gen_random_uuid(),'test',jsonb_build_object('shipped_date',current_date),null)", [id]);
+  await assert.rejects(db.query("select public.delete_order_payment($1,$2)", [id, finalPayment]),/再次确认/);
+  await db.query("select remove_payment_confirmed($1,$2,true)",[id,finalPayment]);
   assert.equal((await getPayment()).payment_status, "定金");
 
   const created = await db.query(
@@ -88,16 +90,16 @@ try {
     { id, order: updated }, { id: null, order: { ...draftOrder, order_date: "invalid" } },
   ])]));
   assert.equal((await db.query("select sales_amount_rmb from public.orders where id=$1", [id])).rows[0].sales_amount_rmb, "10000.00");
-  await db.query("select public.import_business_orders($1)", [JSON.stringify([{ id, order: updated }])]);
+  await assert.rejects(db.query("select public.import_business_orders($1)", [JSON.stringify([{ id, order: updated }])]), /CSV 不可覆盖/);
   assert.equal((await getPayment()).received_amount_rmb, "3001.00");
 
   const { rows: [{ summary }] } = await db.query(
     "select public.business_dashboard_summary('2026-12-01','2026-12-31','month','2026-12-12') as summary",
   );
   assert.equal(summary.totalOrders, 2);
-  assert.equal(summary.totalSalesRmb, 12090);
+  assert.equal(summary.totalSalesRmb, 10090);
   assert.equal(summary.balances.shipped, 1);
-  assert.equal(summary.balances.balance, 9089);
+  assert.equal(summary.balances.balance, 7089);
   const soldProduct = randomUUID();
   await db.query("update public.order_items set catalog_snapshot=$1 where order_id=$2", [
     JSON.stringify({ productId: soldProduct, suffix: 0, orderCode: "SKU-01", catalogSku: "SKU-01", referenceCny: 35 }),
@@ -124,15 +126,15 @@ try {
     [customer.id],
   );
   assert.deepEqual((await db.query("select total_orders, total_sales_rmb::numeric::float8 as sales from public.customers where id=$1", [customer.id])).rows, [
-    { total_orders: 2, sales: 2590 },
+    { total_orders: 3, sales: 12590 },
   ]);
   const filterOpts = (await db.query("select public.get_order_filter_options() as opts")).rows[0].opts;
   assert.deepEqual(filterOpts, { countries: ["加纳"], productLines: ["男包"], months: ["2026-12"] });
   const repeatIds = (await db.query("select public.get_repeat_order_ids(array[$1::uuid, $2::uuid]) as ids", [first.rows[0].converted.id, secondOrderId])).rows[0].ids;
-  assert.deepEqual(repeatIds, [secondOrderId]);
+  assert.deepEqual(new Set(repeatIds), new Set([first.rows[0].converted.id,secondOrderId]));
   const overview = (await db.query("select public.get_customer_overview_stats('2026-12-20') as stats")).rows[0].stats;
-  assert.equal(overview.counts.all, 2);
-  assert.equal(overview.counts.ordered, 2);
+  assert.equal(overview.counts.all, 1);
+  assert.equal(overview.counts.ordered, 1);
   assert.deepEqual(overview.filterOptions.countries, ["加纳"]);
   await db.query("update public.orders set is_refund_or_cancelled=true where id=$1", [secondOrderId]);
   await db.query(
@@ -140,7 +142,7 @@ try {
     [customer.id],
   );
   assert.deepEqual((await db.query("select total_orders, total_sales_rmb::numeric::float8 as sales from public.customers where id=$1", [customer.id])).rows, [
-    { total_orders: 1, sales: 90 },
+    { total_orders: 2, sales: 10090 },
   ]);
   for (const fn of [
     "public.get_order_filter_options()",

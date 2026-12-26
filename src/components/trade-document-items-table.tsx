@@ -261,7 +261,7 @@ export function TradeDocumentItemsTable({
   onRemoveRow: (index: number) => void;
   totalsSummary: { quantity: number; amount: string; cartons: number; cbm: string } | null;
 }) {
-  const canAddMore = data.items.length < 100;
+  const canAddMore = !data.shipment_id && data.items.length < 100;
   const feeNum = Number(data.fee || 0);
   const goodsSubtotal =
     totalsSummary && type !== "packing"
@@ -304,7 +304,7 @@ export function TradeDocumentItemsTable({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {catalogAvailable ? (
+          {catalogAvailable && !data.shipment_id ? (
             <Button
               type="button"
               variant="primary"
@@ -388,7 +388,7 @@ export function TradeDocumentItemsTable({
                             </button>
                           </>
                         ) : null}
-                        {catalogAvailable ? (
+                        {catalogAvailable && !data.shipment_id ? (
                           <button
                             type="button"
                             disabled={disabled}
@@ -412,7 +412,7 @@ export function TradeDocumentItemsTable({
                         </button>
                         <button
                           type="button"
-                          disabled={disabled || data.items.length === 1}
+                          disabled={disabled || !!data.shipment_id || data.items.length === 1}
                           onClick={() => onRemoveRow(i)}
                           title="移除此行"
                           aria-label={`移除第 ${i + 1} 行`}
@@ -477,7 +477,7 @@ export function TradeDocumentItemsTable({
                           disabled={disabled}
                           aria-label={`第 ${i + 1} 行数量`}
                           placeholder="0"
-                          value={item.quantity}
+                          readOnly={!!data.shipment_id} value={item.quantity}
                           onChange={(e) => onUpdateItem(i, "quantity", e.target.value)}
                           className="mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-200 bg-white px-2 text-right text-xs text-slate-950 tabular-nums focus:border-blue-600 focus:outline-none disabled:bg-slate-50"
                         />
@@ -520,7 +520,7 @@ export function TradeDocumentItemsTable({
                 <Plus className="size-3.5" />
                 添加一行
               </button>
-              {catalogAvailable ? (
+              {catalogAvailable && !data.shipment_id ? (
                 <button
                   type="button"
                   disabled={disabled || !canAddMore}
@@ -683,7 +683,7 @@ export function TradeDocumentItemsTable({
                         disabled={disabled}
                         aria-label={`第 ${i + 1} 行数量`}
                         placeholder="0"
-                        value={item.quantity}
+                        readOnly={!!data.shipment_id} value={item.quantity}
                         onChange={(e) => onUpdateItem(i, "quantity", e.target.value)}
                         className={`${cellInputClass} text-right tabular-nums`}
                       />
@@ -711,7 +711,7 @@ export function TradeDocumentItemsTable({
 
                     <td className="px-2 py-2.5 text-right">
                       <div className="inline-flex items-center justify-end gap-0.5 pt-0.5">
-                        {catalogAvailable ? (
+                        {catalogAvailable && !data.shipment_id ? (
                           <button
                             type="button"
                             disabled={disabled}
@@ -735,7 +735,7 @@ export function TradeDocumentItemsTable({
                         </button>
                         <button
                           type="button"
-                          disabled={disabled || data.items.length === 1}
+                          disabled={disabled || !!data.shipment_id || data.items.length === 1}
                           onClick={() => onRemoveRow(i)}
                           title="移除此行"
                           aria-label={`移除第 ${i + 1} 行`}
@@ -762,7 +762,7 @@ export function TradeDocumentItemsTable({
                       <Plus className="size-3.5" />
                       添加一行
                     </button>
-                    {catalogAvailable ? (
+                    {catalogAvailable && !data.shipment_id ? (
                       <button
                         type="button"
                         disabled={disabled || !canAddMore}
@@ -898,7 +898,7 @@ export function TradeDocumentItemsTable({
                       disabled={disabled}
                       aria-label={`第 ${i + 1} 行数量`}
                       placeholder="数量(件)"
-                      value={item.quantity}
+                      readOnly={!!data.shipment_id} value={item.quantity}
                       onChange={(e) => onUpdateItem(i, "quantity", e.target.value)}
                       className={`${cellInputClass} text-right tabular-nums`}
                     />
@@ -926,7 +926,7 @@ export function TradeDocumentItemsTable({
                   </div>
 
                   <div className="flex items-center justify-end gap-0.5 lg:pt-1">
-                    {catalogAvailable ? (
+                    {catalogAvailable && !data.shipment_id ? (
                       <button
                         type="button"
                         disabled={disabled}
@@ -948,7 +948,7 @@ export function TradeDocumentItemsTable({
                     </button>
                     <button
                       type="button"
-                      disabled={disabled || data.items.length === 1}
+                      disabled={disabled || !!data.shipment_id || data.items.length === 1}
                       onClick={() => onRemoveRow(i)}
                       title="移除"
                       className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
@@ -1029,7 +1029,7 @@ export function TradeDocumentItemsTable({
               <Plus className="size-3.5" />
               添加商品行
             </Button>
-            {catalogAvailable ? (
+            {catalogAvailable && !data.shipment_id ? (
               <Button
                 type="button"
                 variant="ghost"

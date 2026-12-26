@@ -12,6 +12,7 @@ import {
   type CustomerQuoteRecord,
 } from "@/lib/followups";
 import { resolveEffectivePipelineStage, type BuyerIntentSignal } from "@/lib/crm";
+import { productionBlocked } from "./fulfillment";
 import type { Customer, CustomerFollowup, CustomerSample, Order, OrderItem, OrderPayment } from "@/lib/types";
 import type { TradeDocument } from "@/lib/trade-documents/model";
 
@@ -87,6 +88,8 @@ const getCachedOrderStatusTabCounts = unstable_cache(
   async (): Promise<OrderStatusTabCounts | null> => {
     try {
       const supabase = getSupabaseAdminClient();
+      const readyQuery = () => supabase.from("orders").select("id", { count:"exact", head:true })
+        .eq("is_refund_or_cancelled",false).eq("payment_status","已付全款").in("shipping_status",[...PENDING_SHIPPING_STATUSES]);
       const [allRes, balanceRes, shippingRes, readyRes, shippedUnpaidRes] = await Promise.all([
         supabase.from("orders").select("id", { count: "exact", head: true }),
         supabase
@@ -99,12 +102,12 @@ const getCachedOrderStatusTabCounts = unstable_cache(
           .select("id", { count: "exact", head: true })
           .eq("is_refund_or_cancelled", false)
           .in("shipping_status", [...PENDING_SHIPPING_STATUSES]),
-        supabase
-          .from("orders")
-          .select("id", { count: "exact", head: true })
-          .eq("is_refund_or_cancelled", false)
-          .eq("payment_status", "已付全款")
-          .in("shipping_status", [...PENDING_SHIPPING_STATUSES]),
+        readyQuery().eq("legacy_partial_needs_reconcile",false)
+          .or("fulfillment_mode.eq.spot,production_stage.eq.已完工,partial_ready.eq.true").then(async result => {
+            if (result.error?.code !== "42703") return result;
+            const prior = await readyQuery().or("fulfillment_mode.eq.spot,production_stage.eq.已完工");
+            return prior.error?.code === "42703" ? readyQuery() : prior;
+          }),
         supabase
           .from("orders")
           .select("id", { count: "exact", head: true })
@@ -1213,8 +1216,8 @@ export type DashboardData = {
       | "sales_amount_effective_rmb"
       | "payment_status"
       | "deposit_amount_rmb"
-      | "received_amount_rmb"
-      | "waived_amount_rmb"
+      | "contract_currency" | "contract_amount" | "contract_due" | "received_amount_rmb"
+      | "waived_amount_rmb" | "sample_credit_applied_rmb"
       | "updated_at"
       | "payment_currency"
       | "rmb_payment_method"
@@ -1223,6 +1226,7 @@ export type DashboardData = {
       | "shipping_company"
       | "tracking_no"
       | "shipping_date"
+      | "legacy_partial_needs_reconcile" | "partial_ready" | "fulfillment_mode" | "production_stage" | "promised_delivery_date"
       | "shipping_remark"
     >[];
   };
@@ -1245,8 +1249,8 @@ export type DashboardData = {
       | "sales_amount_effective_rmb"
       | "payment_status"
       | "deposit_amount_rmb"
-      | "received_amount_rmb"
-      | "waived_amount_rmb"
+      | "contract_currency" | "contract_amount" | "contract_due" | "received_amount_rmb"
+      | "waived_amount_rmb" | "sample_credit_applied_rmb"
       | "updated_at"
       | "payment_currency"
       | "rmb_payment_method"
@@ -1428,7 +1432,7 @@ export async function getDashboardData(periodInput: DashboardPeriodInput = {}): 
       dueTodayCount: summary?.dueToday ?? dueFollowCustomers.filter(c => c.next_follow_date && c.next_follow_date <= today).length,
       pendingShipping: {
         count: summary?.shipping.count ?? pendingOrders.length,
-        readyCount: summary?.shipping.ready ?? pendingOrders.filter(order => !computeOrderBalance(order).isPendingBalance).length,
+        readyCount: summary?.shipping.ready ?? pendingOrders.filter(order => !order.legacy_partial_needs_reconcile && (!productionBlocked(order) || order.partial_ready) && !computeOrderBalance(order).isPendingBalance).length,
         salesTotal: summary?.shipping.sales ?? pendingOrders.reduce((sum, order) => sum + Number(order.sales_amount_effective_rmb), 0),
         quantityTotal: summary?.shipping.quantity ?? pendingOrders.reduce((sum, order) => sum + Number(order.quantity), 0),
         orders: pendingOrders.slice(0, 10),

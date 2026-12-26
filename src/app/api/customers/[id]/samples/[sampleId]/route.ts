@@ -49,6 +49,7 @@ export async function PATCH(
       return NextResponse.json({ error: "样品记录不存在" }, { status: 404 });
     }
 
+    if (existing.current_revision_no) return NextResponse.json({ error: "请刷新后从样品管理编辑当前版本" }, { status: 409 });
     const skuSummary =
       typeof body.sku_summary === "string" && body.sku_summary.trim()
         ? body.sku_summary.trim()

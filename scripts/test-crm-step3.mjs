@@ -109,9 +109,10 @@ try {
   );
   const { rows: [ord] } = await db.query(
     "insert into public.orders (order_no, order_date, customer_name, customer_id, contact, country, product_line, quantity, sales_amount_rmb, payment_status, deposit_amount_rmb, shipping_status, shipping_date) " +
-      "values ('RO202612001', '2026-12-10', 'Dubai VIP', $1, '+971 501234567', '阿联酋', '拉杆箱', 200, 30000, '已付全款', 30000, '已发货', '2026-12-15') returning id",
+      "values ('RO202612001', '2026-12-10', 'Dubai VIP', $1, '+971 501234567', '阿联酋', '拉杆箱', 200, 30000, '已付全款', 30000, '未发货', '2026-12-15') returning id",
     [vip.id],
   );
+  await db.query("select confirm_order_shipment($1,gen_random_uuid(),'crm-test',jsonb_build_object('shipped_date',least(current_date,date '2026-12-15')),null)",[ord.id]);
   await db.query(
     "select public.refresh_customer_stats_for_keys(array[public.customer_match_key('+971 501234567','Dubai VIP','阿联酋')], array[$1::uuid])",
     [vip.id],

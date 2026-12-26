@@ -1,3 +1,6 @@
+import { batchDocumentItems } from "@/lib/shipments";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { confirmedSample } from "@/lib/sample-server";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
 import {
@@ -31,7 +34,7 @@ export const dynamic = "force-dynamic";
 export default async function NewTradeDocumentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; order?: string; copy?: string; product?: string; suffix?: string; customer?: string; calc?: string; fromInquiry?: string }>;
+  searchParams: Promise<{ shipment?: string; combined?: string; sample?: string; type?: string; order?: string; copy?: string; product?: string; suffix?: string; customer?: string; calc?: string; fromInquiry?: string }>;
 }) {
   await requireUser();
   const p = await searchParams,
@@ -72,16 +75,43 @@ export default async function NewTradeDocumentPage({
     ? await (await import("@/lib/catalog/sales-selection-server")).catalogDraftSelection(p.product, p.suffix)
     : null;
 
-  if (p.copy) {
-    const source = await readDocument(requireUuid(p.copy));
+  const source = p.copy ? await readDocument(requireUuid(p.copy)) : null;
+  const outbound = type !== "pi";
+  if (source && outbound && !orderId)
+    orderId = source.order_id || (source.document_type === "pi" ? (await readConvertedPiOrder(source.id))?.id : null) || "";
+  let shipment = p.shipment;
+  let combinedHref = "";
+  let combined = false;
+  const inheritBatch = source?.data.shipment_id && orderId === source.order_id && !shipment && outbound;
+  if (outbound && orderId && !inheritBatch) {
+    const {data:batches,error} = await getSupabaseAdminClient().from("order_shipments")
+      .select("id,batch_no,shipped_date,shipment_items(shipped_qty)")
+      .eq("order_id",requireUuid(orderId)).eq("status","confirmed").eq("is_legacy_opening",false)
+      .order("shipped_date");
+    if (error && error.code !== "PGRST205") throw Error("无法核对出货批次，请刷新重试");
+    if (batches?.length) {
+      const base = "/trade-documents/new?type="+type+"&order="+orderId;
+      combinedHref = base+"&combined=1";
+      combined = p.combined==="1" && !shipment;
+      if (!shipment && !combined) {
+        if (batches.length===1) shipment=batches[0].id;
+        else return <section className="ui-panel space-y-4 p-5">
+          <h1 className="font-semibold">选择本次出货批次 · {DOCUMENT_TYPES[type]}</h1>
+          {batches.map(b=><a className="block rounded-lg border p-3 text-blue-700" key={b.id} href={base+"&shipment="+b.id}>
+            {b.batch_no} · {b.shipped_date} · {b.shipment_items.reduce((n,i)=>n+i.shipped_qty,0)} 件
+          </a>)}
+          <a className="text-sm text-amber-800" href={combinedHref}>按整单合开（保存前需再次确认）</a>
+        </section>;
+      }
+    }
+  }
+  if (source && !shipment && !combined) {
     data = structuredClone(source.data);
+    if (type === "pi" || (p.order && p.order !== source.order_id)) delete data.shipment_id;
     sourceId = source.id;
     customerId = source.customer_id ?? null;
-    orderId =
-      (p.order && p.order.trim()) ||
-      source.order_id ||
-      (source.document_type === "pi" ? (await readConvertedPiOrder(source.id))?.id : undefined) ||
-      "";
+    delete data.combined_order_id;
+    if (type === "pi") data.shipment_label = "";
     if (type === "packing")
       data.invoice_reference =
         source.document_type === "packing"
@@ -124,13 +154,25 @@ export default async function NewTradeDocumentPage({
         }
       }
     }
-    if (!inheritedCustomerDefaults && order.payment_currency) {
+    if (order.contract_currency) applyCurrencyAndBank(order.contract_currency);
+    else if (!inheritedCustomerDefaults && order.payment_currency) {
       const mappedCur = order.payment_currency.toUpperCase() === "RMB" ? "CNY" : order.payment_currency.toUpperCase();
       applyCurrencyAndBank(mappedCur);
     }
 
     // 2. Load order items + catalog options/rates for smart unit price & image auto-import.
     const items = await getOrderItemsByOrderId(order);
+    if (combined) data.combined_order_id = order.id;
+    if (shipment) {
+      if (type === "pi" || items.error) throw Error("出货批次仅支持 CI 与装箱单，请核对订单明细");
+      const {data:batch,error}=await getSupabaseAdminClient().from("order_shipments")
+        .select("id,batch_no,shipment_items(order_item_id,style_code,shipped_qty)")
+        .eq("id",requireUuid(shipment)).eq("order_id",order.id).eq("status","confirmed").eq("is_legacy_opening",false).single();
+      if (error || !batch) throw Error("发货批次不存在或已冲销，请返回订单核对");
+      data.shipment_id=batch.id;
+      data.shipment_label=batch.batch_no;
+      items.data=batchDocumentItems(items.data,batch.shipment_items);
+    }
     const catalogProductIds = Array.from(
       new Set(
         items.data
@@ -151,7 +193,7 @@ export default async function NewTradeDocumentPage({
     let pricedCount = 0;
 
     data.items = items.data.map((x, i) => {
-      const itemId = x.catalog_snapshot && x.id ? x.id : "item-" + (i + 1);
+      const itemId = (data.shipment_id || x.catalog_snapshot) && x.id ? x.id : "item-" + (i + 1);
       const qty = Number(x.quantity || 0);
       const lineRmb = Number(x.sales_amount_rmb || 0);
       let estimatedPrice = "";
@@ -188,11 +230,11 @@ export default async function NewTradeDocumentPage({
     });
 
     if (!data.items.length) data.items = [emptyItem("item-1")];
-    data.shipment_label = order.order_no;
+    data.shipment_label ||= order.order_no;
     if (!orderResult.data.some((x) => x.id === order.id))
       orderResult.data.unshift(order);
 
-    const noticeParts = [`已从订单 ${order.order_no} 带入客户与 ${data.items.length} 条商品明细`];
+    const noticeParts = [`已从${data.shipment_id?"批次":"订单"} ${data.shipment_label} 带入客户与 ${data.items.length} 条商品明细`];
     if (inheritedCustomerDefaults) noticeParts.push("已同步客户默认抬头/地址与交易条款");
     if (type !== "packing" && pricedCount > 0) {
       noticeParts.push(`已按 ${data.currency} 估算 ${pricedCount} 行参考单价，请核对最终成交价`);
@@ -323,7 +365,16 @@ export default async function NewTradeDocumentPage({
     }
   }
 
-  if (selected?.line) data.items = [{ ...emptyItem("item-1"), ...catalogTradeFields(selected.line), catalog_snapshot: selected.line }];
+  if (p.sample && type === "pi" && !p.copy && !orderId) {
+    const source = await confirmedSample(p.sample,customerId ?? undefined);
+    const line = source.sample.catalog_snapshot;
+    const inquiryNotes = data.customization_notes;
+    Object.assign(data,source.fields);
+    if (p.fromInquiry && inquiryNotes)
+      data.customization_notes = [inquiryNotes,source.fields.customization_notes].filter(Boolean).join("\n").slice(0,1000);
+    if (!p.fromInquiry) data.items = [{...emptyItem("item-1"), ...(line ? catalogTradeFields(line) : {model:source.sample.sku_summary.slice(0,100),description:source.sample.sku_summary}), catalog_snapshot:line ?? undefined}];
+    orderPrefillNotice = source.notice;
+  } else if (selected?.line) data.items = [{ ...emptyItem("item-1"), ...catalogTradeFields(selected.line), catalog_snapshot: selected.line }];
   if (orderId && !orderResult.data.some((x) => x.id === orderId)) {
     const result = await getOrderById(orderId);
     if (result.data?.is_refund_or_cancelled) redirect(`/trade-documents?order=${result.data.id}`);
@@ -340,6 +391,9 @@ export default async function NewTradeDocumentPage({
             : "可独立制作，也可关联已有订单。保存、出具或作废均不改变经营统计。"
         }
       />
+      {combinedHref && <p className="mb-3 text-sm text-amber-800">
+        {combined ? "整单合开 · 请核对全部数量和已开单批次" : <>已按实发批次带入，需核对成交价。 <a className="underline" href={combinedHref}>按整单合开</a></>}
+      </p>}
       {calcNotice && (
         <p role="status" className="mb-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-900">
           {calcNotice}
@@ -357,7 +411,7 @@ export default async function NewTradeDocumentPage({
       )}
       {selected?.error && <p role="alert" className="mb-3 text-sm text-amber-800">{selected.error}</p>}
       <TradeDocumentEditor
-        key={[type, p.copy, p.order, p.product, p.suffix, p.customer, p.calc, p.fromInquiry].join(":")}
+        key={[type, shipment, combined, p.sample, p.copy, p.order, p.product, p.suffix, p.customer, p.calc, p.fromInquiry].join(":")}
         initialData={data}
         catalogAvailable={catalogEnabled()}
         type={type}

@@ -1,5 +1,5 @@
 export const SHIPPING_STATUSES = ["未发货", "备货中", "部分发货", "已发货", "无需发货"] as const;
-export const SHIPPING_METHODS = ["快运", "物流", "自提/其他"] as const;
+export const SHIPPING_METHODS = ["快运", "物流", "自提/其他", "国内货代仓", "国际快递", "空运", "海运整柜(FCL)", "海运拼箱(LCL)", "国内快运物流", "自提"] as const;
 export const PENDING_SHIPPING_STATUSES = ["未发货", "备货中", "部分发货"] as const;
 
 export type ShippingStatus = (typeof SHIPPING_STATUSES)[number];

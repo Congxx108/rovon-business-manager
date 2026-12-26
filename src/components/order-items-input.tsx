@@ -198,6 +198,20 @@ export function OrderItemsInput({ defaultItems = [], catalogAvailable, productLi
                 <input aria-label={prefix + "产品描述"} maxLength={240} className={field + " min-w-0 flex-[1.5]"} placeholder="产品描述（选填）" value={item.item_description ?? ""} onChange={e => bind({ item_description: e.target.value })}/>
               </div>
             </div>}
+            <details className="mt-1 text-xs text-slate-600" open={!!item.supply_mode && item.supply_mode!=="spot"}>
+              <summary className="cursor-pointer">供货方式 · 配色 · 工艺</summary>
+              <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                <select className={field} name="item_supply" aria-label={prefix+"供货方式"} value={item.supply_mode??""}
+                  onChange={e=>bind({supply_mode:e.target.value as OrderDraft["supply_mode"]})}>
+                  <option value="">随订单（生产默认自有厂）</option>
+                  <option value="spot">现货</option><option value="in_house">自有工厂</option><option value="outsourced">外协加工</option>
+                </select>
+                <input className={field} name="item_colors" placeholder="黑 600 / 灰 400" aria-label={prefix+"颜色配比"}
+                  value={item.color_breakdown??""} onChange={e=>bind({color_breakdown:e.target.value})}/>
+                <input className={field+" sm:col-span-2"} name="item_craft" placeholder="单款工艺（生产单可见）"
+                  value={item.item_customization??""} onChange={e=>bind({item_customization:e.target.value})}/>
+              </div>
+            </details>
           </div>
           <label><span>数量（件）</span><input className={input} type="number" name="item_quantity" aria-label={prefix + "数量"} min={item.id && !item.quantity ? 0 : 1} step="1" required placeholder="数量" value={row.qty} onChange={e => patch(key, { qty: e.target.value })}/></label>
           <label><span>成交单价（¥）</span>

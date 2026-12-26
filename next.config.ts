@@ -7,6 +7,7 @@ const sharpRuntimeFiles = [
 
 const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
+    "/api/production/sheet": [...sharpRuntimeFiles,"./assets/trade-documents/NotoSansSC-Regular.ttf"],
     "/api/catalog/**": sharpRuntimeFiles,
     "/api/catalog/factory/pdf": [
       "./assets/fonts/*",

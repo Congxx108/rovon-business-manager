@@ -41,7 +41,7 @@ export async function getOrderImportPreviewAction(orderNos: string[]): Promise<O
 }
 
 export async function importOrdersAction(_previousState: OrderImportState | null, formData: FormData): Promise<OrderImportState> {
-  await requireUser();
+  const user = await requireUser();
   const rawRows = formData.get("rows");
   if (typeof rawRows !== "string" || !rawRows) {
     return { ok: false, message: "没有可导入的数据，请先选择 CSV 并确认预览。" };
@@ -115,6 +115,7 @@ export async function importOrdersAction(_previousState: OrderImportState | null
     p_rows: payload.map((order, index) => {
       const row = validRows[index];
       return {
+        actor: user?.email || user?.id,
         id: resolved.get(row.order_no)?.order_id ?? null,
         order: {
           ...order,
@@ -136,6 +137,13 @@ export async function importOrdersAction(_previousState: OrderImportState | null
   }
 
 
+  // Legacy row-by-row writes must never run against a fulfillment-aware schema.
+  if (existingIds.length) {
+    const probe = await supabase.from("sample_credits").select("id").in("target_order_id", existingIds.slice(0, 1)).limit(1);
+    if (!probe.error || !["42P01", "PGRST205"].includes(probe.error.code)) {
+      return { ok: false, message: "安全导入接口不可用，暂不能覆盖已有订单，请检查数据库迁移。" };
+    }
+  }
   const newOrders = payload.flatMap((order, index) => {
     const row = validRows[index];
     if (resolved.has(row.order_no)) return [];

@@ -1,5 +1,7 @@
 "use server";
 
+import type { OrderItem } from "@/lib/types";
+import { productionBlocked } from "@/lib/fulfillment";
 import { catalogOrigin, checkedAmount, orderCategory } from "@/lib/order-lines";
 import { orderEditHref, orderListReturn, orderResultHref } from "@/lib/order-navigation";
 import { revalidatePath } from "next/cache";
@@ -56,9 +58,14 @@ function shippingPayload(formData: FormData) {
 }
 
 function paymentPayload(formData: FormData) {
-  const paymentStatus = textValue(formData, "payment_status") === "定金" ? "定金" : "已付全款";
+  const paymentStatus = textValue(formData, "payment_status");
+  if (paymentStatus !== "定金" && paymentStatus !== "已付全款") throw new Error("请明确选择付款状态");
   const paymentCurrency = normalizeOption(textValue(formData, "payment_currency"), PAYMENT_CURRENCIES);
   return {
+    contract_currency: textValue(formData, "contract_currency"),
+    contract_amount: textValue(formData, "contract_amount"),
+    opening_foreign: textValue(formData, "opening_foreign"),
+    opening_rmb: textValue(formData, "opening_rmb"),
     payment_status: paymentStatus,
     deposit_amount_rmb: paymentStatus === "定金" ? numberValue(formData, "deposit_amount_rmb") : 0,
     payment_currency: paymentCurrency,
@@ -131,6 +138,35 @@ async function saveCatalogOrder(
   formData: FormData,
 ) {
   const supabase = getSupabaseAdminClient();
+  if (!id && values.contract_currency) {
+    const code = String(values.contract_currency);
+    if (!/^[A-Z]{3}$/.test(code) || ["CNY","RMB"].includes(code) || !(Number(values.contract_amount)>0))
+      throw new Error("请填写三位外币代码和合同应收金额，人民币订单请取消外币合同选项");
+    const {error} = await supabase.from("orders").select("contract_due",{head:true}).limit(1);
+    if (error) throw new Error("无法确认合同结算功能，请检查数据库迁移");
+  }
+  if ((values.promised_delivery_date || values.customization_notes || values.sample_confirmation || values.source_sample_id ||
+    values.owner_email || values.fulfillment_mode==="production" || values.delivery_milestone!=="交国内货代仓") &&
+    !await (await import("@/lib/sample-server")).fulfillmentEnabled()) throw new Error("交期与样品功能尚未启用，请先检查数据库迁移");
+  const modes = formData.getAll("item_supply");
+  const colors = formData.getAll("item_colors");
+  const craft = formData.getAll("item_craft");
+  const legacySpot = !modes.length && !colors.length && !craft.length && values.fulfillment_mode === "spot";
+  if (!legacySpot && [modes, colors, craft].some(fields => fields.length !== items.length)) throw new Error("供货信息不完整，请刷新页面");
+  const production = values.fulfillment_mode === "production";
+  if (production || [...colors,...craft].some(Boolean)) {
+    const check = await supabase.from("production_tasks").select("id",{head:true}).limit(1);
+    if (check.error) throw new Error("生产功能未就绪，请检查 Phase 2 迁移");
+  }
+  if (production && modes.every(m => m === "spot")) throw new Error("请至少选择一款自有生产或外协加工");
+  if (!production && modes.some(m => m && m !== "spot")) throw new Error("请在交期与定制中选择生产跟单");
+  if (production && ["已发货","部分发货"].includes(String(values.shipping_status))) {
+    if (!id) throw new Error("生产订单请先安排生产再发货");
+    const {data} = await supabase.from("orders").select("*").eq("id",id).single();
+    if (!data || (values.shipping_status !== data.shipping_status &&
+        (productionBlocked(data) || data.fulfillment_mode !== "production" || values.shipping_status === "部分发货")))
+      throw new Error("生产未完工或分批数量待核对，不能直接发货");
+  }
   const ids = formData.getAll("item_id");
   const submitted = formData.getAll("item_catalog_choice");
   const customerId = textValue(formData, "customer_id");
@@ -143,7 +179,7 @@ async function saveCatalogOrder(
     return typeof choice === "string" && choice ? normalizeCatalogChoice(JSON.parse(choice)) : null;
   });
   const previous = new Map<string, CatalogLine>();
-  const history = new Map<string, Pick<ParsedOrderItem, "business_line" | "product_line" | "quantity">>();
+  const history = new Map<string, OrderItem>();
   if (id && ids.some(Boolean)) {
     const { data, error } = await supabase.from("order_items").select("*").eq("order_id", id);
     if (error) throw new Error(error.message);
@@ -159,11 +195,19 @@ async function saveCatalogOrder(
     return rowId;
   });
   const sourceSnapshots = new Map<string, CatalogLine>();
-  if (sourceId && choices.some(Boolean)) {
+  if (sourceId) {
     const source = await (await import("@/lib/trade-documents/server")).readDocument(sourceId);
+    if (source.document_purpose==="sample" || source.data.document_purpose==="sample") throw new Error("样品 PI 不可转正式订单");
     for (const row of source.data.items) {
       if (row.catalog_snapshot) sourceSnapshots.set(catalogChoiceKey(row.catalog_snapshot), row.catalog_snapshot);
     }
+  }
+  if (!id && !sourceId && values.source_sample_id) {
+    const { confirmedSample } = await import("@/lib/sample-server");
+    const sample = await confirmedSample(String(values.source_sample_id), customerId ?? undefined);
+    if (Number(values.source_sample_revision) !== sample.fields.source_sample_revision) throw new Error("样品已改版，请重新确认");
+    const snapshot = sample.sample.catalog_snapshot;
+    if (snapshot) sourceSnapshots.set(catalogChoiceKey(snapshot), snapshot);
   }
   const snapshots = choices.some(Boolean)
     ? await (await import("@/lib/catalog/sales-selection-server")).catalogSnapshots(
@@ -194,8 +238,18 @@ async function saveCatalogOrder(
         throw new Error("第 " + (index + 1) + " 行请选择当前启用的货源和品类");
       }
     }
-    return { ...item, id: rowId, catalog_snapshot: snap };
+    if (legacySpot && old && (old.color_breakdown || old.item_customization || old.supply_mode && old.supply_mode !== "spot"))
+      throw new Error("订单包含生产资料，请刷新后编辑");
+    return { ...item, id: rowId, catalog_snapshot: snap,
+      supply_mode: modes[index] || (production ? "in_house" : "spot"),
+      color_breakdown: String(colors[index] ?? "").trim() || null,
+      item_customization: String(craft[index] ?? "").trim() || null,
+    };
   });
+  if (values.shipping_status === "已发货") {
+    const actor = await requireUser();
+    values.shipment_actor = actor.email || actor.id;
+  }
   const argumentsToSave = {
     p_order_id: id,
     p_expected_at: id ? textValue(formData, "order_updated_at") : null,
@@ -241,7 +295,7 @@ function parseOrderSubmission(
     enforceShipmentPaymentGate &&
     (shipping.shipping_status === "已发货" || shipping.shipping_status === "部分发货") &&
     (formData.get("is_refund_or_cancelled") === "on" ||
-      (payment.payment_status === "定金" && payment.deposit_amount_rmb < summary.salesAmountRmb))
+      (payment.contract_currency ? Number(payment.opening_foreign) < Number(payment.contract_amount) : payment.payment_status === "定金" && payment.deposit_amount_rmb < summary.salesAmountRmb))
   ) {
     onError("尾款结清后才可发货，已取消或退款订单不可发货");
   }
@@ -259,6 +313,14 @@ function parseOrderSubmission(
       sales_amount_rmb: summary.salesAmountRmb,
       order_status: "已成交",
       ...payment,
+      fulfillment_mode: textValue(formData, "fulfillment_mode") ?? "spot",
+      delivery_milestone: textValue(formData, "delivery_milestone") ?? "交国内货代仓",
+      promised_delivery_date: textValue(formData, "promised_delivery_date"),
+      customization_notes: textValue(formData, "customization_notes"),
+      sample_confirmation: textValue(formData, "sample_confirmation"),
+      source_sample_id: textValue(formData, "source_sample_id"),
+      source_sample_revision: textValue(formData, "source_sample_revision"),
+      owner_email: textValue(formData, "owner_email"),
       ...shipping,
       is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
       remark: textValue(formData, "remark"),
@@ -298,6 +360,7 @@ export async function createOrderAction(_prevState: OrderFormState, formData: Fo
   revalidatePath("/dashboard");
   revalidatePath("/catalog/shares");
   const sourceId = textValue(formData, "source_pi_id");
+  if (!sourceId && payload.source_sample_id) redirect(`/orders/${insertedOrder.id}/edit?saved=1`);
   if (sourceId) {
     revalidatePath(`/trade-documents/${sourceId}`);
     redirect(`/orders/${insertedOrder.id}/edit?saved=1`);
@@ -366,36 +429,39 @@ export async function markOrderCancelled(id: string, back?: string) {
 }
 
 export async function markOrderShipped(id: string, formData: FormData) {
-  await requireUser();
+  const actor = await requireUser();
   const supabase = getSupabaseAdminClient();
   const back = orderListReturn(textValue(formData, "return_to"));
   const current = await supabase.from("orders").select("*").eq("id", id).maybeSingle();
   if (current.error || !current.data || current.data.is_refund_or_cancelled || !isPendingShippingStatus(current.data.shipping_status)) {
     redirectWithEditOrderError(id, "订单不可发货，请核对订单状态", back);
   }
+  if (productionBlocked(current.data)) redirectWithEditOrderError(id, "请先完成生产和验货", back);
   if (computeOrderBalance(current.data).balanceRmb > 0) {
     redirectWithEditOrderError(id, "尾款结清后才可发货", back);
   }
-  const { data, error } = await supabase
-    .from("orders")
-    .update({
-      shipping_status: "已发货",
-      shipping_method: normalizeShippingMethod(textValue(formData, "shipping_method")),
-      shipping_company: textValue(formData, "shipping_company"),
-      tracking_no: textValue(formData, "tracking_no"),
-      shipping_date: textValue(formData, "shipping_date"),
-      shipping_remark: textValue(formData, "shipping_remark"),
-    })
-    .eq("id", id)
-    .eq("is_refund_or_cancelled", false)
-    .eq("updated_at", current.data.updated_at)
-    .select("id,shipping_status")
-    .maybeSingle();
+  if (current.data.legacy_partial_needs_reconcile !== undefined) {
+    try {
+      const { confirmShipment } = await import("@/lib/shipment-server");
+      await confirmShipment(id, actor.email || actor.id, formData, textValue(formData,"expected") || current.data.updated_at);
+    } catch (e) {
+      redirectWithEditOrderError(id, "标记已发货失败：" + (e as Error).message, back);
+    }
+  } else {
+    // Pre-migration databases have no shipment ledger.
+    const { data, error } = await supabase
+      .from("orders")
+      .update({ ...shippingPayload(formData), shipping_status: "已发货" })
+      .eq("id", id)
+      .eq("is_refund_or_cancelled", false)
+      .eq("updated_at", current.data.updated_at)
+      .select("id,shipping_status")
+      .maybeSingle();
+    if (error) redirectWithEditOrderError(id, "标记已发货失败：" + error.message, back);
+    if (!data) redirectWithEditOrderError(id, "订单不可发货，请核对收款及订单状态", back);
+  }
 
-  if (error) redirectWithEditOrderError(id, `标记已发货失败：${error.message}`, back);
-  if (!data) redirectWithEditOrderError(id, "订单不可发货，请核对收款及订单状态", back);
-
-  invalidateDataTags("orders");
+  invalidateDataTags("orders","customers");
   revalidatePath("/orders");
   revalidatePath("/dashboard");
   revalidatePath("/data-check");
@@ -410,7 +476,8 @@ export async function recordOrderPayment(id: string, formData: FormData) {
     ? orderListReturn(new URLSearchParams(target.slice(target.indexOf("?") + 1)).get("back"))
     : orderListReturn(target);
   const type = normalizeOption(textValue(formData, "payment_type"), PAYMENT_TYPES) ?? "尾款";
-  const currency = normalizeOption(textValue(formData, "payment_currency"), PAYMENT_CURRENCIES) ?? "RMB";
+  const rawCurrency = textValue(formData, "payment_currency") ?? "RMB";
+  const currency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : normalizeOption(rawCurrency, PAYMENT_CURRENCIES) ?? "RMB";
   const amount = Number(textValue(formData, "amount_rmb") ?? 0);
   const waived = Number(textValue(formData, "waived_rmb") ?? 0);
   const foreign = textValue(formData, "foreign_amount");
@@ -418,10 +485,12 @@ export async function recordOrderPayment(id: string, formData: FormData) {
   if (![amount, waived].every(value => Number.isFinite(value) && value >= 0) || amount + waived <= 0) {
     redirectWithEditOrderError(id, "请填写实际到账金额或减免金额", back);
   }
-  if (foreign !== null && (!Number.isFinite(Number(foreign)) || Number(foreign) < 0)) {
+  if (foreign !== null && (!Number.isFinite(Number(foreign)) || Number(foreign) < 0 || Number(foreign) !== Math.round(Number(foreign)*100)/100)) {
     redirectWithEditOrderError(id, "外币实收金额无效", back);
   }
-  const { error } = await getSupabaseAdminClient().rpc("record_order_payment", {
+  const applied = textValue(formData, "contract_applied");
+  const { error } = await getSupabaseAdminClient().rpc(applied ? "record_cross_currency_payment" : "record_order_payment", {
+    ...(applied ? {p_applied: Number(applied)} : {}),
     p_order_id: id,
     p_payment_id: paymentId && isItemId(paymentId) ? paymentId : crypto.randomUUID(),
     p_payment_date: textValue(formData, "payment_date") ?? hongKongToday(),
@@ -440,12 +509,13 @@ export async function recordOrderPayment(id: string, formData: FormData) {
   redirect(fromEdit || !back ? editResult(id, back, "saved=1") : orderResultHref(back, "payment"));
 }
 
-export async function deleteOrderPayment(orderId: string, paymentId: string, back?: string) {
+export async function deleteOrderPayment(orderId: string, paymentId: string, back: string | undefined, formData: FormData) {
   await requireUser();
-  const { error } = await getSupabaseAdminClient().rpc("delete_order_payment", {
-    p_order_id: orderId,
-    p_payment_id: paymentId,
-  });
+  const args = { p_order_id: orderId, p_payment_id: paymentId };
+  const client = getSupabaseAdminClient();
+  const { error } = formData.get("confirm_shipped") === "确认删除"
+    ? await client.rpc("remove_payment_confirmed", { ...args, p_confirm: true })
+    : await client.rpc("delete_order_payment", args);
   if (error) redirectWithEditOrderError(orderId, "删除收款记录失败：" + paymentRpcMessage(error), back);
   refreshPaymentPages(orderId);
   redirect(editResult(orderId, back, "saved=1"));

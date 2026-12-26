@@ -15,6 +15,8 @@ import {
   type WaTemplateScene,
 } from "@/lib/wa-templates";
 
+import {downloadConfirmation} from "@/lib/production/card";
+
 export type WaTemplatePickerProps = {
   contact?: string | null;
   context: WaTemplateContext & { shareToken?: string | null; waChannel?: string | null };
@@ -23,6 +25,7 @@ export type WaTemplatePickerProps = {
   /** "modal" shows a trigger button that opens a clean dialog; "inline" renders a collapsible panel */
   mode?: "modal" | "inline";
   triggerLabel?: string;
+  confirmation?: string;
 };
 
 function resolveDefaultScene(ctx: WaTemplatePickerProps["context"]): WaTemplateScene {
@@ -54,6 +57,7 @@ export function WaTemplatePicker({
   context,
   defaultScene,
   mode = "modal",
+  confirmation,
   triggerLabel = "多语种话术",
 }: WaTemplatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -92,9 +96,9 @@ export function WaTemplatePicker({
     [scene, lang, context, resolvedShareUrl],
   );
 
-  const message = customMessage ?? generatedMessage;
+  const message = customMessage ?? confirmation ?? generatedMessage;
   const sendHref = buildWhatsAppSendHref(contact, message);
-  const isRtl = lang === "AR";
+  const isRtl = !confirmation && lang === "AR";
 
   async function handleCopy() {
     try {
@@ -108,7 +112,7 @@ export function WaTemplatePicker({
 
   const editorBody = (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {!confirmation && <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1">
           {WA_LANGUAGES.map((item) => {
             const active = lang === item.code;
@@ -147,7 +151,7 @@ export function WaTemplatePicker({
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-500">
         {resolvedShareUrl ? <span className="rounded bg-slate-100 px-1.5 py-0.5">已带画册链接</span> : null}
@@ -180,11 +184,12 @@ export function WaTemplatePicker({
             </button>
           ) : (
             <span className="text-[11px] text-slate-400">
-              {WA_TEMPLATE_SCENES.find((s) => s.key === scene)?.hint}
+              {confirmation ? "请核对英文摘要后再发送" : WA_TEMPLATE_SCENES.find((s) => s.key === scene)?.hint}
             </span>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {confirmation && <button type="button" className="text-xs text-blue-700" onClick={()=>downloadConfirmation(message)}>下载确认卡</button>}
           <Button type="button" variant="secondary" onClick={handleCopy} className="h-8 px-3 text-xs">
             {copied ? <Check className="mr-1 size-3.5 text-emerald-600" /> : <Copy className="mr-1 size-3.5" />}
             {copied ? "已复制" : "复制话术"}
@@ -256,10 +261,10 @@ export function WaTemplatePicker({
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
                     <h2 id={titleId} className="text-lg font-semibold tracking-tight text-slate-950">
-                      多语种 WhatsApp 跟进话术
+                      {confirmation ? triggerLabel : "多语种 WhatsApp 跟进话术"}
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      已按客户国家自动推荐语种（EN / FR / ES / AR），并填入画册链接、PI 号、样品单号或尾款信息，可直接微调发送。
+                      {confirmation ? "可编辑英文摘要，下载确认卡或复制后发送。" : "已按客户国家自动推荐语种（EN / FR / ES / AR），并填入画册链接、PI 号、样品单号或尾款信息，可直接微调发送。"}
                     </p>
                   </div>
                   <button

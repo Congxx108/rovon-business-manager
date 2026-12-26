@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { detailReturnHref } from "@/components/list-position";
+import { milestones } from "@/lib/fulfillment";
 import { CatalogPicker } from "@/components/catalog-picker";
 import { ExchangeRateStrip } from "@/components/exchange-rate-strip";
 import { OrderCombobox, type OrderOption } from "@/components/order-combobox";
@@ -607,6 +608,8 @@ export function TradeDocumentEditor({
 
   async function save(overrideData?: TradeData) {
     const payloadData = overrideData ?? data;
+    if (payloadData.combined_order_id && !saved && !window.confirm("确认按整单合开？单据将包含整单数量，可能含尚未出货或已开票的货品。请核对后继续。"))
+      throw new Error("已取消整单合开");
     const json = await api("/api/trade-documents", {
       id: saved?.id,
       revision: saved?.revision ?? 0,
@@ -1031,7 +1034,12 @@ export function TradeDocumentEditor({
             </div>
           ) : null}
 
-          {saved && type === "pi" && saved.status !== "void" && !saved.order_id && !convertedOrder ? (
+          {type === "pi" && <select aria-label="PI 用途" className="rounded-lg border border-slate-200 p-2 text-sm" disabled={!!saved} value={data.document_purpose ?? "bulk"} onChange={e => patch("document_purpose", e.target.value === "sample" ? "sample" : "bulk")}>
+            <option value="bulk">大货 PI</option><option value="sample">样品 PI</option>
+          </select>}
+          {saved && type === "pi" && saved.status !== "void" && data.document_purpose !== "sample" &&
+            <Link className="text-sm text-blue-700" href={"/trade-documents/new?type=pi&copy="+saved.id}>复制为新 PI</Link>}
+          {saved && data.document_purpose !== "sample" && type === "pi" && saved.status !== "void" && !saved.order_id && !convertedOrder ? (
             <Link
               className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
               href={`/orders/new?fromDoc=${saved.id}`}
@@ -1157,18 +1165,18 @@ export function TradeDocumentEditor({
                   <OrderCombobox
                     orders={orders}
                     value={orderId}
-                    disabled={disabled}
+                    disabled={disabled || !!data.shipment_id || !!data.combined_order_id}
                     onChange={(nextId) => {
                       setOrderId(nextId);
                       setDirty(true);
                     }}
                   />
                 </div>
-                <Field
+                {data.shipment_id ? <div className="self-center text-sm text-blue-700">出货批次 {data.shipment_label} · 按实发数量</div> : <Field
                   label="出货批次 / 内部标识（可选）"
                   value={data.shipment_label}
                   onChange={(v) => patch("shipment_label", v)}
-                />
+                />}
                 {type === "pi" && (
                   <Field
                     label="有效期（可选）"
@@ -1396,9 +1404,10 @@ export function TradeDocumentEditor({
                   工厂交期与定制 / 打样确认（选填，贴牌改款单使用；标准款可留空）
                 </summary>
                 <p className="mt-1 text-xs text-slate-500">
-                  仅用于内部工厂排单留痕及「转为正式订单」带入备注，不改变对外 PI PDF 版式。
+                  用于内部排单及转正式订单时带入交期与定制要求，不改变对外 PI PDF 版式。
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label>交货节点<select className="block w-full rounded-lg border p-2" value={data.delivery_milestone ?? milestones[0]} onChange={e=>patch("delivery_milestone",e.target.value)}>{milestones.map(m=><option key={m}>{m}</option>)}</select></label>
                   <Field
                     label="承诺交期 / 预计出货日"
                     type="date"

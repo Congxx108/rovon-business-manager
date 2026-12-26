@@ -149,7 +149,7 @@ export function OrderQuickDrawer({
             <div className="flex flex-wrap items-center gap-2">
               <ShippingStatusBadge value={order.shipping_status} cancelled={order.is_refund_or_cancelled} />
               {order.is_refund_or_cancelled ? null : balance.isPendingBalance ? (
-                <Badge tone="warning">待收尾款 {formatRmb(balance.balanceRmb)}</Badge>
+                <Badge tone="warning">待收尾款 {balance.dueLabel ?? formatRmb(balance.balanceRmb)}</Badge>
               ) : (
                 <Badge tone="success">已结清</Badge>
               )}
@@ -188,7 +188,8 @@ export function OrderQuickDrawer({
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
                   <div className="text-[11px] text-slate-500">待收尾款</div>
                   <div className={`mt-0.5 text-base font-bold tabular-nums ${balance.balanceRmb > 0 ? "text-amber-700" : "text-slate-900"}`}>
-                    {formatRmb(balance.balanceRmb)}
+                    {balance.dueLabel ?? formatRmb(balance.balanceRmb)}
+                    {balance.creditRmb > 0 && <small className="block">样费已抵 {formatRmb(balance.creditRmb)}</small>}
                   </div>
                   {balance.waivedRmb > 0 ? (
                     <div className="text-[11px] text-slate-500">减免 {formatRmb(balance.waivedRmb)}</div>

@@ -29,6 +29,7 @@ const initialState: OrderFormState = { error: null };
 
 export function OrderFormShell({
   action,
+  confirmCreditCancellation = false,
   initialError = null,
   initialCountry = "",
   initialShippingWarehouse = "",
@@ -36,6 +37,7 @@ export function OrderFormShell({
   children,
 }: {
   action: (prevState: OrderFormState, formData: FormData) => Promise<OrderFormState>;
+  confirmCreditCancellation?: boolean;
   initialError?: string | null;
   initialCountry?: string;
   initialShippingWarehouse?: string;
@@ -119,7 +121,10 @@ export function OrderFormShell({
 
   return (
     <OrderFormContext.Provider value={ctx}>
-      <form ref={formRef} action={formAction} className={className} aria-busy={pending}>
+      <form ref={formRef} onSubmit={e=>{
+        if(confirmCreditCancellation && e.currentTarget.querySelector('[name="is_refund_or_cancelled"]:checked') &&
+          !window.confirm("取消后样费仍占用额度，请在订单下方打开样费台账，按约释放或退款。确认取消？")) e.preventDefault();
+      }} action={formAction} className={className} aria-busy={pending}>
         {state.error ? (
           <div
             ref={errorRef}

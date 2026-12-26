@@ -2,6 +2,10 @@
 
 面向箱包外贸工厂（老板与助理协作）的经营管理系统，将产品库、定制目录与客户在线画册、外贸单据、订单与分笔收款、发货履约、客户全景跟进和经营看板整合在同一后台。[正式系统](https://rovon-business-manager.vercel.app/)
 
+## 工厂订单操作
+
+[样品与交期](docs/PHASE1_SAMPLE_OPERATIONS.md) · [生产跟单](docs/PHASE2_PRODUCTION.md) · [分批发货](docs/PHASE3_SHIPMENTS.md) · [直接成本](docs/PHASE4_COSTS.md) · [外币放货、批次单据与返单](docs/FACTORY_SETTLEMENT.md)
+
 ## 核心模块
 
 - **工作台总览** (`/dashboard`)：上半区聚焦今日实时待办（已发未清、待收尾款、可安排发货、到期跟进、近 72h 买家看款意图雷达及 Tab 切换紧凑处理队列）；下半区按所选周期展示销售额、订单数、销量、均单额、趋势与国家排行。

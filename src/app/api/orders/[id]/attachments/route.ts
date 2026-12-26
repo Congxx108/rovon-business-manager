@@ -8,7 +8,7 @@ import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENT_BYTES } from "@/lib/order-attachm
 
 export const runtime = "nodejs";
 
-const ALLOWED_CATEGORIES = new Set(["水单凭证", "物流底单", "装箱实拍", "定制确认图", "其他凭证"]);
+const ALLOWED_CATEGORIES = new Set(["水单凭证", "物流底单", "交仓回执", "装船回执", "装箱实拍", "定制确认图", "产前样确认图", "大货验货图", "返工问题图", "生产工艺图", "其他凭证"]);
 const STAGING_BUCKET = "order-attachment-staging";
 const UUID_RE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -253,6 +253,7 @@ export async function DELETE(
     .eq("id", attachmentId)
     .eq("order_id", orderId);
   if (delErr) {
+    if (delErr.code === "23503") return NextResponse.json({ error: "该底单已被发货批次引用，请保留原始凭证。" }, { status: 409 });
     return NextResponse.json({ error: delErr.message }, { status: 500 });
   }
 

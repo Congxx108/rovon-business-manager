@@ -284,6 +284,8 @@ function CustomerDropdown({
 }
 
 export function PaymentFields({
+  allowContract = false,
+  contract,
   defaultPaymentStatus = "已付全款",
   defaultDepositAmount = 0,
   defaultPaymentCurrency = "",
@@ -291,6 +293,8 @@ export function PaymentFields({
   defaultPaymentRemark = "",
   children,
 }: {
+  allowContract?: boolean;
+  contract?: { currency: string; amount: string };
   defaultPaymentStatus?: string | null;
   defaultDepositAmount?: number | null;
   defaultPaymentCurrency?: string | null;
@@ -299,6 +303,8 @@ export function PaymentFields({
   children?: React.ReactNode;
 }) {
   const orderForm = useOrderFormContext();
+  const [useContract, setUseContract] = useState(Boolean(contract));
+  const [code, setCode] = useState(contract?.currency ?? "USD");
   const normalizedStatus = defaultPaymentStatus === "定金" ? "定金" : "已付全款";
   const [paymentStatus, setPaymentStatus] = useState(normalizedStatus);
   const [paymentCurrency, setPaymentCurrency] = useState(defaultPaymentCurrency ?? "");
@@ -308,6 +314,26 @@ export function PaymentFields({
 
   return (
     <>
+      {allowContract && <label className="business-field-full flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={useContract} onChange={e=>setUseContract(e.target.checked)}/>
+        按外币合同结清后放货
+      </label>}
+      {useContract ? <>
+        <input name="payment_status" type="hidden" value="定金"/>
+        <label className={labelClassName}>合同币种
+          <input className={inputClassName} required name="contract_currency" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} pattern="[A-Z]{3}" maxLength={3}/>
+        </label>
+        <label className={labelClassName}>合同应收 {code}
+          <input className={inputClassName} required name="contract_amount" type="number" step="0.01" min="0.01" defaultValue={contract?.amount}/>
+        </label>
+        <label className={labelClassName}>已收 {code}
+          <input className={inputClassName} name="opening_foreign" type="number" step="0.01" min="0" placeholder="未收留空"/>
+        </label>
+        <label className={labelClassName}>折合实收 RMB
+          <input className={inputClassName} name="opening_rmb" type="number" step="0.01" min="0" placeholder="未收留空"/>
+        </label>
+        <p className="business-field-full text-xs text-slate-600">请核对合同总额（含 PI 附加费）。跨币种收款请先保存订单，再登记收款。</p>
+      </> : <>
       <label className={labelClassName}>
         付款状态
         <select
@@ -369,6 +395,7 @@ export function PaymentFields({
       ) : (
         <input type="hidden" name="rmb_payment_method" value="" />
       )}
+      </>}
       {children}
       <label className={`${labelClassName} business-field-full`}>
         付款备注

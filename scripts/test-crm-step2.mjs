@@ -138,9 +138,10 @@ try {
   // Place two orders for Accra Buyer: one shipped-unpaid order (adjusted post-ship) and one paid pending-ship order
   const { rows: [ord1] } = await db.query(
     "insert into public.orders (order_date, customer_id, customer_name, contact, country, product_line, quantity, sales_amount_rmb, payment_status, deposit_amount_rmb, shipping_status) " +
-      "values ('2026-12-20', $1, 'Accra Buyer', '+233 501112222', '加纳', '旅行包', 100, 10000, '已付全款', 0, '已发货') returning id",
+      "values ('2026-12-20', $1, 'Accra Buyer', '+233 501112222', '加纳', '旅行包', 100, 10000, '已付全款', 0, '未发货') returning id",
     [lead.id],
   );
+  await db.query("select confirm_order_shipment($1,gen_random_uuid(),'crm-test',jsonb_build_object('shipped_date',least(current_date,date '2026-12-20')),null)",[ord1.id]);
   await db.query(
     "update public.orders set payment_status = '定金', deposit_amount_rmb = 3000 where id = $1",
     [ord1.id],

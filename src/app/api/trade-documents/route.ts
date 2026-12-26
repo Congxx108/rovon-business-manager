@@ -22,12 +22,21 @@ export async function POST(request: Request) {
     const sourceInquiryId = body.source_inquiry_id ? requireUuid(body.source_inquiry_id) : null;
     const customerId = body.customer_id ? requireUuid(body.customer_id) : null;
     const draft = normalizeTradeData(body.data);
+    if (draft.document_purpose==="sample" && orderId) throw new Error("样品 PI 不能关联正式订单");
+    let sampleSnapshot: CatalogLine | null = null;
+    if (draft.source_sample_id && !id && body.document_type==="pi") {
+      const {confirmedSample}=await import("@/lib/sample-server");
+      const source=await confirmedSample(draft.source_sample_id,customerId??undefined);
+      sampleSnapshot=source.sample.catalog_snapshot;
+      if (draft.source_sample_revision!==source.fields.source_sample_revision) throw new Error("样品已改版，请重新生成大货 PI");
+    }
     const choices = draft.items.map(item => item.catalog_snapshot ?? null);
     if (choices.some(Boolean)) {
       const retained = new Map<string, CatalogLine[]>();
       function retain(itemId: string, snapshot?: CatalogLine) {
         if (snapshot) retained.set(itemId, [...(retained.get(itemId) ?? []), snapshot]);
       }
+      if (sampleSnapshot && draft.items[0]) retain(draft.items[0].id,sampleSnapshot);
       const sources = await Promise.all([...new Set([id, sourceId])].filter((key): key is string => Boolean(key)).map(readDocument));
       for (const source of sources) source.data.items.forEach(item => retain(item.id, item.catalog_snapshot));
       if (orderId && draft.items.some(item => item.catalog_snapshot && !retained.has(item.id))) {

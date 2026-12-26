@@ -13,16 +13,19 @@ import {
   PAYMENT_TYPES,
   RMB_PAYMENT_METHODS,
   formatPaymentCurrency,
+  remainingRmb,
   roundRmb,
 } from "@/lib/payment";
 
 type RecordPaymentFormProps = {
+  contract?: import("@/lib/payment").Contract | null;
   orderId: string;
   orderNo?: string | null;
   customerName?: string | null;
   country?: string | null;
   salesAmountRmb: number;
   paidAmountRmb: number;
+  creditRmb?: number;
   waivedAmountRmb?: number;
   defaultCurrency?: string | null;
   defaultRmbMethod?: string | null;
@@ -33,12 +36,14 @@ type RecordPaymentFormProps = {
 };
 
 export function RecordPaymentForm({
+  contract,
   orderId,
   orderNo,
   customerName,
   country,
   salesAmountRmb,
   paidAmountRmb,
+  creditRmb = 0,
   waivedAmountRmb = 0,
   defaultCurrency,
   defaultRmbMethod,
@@ -48,24 +53,32 @@ export function RecordPaymentForm({
   triggerClassName = "",
 }: RecordPaymentFormProps) {
   const [open, setOpen] = useState(false);
-  const balanceRmb = Math.max(0, roundRmb(salesAmountRmb - paidAmountRmb - waivedAmountRmb));
-  const [paymentType, setPaymentType] = useState<string>(balanceRmb > 0 ? "尾款" : "补款");
-  const [currency, setCurrency] = useState<string>(defaultCurrency || "RMB");
+  const [foreign, setForeign] = useState("");
+  const [applied, setApplied] = useState("");
+  const initialCurrency = contract?.currency || defaultCurrency || "RMB";
+  const due = contract?.due ?? remainingRmb(salesAmountRmb, paidAmountRmb, waivedAmountRmb, creditRmb);
+  const [paymentType, setPaymentType] = useState<string>(due > 0 ? "尾款" : "补款");
+  const [currency, setCurrency] = useState<string>(initialCurrency);
   const [amountRmb, setAmountRmb] = useState("");
   const [waivedRmb, setWaivedRmb] = useState("");
   const [paymentId, setPaymentId] = useState("");
   const titleId = useId();
   const action = recordOrderPayment.bind(null, orderId);
-  const isShippedUnpaid = (shippingStatus === "已发货" || shippingStatus === "部分发货") && balanceRmb > 0;
+  const isShippedUnpaid = (shippingStatus === "已发货" || shippingStatus === "部分发货") && due > 0;
   const close = () => setOpen(false);
   const amount = Number(amountRmb);
   const waived = Number(waivedRmb);
-  const remaining = Math.max(0, roundRmb(balanceRmb - amount));
+  const cross = contract && formatPaymentCurrency(currency) !== contract.currency;
+  const received = contract ? Number(cross ? applied : foreign) : amount;
+  const formatDue = (v: number) => contract ? contract.currency + " " + v.toFixed(2) : formatRmb(v);
+  const remaining = Math.max(0, roundRmb(due - received));
   const afterSave = Math.max(0, roundRmb(remaining - waived));
 
   function openModal() {
-    setPaymentType(balanceRmb > 0 ? "尾款" : "补款");
-    setCurrency(defaultCurrency || "RMB");
+    setPaymentType(contract && paidAmountRmb === 0 ? "定金" : due > 0 ? "尾款" : "补款");
+    setCurrency(initialCurrency);
+    setForeign("");
+    setApplied("");
     setAmountRmb("");
     setWaivedRmb("");
     setPaymentId(crypto.randomUUID());
@@ -112,9 +125,10 @@ export function RecordPaymentForm({
                   <SummaryItem label="订单编号" value={orderNo || "-"} />
                   <SummaryItem label="客户名" value={customerName || "-"} />
                   <SummaryItem label="国家/渠道" value={country || "-"} />
-                  <SummaryItem label="订单总额" value={formatRmb(salesAmountRmb)} />
+                  <SummaryItem label="订单总额" value={contract ? formatDue(contract.amount) : formatRmb(salesAmountRmb)} />
                   <SummaryItem label="累计实收" value={formatRmb(paidAmountRmb)} />
-                  <SummaryItem label="当前应收尾款" value={formatRmb(balanceRmb)} highlight />
+                  <SummaryItem label="当前应收尾款" value={formatDue(due)} highlight />
+                  {creditRmb > 0 && <SummaryItem label="样费抵扣" value={formatRmb(creditRmb)} />}
                   {waivedAmountRmb > 0 ? <SummaryItem label="历史已减免" value={formatRmb(waivedAmountRmb)} /> : null}
                 </div>
 
@@ -163,10 +177,11 @@ export function RecordPaymentForm({
                         id={`pay-currency-${orderId}`}
                         name="payment_currency"
                         value={currency}
-                        onChange={(e) => setCurrency(e.target.value)}
+                        onChange={(e) => {setCurrency(e.target.value); setForeign(""); setApplied("");}}
                         className={`${inputClassName} min-w-0`}
                       >
-                        {PAYMENT_CURRENCIES.map((item) => (
+                        {contract && !PAYMENT_CURRENCIES.some(c=>c===contract.currency) && <option value={contract.currency}>{contract.currency}</option>}
+                        {PAYMENT_CURRENCIES.filter(c=>!contract || c===contract.currency || formatPaymentCurrency(c)!==contract.currency).map((item) => (
                           <option key={item} value={item}>
                             {formatPaymentCurrency(item)}
                           </option>
@@ -196,11 +211,14 @@ export function RecordPaymentForm({
                     ) : (
                       <div className="min-w-0">
                         <label htmlFor={`pay-foreign-${orderId}`} className="block text-sm font-medium text-slate-700">
-                          外币实收金额（{formatPaymentCurrency(currency)}，选填）
+                          外币实收金额（{formatPaymentCurrency(currency)}{contract ? "，必填" : "，选填"}）
                         </label>
                         <input
                           id={`pay-foreign-${orderId}`}
                           name="foreign_amount"
+                          required={!!contract}
+                          value={foreign}
+                          onChange={e=>setForeign(e.target.value)}
                           type="number"
                           min="0"
                           step="0.01"
@@ -210,6 +228,9 @@ export function RecordPaymentForm({
                       </div>
                     )}
 
+                    {cross && <label className="text-sm">本次折抵合同原币 {contract.currency}
+                      <input type="number" min="0.01" step="0.01" required className={inputClassName} name="contract_applied" value={applied} onChange={e=>setApplied(e.target.value)}/>
+                    </label>}
                     <div className="min-w-0 sm:col-span-2">
                       <label htmlFor={`pay-rmb-${orderId}`} className="block text-sm font-medium text-slate-700">
                         折合人民币实收金额（RMB）
@@ -224,15 +245,15 @@ export function RecordPaymentForm({
                         onChange={(e) => setAmountRmb(e.target.value)}
                         className={`${inputClassName} min-w-0`}
                       />
-                      {balanceRmb > 0 ? (
-                        <button type="button" onClick={() => setAmountRmb(String(balanceRmb))} className="mt-1 text-xs font-medium text-blue-700 underline">
-                          填入应收尾款 {formatRmb(balanceRmb)}
+                      {!contract && due > 0 ? (
+                        <button type="button" onClick={() => setAmountRmb(String(due))} className="mt-1 text-xs font-medium text-blue-700 underline">
+                          填入应收尾款 {formatRmb(due)}
                         </button>
                       ) : null}
                     </div>
                   </div>
 
-                  {balanceRmb > 0 && (
+                  {!contract && due > 0 && (
                     <details className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
                       <summary className="cursor-pointer font-medium">登记尾款减免（选填）</summary>
                       <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -260,11 +281,11 @@ export function RecordPaymentForm({
                   </div>
 
                   <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 bg-white px-4 py-3 sm:-mx-6 sm:px-6">
-                    <span className="mr-auto text-xs text-slate-600" aria-live="polite">保存后应收 {formatRmb(afterSave)}</span>
+                    <span className="mr-auto text-xs text-slate-600" aria-live="polite">保存后应收 {formatDue(afterSave)}</span>
                     <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
                       取消
                     </Button>
-                    <SubmitPaymentButton settled={balanceRmb > 0 && afterSave === 0} blocked={amount + waived <= 0 || waived > remaining} />
+                    <SubmitPaymentButton settled={due > 0 && afterSave === 0} blocked={!!contract && received <= 0 || amount + waived <= 0 || waived > remaining} />
                   </div>
                 </form>
         </BusinessDialog>

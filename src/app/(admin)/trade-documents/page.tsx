@@ -282,7 +282,7 @@ export default async function TradeDocumentsPage({
                 const badge = TYPE_BADGE[docType] ?? { label: docType.toUpperCase(), className: "border-slate-200 bg-slate-100 text-slate-700" };
                 const buyerName = String(docData?.buyer?.name ?? "");
                 const linkedOrder = linkedOrders.get(doc.id);
-                const canConvertToOrder = docType === "pi" && doc.status !== "void" && !linkedOrder;
+                const canConvertToOrder = doc.data?.document_purpose !== "sample" && docType === "pi" && doc.status !== "void" && !linkedOrder;
                 let summaryText = "-";
                 let subSummary = "";
                 if (docData) {

@@ -1,3 +1,6 @@
+import { DeliveryFields } from "@/components/delivery-fields";
+import { confirmedSample, fulfillmentEnabled } from "@/lib/sample-server";
+import type { Order } from "@/lib/types";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
 import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
 import { inquiryMatcher, normalizeCatalogLine } from "@/lib/catalog/sales-selection";
@@ -14,6 +17,7 @@ import { OrderNumberFields } from "@/components/order-number-fields";
 import { detectCountryFromContact } from "@/lib/country-detection";
 import { todayString } from "@/lib/csv";
 import { getCustomerById } from "@/lib/data";
+import { totals } from "@/lib/trade-documents/model";
 import { roundRmb } from "@/lib/payment";
 import { SHIPPING_METHODS, SHIPPING_STATUSES } from "@/lib/shipping";
 import { orderCategory, type OrderDraft } from "@/lib/order-lines";
@@ -30,18 +34,20 @@ export default async function NewOrderPage({
     product?: string;
     suffix?: string;
     customer?: string;
+    sample?: string;
     fromDoc?: string;
     fromInquiry?: string;
   }>;
 }) {
-  const { error, saved, shippingWarning, savedOrderNo, product, suffix, customer: customerId, fromDoc, fromInquiry } = await searchParams;
+  const { error, saved, shippingWarning, savedOrderNo, product, suffix, customer: customerId, sample, fromDoc, fromInquiry } = await searchParams;
   const orderDate = todayString();
-  const [initialPreview, productLineOptions, selected] = await Promise.all([
+  const [initialPreview, productLineOptions, selected, enabled] = await Promise.all([
     getOrderNumberPreviewAction(orderDate),
     (await import("@/lib/catalog/sales-selection-server")).orderProductLineOptions(),
     product
       ? (await import("@/lib/catalog/sales-selection-server")).catalogDraftSelection(product, suffix)
       : Promise.resolve(null),
+    fulfillmentEnabled(),
   ]);
 
   let prefillCustomerName = "";
@@ -57,14 +63,19 @@ export default async function NewOrderPage({
   let prefillItems: OrderDraft[] | undefined =
     selected?.line ? [{ id: "", product_line: orderCategory(selected.line), quantity: 0, unit_price_rmb: selected.line.referenceCny, sales_amount_rmb: 0, catalog_snapshot: selected.line }] : undefined;
 
+  let contract: {currency: string; amount: string} | undefined;
+  let delivery: Partial<Order> = {};
   if (fromDoc) {
     try {
       const doc = await readDocument(requireUuid(fromDoc));
+      if (doc.document_purpose === "sample" || doc.data.document_purpose === "sample") return <p>样品 PI 不可转正式订单，请从已确认样品生成大货 PI。</p>;
       if (doc.document_type !== "pi" || doc.status === "void") throw new Error("来源须为未作废的 PI");
       convertedOrderId = doc.order_id ?? (await readConvertedPiOrder(doc.id))?.id ?? null;
       sourcePi = { id: doc.id, revision: doc.revision };
       prefillCustomerId = doc.customer_id ?? null;
       const d = doc.data;
+      if (/^[A-Z]{3}$/.test(d.currency) && !["RMB","CNY"].includes(d.currency))
+        contract = {currency: d.currency, amount: totals(d).amount};
       prefillCustomerName = d.buyer.contact || d.buyer.name || "";
       prefillContact = d.buyer.phone || "";
       prefillCountry = detectCountryFromContact(prefillContact) ?? "";
@@ -100,9 +111,12 @@ export default async function NewOrderPage({
       });
 
       const remarkParts = [`来源单据：${doc.document_no}`];
-      if (d.promised_delivery_date) remarkParts.push(`承诺交期：${d.promised_delivery_date}`);
-      if (d.customization_notes) remarkParts.push(`定制要求：${d.customization_notes}`);
-      if (d.sample_confirmation) remarkParts.push(`样品确认：${d.sample_confirmation}`);
+      delivery = {
+        promised_delivery_date:d.promised_delivery_date, delivery_milestone:d.delivery_milestone,
+        customization_notes:d.customization_notes, sample_confirmation:d.sample_confirmation,
+        source_sample_id:d.source_sample_id, source_sample_revision:d.source_sample_revision,
+        fulfillment_mode:d.source_sample_id ? "production" : "spot"
+      };
       if (d.remark) remarkParts.push(`单据备注：${d.remark}`);
       prefillRemark = remarkParts.join("\n");
       prefillBanner = rateToCny > 0
@@ -111,6 +125,7 @@ export default async function NewOrderPage({
     } catch {
       prefillBanner = "无法读取来源单据，请手动填写订单。";
       sourcePi = null;
+      contract = undefined;
     }
   } else if (fromInquiry) {
     try {
@@ -190,6 +205,14 @@ export default async function NewOrderPage({
       }
     } catch {}
   }
+  if (sample && !fromDoc && !fromInquiry) {
+    const source = await confirmedSample(sample, prefillCustomerId ?? undefined);
+    const line = source.sample.catalog_snapshot;
+    prefillItems = [{ id:"", product_line:line ? orderCategory(line) : "", quantity:0,
+      item_description:source.sample.sku_summary, catalog_snapshot:line, unit_price_rmb:line?.referenceCny ?? null, sales_amount_rmb:0 }];
+    delivery = {...source.fields, fulfillment_mode:"production", owner_email:source.sample.owner_email};
+    prefillBanner = source.notice;
+  }
   if (convertedOrderId) redirect(`/orders/${convertedOrderId}/edit`);
 
   return (
@@ -234,7 +257,7 @@ export default async function NewOrderPage({
             <OrderNumberFields key={savedOrderNo ?? "new-order"} initialDate={orderDate} initialPreview={initialPreview} />
             <CustomerAutocompleteFields
               defaultCustomerId={prefillCustomerId}
-              key={savedOrderNo || fromDoc || fromInquiry || customerId || "blank-customer"}
+              key={savedOrderNo || sample || fromDoc || fromInquiry || customerId || "blank-customer"}
               defaultCustomerName={prefillCustomerName}
               defaultContact={prefillContact}
               defaultCountry={prefillCountry}
@@ -244,16 +267,17 @@ export default async function NewOrderPage({
 
         <FormSection title="商品明细">
           <OrderItemsInput
-            key={savedOrderNo || (fromDoc ? `doc:${fromDoc}` : fromInquiry ? `inq:${fromInquiry}` : product ? `${product}:${suffix}` : "manual")}
+            key={savedOrderNo || sample || (fromDoc ? `doc:${fromDoc}` : fromInquiry ? `inq:${fromInquiry}` : product ? `${product}:${suffix}` : "manual")}
             catalogAvailable={catalogEnabled()}
             defaultItems={prefillItems}
             productLineOptions={productLineOptions}
           />
         </FormSection>
 
+        {enabled && <DeliveryFields order={delivery}/>}
         <FormSection title="付款状态" description="付款和取消/退款信息会保留记录；取消/退款订单不计入销售、数量和客户统计。">
           <div className="business-field-grid order-payment-grid">
-            <PaymentFields defaultPaymentStatus={sourcePi ? "定金" : "已付全款"}>
+            <PaymentFields allowContract contract={contract} defaultPaymentStatus={sourcePi || sample ? "定金" : "已付全款"}>
               <label className="flex h-10 items-center gap-2 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700">
                 <input name="is_refund_or_cancelled" type="checkbox" className="h-4 w-4 rounded border-slate-300" />
                 是否取消/退款
@@ -265,7 +289,7 @@ export default async function NewOrderPage({
         <FormSection title="发货信息" description="新订单默认未发货，可提前填写物流资料；填写资料不会自动改变发货状态。">
           <OrderWarehouseHint />
           <div className="business-field-grid">
-            <SelectField label="发货状态" name="shipping_status" defaultValue="未发货" options={SHIPPING_STATUSES} />
+            <SelectField label="发货状态" name="shipping_status" defaultValue="未发货" options={SHIPPING_STATUSES.filter(s => s !== "部分发货")} />
             <SelectField label="物流方式" name="shipping_method" options={SHIPPING_METHODS} emptyLabel="未填写" />
             <FormField label="物流/快运公司" name="shipping_company" />
             <FormField label="物流单号/货运单号" name="tracking_no" />

@@ -1,3 +1,4 @@
+import { productionBlocked } from "@/lib/fulfillment";
 import { MarkShippedForm } from "@/components/mark-shipped-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
 import { computeOrderBalance } from "@/lib/payment";
@@ -6,8 +7,8 @@ import type { Order } from "@/lib/types";
 
 type ActionOrder = Pick<Order, "id" | "order_no" | "customer_name" | "country" | "quantity"
   | "sales_amount_rmb" | "sales_amount_effective_rmb" | "payment_status" | "deposit_amount_rmb"
-  | "received_amount_rmb" | "waived_amount_rmb" | "payment_currency" | "rmb_payment_method"
-  | "shipping_status" | "updated_at"> & Partial<Pick<Order, "is_refund_or_cancelled"
+  | "contract_currency" | "contract_amount" | "contract_due" | "received_amount_rmb" | "waived_amount_rmb" | "sample_credit_applied_rmb" | "payment_currency" | "rmb_payment_method"
+  | "shipping_status" | "updated_at"> & Partial<Pick<Order, "is_refund_or_cancelled" | "legacy_partial_needs_reconcile" | "partial_ready" | "fulfillment_mode" | "production_stage"
   | "shipping_company" | "shipping_method" | "tracking_no" | "shipping_date" | "shipping_remark">>;
 
 export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }: {
@@ -22,13 +23,15 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
     country: order.country, salesAmountRmb: balance.effectiveSales, returnTo,
     triggerClassName: "px-2.5",
   };
+  const batches = "/orders/" + order.id + "/edit#shipments";
+  if (order.legacy_partial_needs_reconcile) return <a className="text-xs text-red-700" href={batches}>核对历史已发数</a>;
   if (balance.isPendingBalance) {
     return (
-      <RecordPaymentForm
+      <RecordPaymentForm contract={balance.contract}
         key={order.updated_at}
         {...common}
         paidAmountRmb={balance.paidRmb}
-        waivedAmountRmb={balance.waivedRmb}
+        waivedAmountRmb={balance.waivedRmb} creditRmb={balance.creditRmb}
         defaultCurrency={order.payment_currency}
         defaultRmbMethod={order.rmb_payment_method}
         shippingStatus={order.shipping_status}
@@ -37,10 +40,14 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
     );
   }
   if (!isPendingShippingStatus(order.shipping_status)) return null;
+  if (order.shipping_status==="部分发货" || (productionBlocked(order) && order.partial_ready))
+    return <a className="text-xs text-blue-700" href={batches}>分批出货</a>;
+  if (productionBlocked(order)) return <a className="text-xs text-blue-700" href={"/production?order="+order.id}>跟进生产</a>;
   return (
     <MarkShippedForm
       key={order.updated_at}
       {...common}
+      expected={order.updated_at}
       initialShipping={{
         shipping_method: order.shipping_method ?? null,
         shipping_company: order.shipping_company ?? null,
@@ -49,8 +56,6 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
         shipping_remark: order.shipping_remark ?? null,
       }}
       quantity={order.quantity}
-      paymentStatus={order.payment_status}
-      depositAmountRmb={order.deposit_amount_rmb}
       balanceRmb={balance.balanceRmb}
     />
   );

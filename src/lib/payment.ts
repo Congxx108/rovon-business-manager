@@ -15,29 +15,48 @@ export function roundRmb(value: number) {
   return Math.round((Number(value) || 0) * 100) / 100;
 }
 
+export function remainingRmb(sales: number, cash: number, waived: number, credit: number) {
+  return Math.max(0, roundRmb(sales - cash - waived - credit));
+}
+
+export type Contract = { currency: string; amount: number; due: number };
+
 export function computeOrderBalance(order: {
+  contract_currency?: string | null;
+  contract_amount?: number | null;
+  contract_due?: number | null;
   sales_amount_rmb?: number | null;
   sales_amount_effective_rmb?: number | null;
   payment_status?: string | null;
   deposit_amount_rmb?: number | null;
   received_amount_rmb?: number | null;
+  sample_credit_applied_rmb?: number | null;
   waived_amount_rmb?: number | null;
   shipping_status?: string | null;
   is_refund_or_cancelled?: boolean | null;
 }) {
   const effectiveSales = roundRmb(Number(order.sales_amount_effective_rmb ?? order.sales_amount_rmb ?? 0));
   if (order.is_refund_or_cancelled) {
-    return { effectiveSales: 0, paidRmb: 0, waivedRmb: 0, balanceRmb: 0, isPendingBalance: false, isShippedUnpaid: false };
+    return { contract: null, dueLabel: null, effectiveSales: 0, paidRmb: 0, creditRmb: 0, waivedRmb: 0, balanceRmb: 0, isPendingBalance: false, isShippedUnpaid: false };
   }
   const isDeposit = order.payment_status === "定金";
   const paidRmb = Math.max(0, roundRmb(Number(order.received_amount_rmb ?? (isDeposit ? order.deposit_amount_rmb ?? 0 : effectiveSales))));
   const waivedRmb = Math.max(0, roundRmb(Number(order.waived_amount_rmb ?? 0)));
-  const balanceRmb = Math.max(0, roundRmb(effectiveSales - paidRmb - waivedRmb));
+  const creditRmb = Math.max(0, roundRmb(Number(order.sample_credit_applied_rmb ?? 0)));
+  const contract = order.contract_currency && order.contract_amount && order.contract_due != null
+    ? { currency: order.contract_currency, amount: Number(order.contract_amount), due: Number(order.contract_due) } : null;
+  // Only aggregate in RMB. Permission and the customer-facing amount follow contract currency.
+  const balanceRmb = contract
+    ? contract.due > 0 ? Math.max(0.01, roundRmb(contract.due * effectiveSales / contract.amount)) : 0
+    : remainingRmb(effectiveSales, paidRmb, waivedRmb, creditRmb);
   const isPendingBalance = balanceRmb > 0;
   const isShippedUnpaid = isPendingBalance && (order.shipping_status === "已发货" || order.shipping_status === "部分发货");
   return {
+    contract,
+    dueLabel: contract ? contract.currency + " " + contract.due.toFixed(2) : null,
     effectiveSales,
     paidRmb,
+    creditRmb,
     waivedRmb,
     balanceRmb,
     isPendingBalance,

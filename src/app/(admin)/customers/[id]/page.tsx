@@ -1,3 +1,5 @@
+import { readSamples } from "@/lib/sample-server";
+import { SamplePanel } from "@/components/sample-panel";
 ﻿import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
@@ -35,7 +37,7 @@ import {
 } from "@/lib/followups";
 import { inquiryPiLabel } from "@/lib/catalog/inquiry-status";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
-import { formatPaymentCurrency } from "@/lib/payment";
+import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import { DOCUMENT_TYPES } from "@/lib/trade-documents/model";
 import { tradeDocPdfHref } from "@/lib/trade-documents/order-linkage";
 import { readTradeDocsForOrders } from "@/lib/trade-documents/server";
@@ -68,7 +70,7 @@ export default async function CustomerDetailPage({
   const customer = workspace.customerResult.data;
   if (!customer) notFound();
 
-  const docsByOrder = await readTradeDocsForOrders(ordersResult.data);
+  const [docsByOrder, samples] = await Promise.all([readTradeDocsForOrders(ordersResult.data), readSamples(customer.id)]);
   const convertedPiIds = new Set(
     ordersResult.data
       .map((o) => o.source_pi_id)
@@ -106,7 +108,7 @@ export default async function CustomerDetailPage({
     documents: panoramic.tradeDocuments,
     orders: ordersResult.data,
     payments: panoramic.payments,
-    samples: panoramic.samples,
+    samples: samples?.rows ?? panoramic.samples,
   });
 
   const latestShare = panoramic.shareLinks[0] ?? null;
@@ -136,7 +138,7 @@ export default async function CustomerDetailPage({
     />
   );
 
-  const samplesPanel = (
+  const samplesPanel = samples ? <SamplePanel customer={customer.id} rows={samples.rows} pi={piOptions} orders={ordersResult.data.filter(o=>!o.is_refund_or_cancelled && o.customer_id===customer.id).map(({id,order_no})=>({id,order_no}))}/> : (
     <CustomerSamplesPanel
       customerId={customer.id}
       initialSamples={panoramic.samples}
@@ -293,7 +295,7 @@ export default async function CustomerDetailPage({
                       <div className="truncate text-slate-800">
                         {order.is_refund_or_cancelled && "原单"}{formatPaymentStatus(order.payment_status, Number(order.deposit_amount_rmb ?? 0))}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500">{formatPaymentCurrency(order.payment_currency) || "\u00a0"}</div>
+                      <div className="mt-0.5 text-xs text-slate-500">{formatPaymentCurrency(order.payment_currency)} {!order.is_refund_or_cancelled && <>余额 {computeOrderBalance(order).dueLabel ?? formatRmb(computeOrderBalance(order).balanceRmb)}{Number(order.sample_credit_applied_rmb)>0 && <> · 样费抵 {formatRmb(Number(order.sample_credit_applied_rmb))}</>}</>}</div>
                     </td>
                     <td className="px-4 py-2.5">
                       <ShippingStatusBadge value={order.shipping_status} cancelled={order.is_refund_or_cancelled} />
@@ -417,7 +419,7 @@ export default async function CustomerDetailPage({
                     >
                       PDF
                     </a>
-                    {doc.document_type === "pi" && doc.status !== "void" && !isConverted ? (
+                    {doc.document_type === "pi" && doc.status !== "void" && doc.data?.document_purpose !== "sample" && doc.document_purpose !== "sample" && !isConverted ? (
                       <Link
                         href={`/orders/new?fromDoc=${doc.id}`}
                         className="inline-flex h-6 items-center rounded border border-emerald-200 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"

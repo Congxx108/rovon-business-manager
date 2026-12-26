@@ -1,3 +1,4 @@
+import { computeOrderBalance } from "@/lib/payment";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -13,6 +14,17 @@ const columns: Array<[string, (order: Order) => string | number | null | undefin
   ["产品线", (o) => o.product_line ?? ""],
   ["数量", (o) => o.quantity],
   ["销售额RMB", (o) => o.sales_amount_rmb],
+  ["实收RMB", o => computeOrderBalance(o).paidRmb],
+  ["样费抵扣RMB", o => computeOrderBalance(o).creditRmb],
+  ["减免RMB", o => computeOrderBalance(o).waivedRmb],
+  ["应收余额RMB", o => computeOrderBalance(o).balanceRmb],
+  ["合同币种", o => o.contract_currency ?? ""],
+  ["合同应收原币", o => o.contract_amount ?? ""],
+  ["合同待收原币", o => computeOrderBalance(o).contract?.due ?? ""],
+  ["履约方式", o => o.fulfillment_mode === "production" ? "生产跟单" : "现货快单"],
+  ["生产阶段", o => o.production_stage],
+  ["承诺交期", o => o.promised_delivery_date],
+  ["实际交付", o => o.actual_delivered_date],
   ["付款状态", (o) => o.payment_status],
   ["定金金额RMB", (o) => o.deposit_amount_rmb ?? 0],
   ["客户支付货币", (o) => o.payment_currency ?? ""],

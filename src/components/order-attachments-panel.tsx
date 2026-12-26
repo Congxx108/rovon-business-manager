@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Badge, Button, inputClassName, labelClassName } from "@/components/ui";
 import { uploadOrderAttachment } from "@/lib/order-attachment-upload";
@@ -17,7 +18,7 @@ type OrderAttachment = {
   created_at: string;
 };
 
-const CATEGORIES = ["水单凭证", "物流底单", "装箱实拍", "定制确认图", "其他凭证"] as const;
+const CATEGORIES = ["水单凭证", "物流底单", "交仓回执", "装船回执", "装箱实拍", "定制确认图", "产前样确认图", "大货验货图", "返工问题图", "生产工艺图", "其他凭证"] as const;
 
 function formatSize(bytes: number) {
   if (!bytes) return "";
@@ -26,12 +27,13 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function OrderAttachmentsPanel({ orderId }: { orderId: string }) {
+export function OrderAttachmentsPanel({ orderId, taskNo }: { orderId: string; taskNo?: string }) {
+  const router = useRouter();
   const [attachments, setAttachments] = useState<OrderAttachment[]>([]);
   const [tableMissing, setTableMissing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("水单凭证");
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>(taskNo ? "大货验货图" : "水单凭证");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -65,10 +67,11 @@ export function OrderAttachmentsPanel({ orderId }: { orderId: string }) {
     setError("");
     setNotice("");
     try {
-      const attachment = await uploadOrderAttachment(orderId, file, category, note.trim());
+      const attachment = await uploadOrderAttachment(orderId, file, category, [taskNo, note.trim()].filter(Boolean).join(" · "));
       setAttachments((prev) => [attachment, ...prev.filter(item => item.id !== attachment.id)]);
       setNote("");
       setNotice("凭证附件已上传留档。");
+      if ((taskNo && category === "生产工艺图") || category === "物流底单") router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "上传失败");
     } finally {

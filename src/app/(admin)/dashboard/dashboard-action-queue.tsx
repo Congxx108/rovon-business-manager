@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { BuyerIntentRadar } from "@/components/buyer-intent-radar";
 import { CustomerQuickDrawer } from "@/components/customer-quick-drawer";
+import { deliveryLabel } from "@/lib/fulfillment";
 import { OrderNextAction } from "@/components/order-next-action";
 import { dashboardPeriodHref, dashboardQueue, orderEditHref, orderListHref, type QueueTab } from "@/lib/order-navigation";
 import { LinkProgress } from "@/components/list-feedback";
@@ -229,7 +230,7 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                           ) : null}
                         </td>
                         <td data-label="应收尾款" className="px-4 py-2.5 font-semibold text-rose-700 whitespace-nowrap tabular-nums">
-                          {formatRmb(balance.balanceRmb)}
+                          {balance.dueLabel ?? formatRmb(balance.balanceRmb)}
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap">
                           {balance.isShippedUnpaid ? (
@@ -315,13 +316,14 @@ export function DashboardActionQueue({ data }: { data: DashboardData }) {
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         {balance.isPendingBalance ? (
-                          <Badge tone="warning">待收 {formatRmb(balance.balanceRmb)}</Badge>
+                          <Badge tone="warning">待收 {balance.dueLabel ?? formatRmb(balance.balanceRmb)}</Badge>
                         ) : (
                           <Badge tone="success">已结清</Badge>
                         )}
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <ShippingStatusBadge value={order.shipping_status} />
+                        {order.fulfillment_mode==="production" && <div className="text-xs text-blue-800">{order.production_stage || "待排产"} · {deliveryLabel(order)}</div>}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">

@@ -1,3 +1,4 @@
+import { entries, type Sample } from "./samples";
 import type { CustomerFollowup, CustomerSample, Order, OrderPayment } from "./types";
 import type { TradeDocument } from "./trade-documents/model";
 import { DOCUMENT_TYPES } from "./trade-documents/model";
@@ -97,7 +98,7 @@ export function buildCustomerActivityTimeline(input: {
   documents: TradeDocument[];
   orders: Order[];
   payments: OrderPayment[];
-  samples: CustomerSample[];
+  samples: (CustomerSample & Partial<Pick<Sample,"credits"|"revisions">>)[];
 }): CustomerTimelineEvent[] {
   const events: CustomerTimelineEvent[] = [];
   const orderNoById = new Map(input.orders.map((o) => [o.id, o.order_no]));
@@ -298,6 +299,16 @@ export function buildCustomerActivityTimeline(input: {
 
   // 7. Samples / OEM prototyping
   for (const sp of input.samples) {
+    for (const r of sp.revisions ?? []) {
+      const date=isoDatePart(r.shipped_date || r.completed_date || sp.created_at);
+      events.push({id:"rev-"+r.id,category:"sample",date,sortKey:toSortKey(date,sp.created_at,"7"),
+        title:sp.sku_summary+" · V"+r.revision_no+" · "+r.status,body:[r.changes_summary,r.customer_feedback,r.confirmed_evidence].filter(Boolean).join(" · "),badges:[]});
+    }
+    for (const e of sp.credits ?? []) {
+      const date=isoDatePart(e.created_at);
+      events.push({id:"fee-"+e.id,category:"sample",date,sortKey:toSortKey(date,e.created_at,"7"),
+        title:sp.sku_summary+" · "+entries[e.entry_type]+" "+formatRmb(e.amount_rmb),body:e.order_no,badges:[]});
+    }
     const eventDate = isoDatePart(sp.shipped_date) || isoDatePart(sp.created_at);
     const logistics = [sp.courier, sp.tracking_no].filter(Boolean).join(" · ");
     const feeText = Number(sp.sample_fee_rmb) > 0 ? `样费 ${formatRmb(Number(sp.sample_fee_rmb))}（${sp.fee_status}）` : sp.fee_status;

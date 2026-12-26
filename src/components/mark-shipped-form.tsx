@@ -9,13 +9,13 @@ import { BusinessDialog } from "@/components/business-dialog";
 import { Button, inputClassName, textareaClassName } from "@/components/ui";
 import { todayString } from "@/lib/csv";
 import { formatNumber, formatRmb } from "@/lib/format";
-import { roundRmb } from "@/lib/payment";
 import { uploadOrderAttachment } from "@/lib/order-attachment-upload";
 import type { Order } from "@/lib/types";
 import { SHIPPING_METHODS } from "@/lib/shipping";
 
 type MarkShippedFormProps = {
   orderId: string;
+  expected: string;
   initialShipping: Pick<Order, "shipping_method" | "shipping_company" | "tracking_no" | "shipping_date" | "shipping_remark">;
   returnTo?: string;
   triggerClassName?: string;
@@ -24,13 +24,12 @@ type MarkShippedFormProps = {
   country?: string | null;
   quantity?: number | null;
   salesAmountRmb?: number | null;
-  paymentStatus?: string | null;
-  depositAmountRmb?: number | null;
-  balanceRmb?: number;
+  balanceRmb: number;
 };
 
 export function MarkShippedForm({
   orderId,
+  expected,
   initialShipping,
   returnTo = "/orders?pendingShipping=1",
   triggerClassName = "",
@@ -39,8 +38,6 @@ export function MarkShippedForm({
   country,
   quantity,
   salesAmountRmb,
-  paymentStatus,
-  depositAmountRmb,
   balanceRmb,
 }: MarkShippedFormProps) {
   const [open, setOpen] = useState(false);
@@ -56,11 +53,7 @@ export function MarkShippedForm({
   const [waybillId, setWaybillId] = useState("");
   const titleId = useId();
   const action = markOrderShipped.bind(null, orderId);
-  const unpaidBalanceRmb =
-    balanceRmb ?? (paymentStatus === "定金"
-      ? Math.max(0, roundRmb(Number(salesAmountRmb ?? 0) - Number(depositAmountRmb ?? 0)))
-      : 0);
-  const isUnpaidBalance = unpaidBalanceRmb > 0;
+  const isUnpaidBalance = balanceRmb > 0;
 
   useEffect(() => {
     if (!open || ocrConfigured !== null) return;
@@ -152,7 +145,7 @@ export function MarkShippedForm({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
-                    尾款未结清（尚欠 {formatRmb(unpaidBalanceRmb)}）
+                    尾款未结清（尚欠 {formatRmb(balanceRmb)}）
                   </span>
                   <Link
                     href={`/orders/${orderId}/edit`}
@@ -201,6 +194,8 @@ export function MarkShippedForm({
             </div>
 
             <form action={action} onSubmit={() => rememberOrderRows(orderId)} className="mt-4 space-y-4">
+              <input type="hidden" name="expected" value={expected}/>
+              <input type="hidden" name="attachment_id" value={waybillId}/>
               <input type="hidden" name="return_to" value={returnTo} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <div className="min-w-0">

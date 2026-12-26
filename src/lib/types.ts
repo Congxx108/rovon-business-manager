@@ -1,6 +1,10 @@
 import type { CatalogLine } from "@/lib/catalog/sales-selection";
 
 export type Order = {
+  cost_status?: "未填" | "估算" | "已核实";
+  direct_shipping_cost_rmb?: number | null;
+  extra_processing_cost_rmb?: number | null;
+  other_direct_cost_rmb?: number | null;
   id: string;
   order_no: string;
   legacy_order_no?: string | null;
@@ -19,8 +23,25 @@ export type Order = {
   order_status: string;
   payment_status: string;
   deposit_amount_rmb: number;
+  contract_currency?: string | null;
+  contract_amount?: number | null;
+  contract_due?: number | null;
   payments_tracked?: boolean;
   received_amount_rmb?: number | null;
+  sample_credit_applied_rmb?: number;
+  promised_delivery_date?: string | null;
+  original_promised_date?: string | null;
+  delivery_milestone?: string;
+  actual_delivered_date?: string | null;
+  legacy_partial_needs_reconcile?: boolean;
+  partial_ready?: boolean;
+  production_stage?: string | null;
+  fulfillment_mode?: string;
+  customization_notes?: string | null;
+  sample_confirmation?: string | null;
+  source_sample_id?: string | null;
+  source_sample_revision?: number | null;
+  owner_email?: string | null;
   waived_amount_rmb?: number | null;
   payment_currency: string | null;
   rmb_payment_method: string | null;
@@ -38,6 +59,12 @@ export type Order = {
 };
 
 export type OrderItem = {
+  unit_cost_rmb?: number | null;
+  supply_mode?: "spot" | "in_house" | "outsourced";
+  color_breakdown?: string | null;
+  item_customization?: string | null;
+  ready_qty?: number | null;
+  shipped_qty?: number;
   id: string;
   order_id: string;
   product_line: string;
@@ -54,6 +81,7 @@ export type OrderItem = {
 };
 
 export type OrderPayment = {
+  contract_applied?: number | null;
   id: string;
   order_id: string;
   payment_date: string;
