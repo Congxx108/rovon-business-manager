@@ -12,10 +12,17 @@ export const fulfillmentEnabled = cache(async () => {
   return !error;
 });
 
-export async function readSamples(customer?: string, id?: string, page = 0, tab = "全部") {
-  let query = getSupabaseAdminClient().from("sample_workspace").select("*", { count: "exact" });
-  if (customer) query = query.eq("customer_id", customer);
-  if (id) query = query.eq("id", id);
+export const SAMPLE_TABS = ["全部", "进行中", "待寄出", "寄出待反馈", "需修改", "待收样费", "可抵扣余额"] as const;
+export type SampleTab = (typeof SAMPLE_TABS)[number];
+
+function escapeLike(value: string) {
+  return value.replace(/[%_\\]/g, (m) => `\\${m}`);
+}
+
+function createSampleQuery(tab: string, headOnly: boolean) {
+  let query = headOnly
+    ? getSupabaseAdminClient().from("sample_workspace").select("id", { count: "exact", head: true })
+    : getSupabaseAdminClient().from("sample_workspace").select("*", { count: "exact" });
   switch (tab) {
     case "进行中":
       query = query.in("status", ["准备中", "已寄出", "客户已收", "需修改"]);
@@ -36,6 +43,20 @@ export async function readSamples(customer?: string, id?: string, page = 0, tab 
       query = query.gt("available", 0);
       break;
   }
+  return query;
+}
+
+export async function readSamples(customer?: string, id?: string, page = 0, tab = "全部", search = "") {
+  let query = createSampleQuery(tab, false);
+  if (customer) query = query.eq("customer_id", customer);
+  if (id) query = query.eq("id", id);
+  const trimmed = search.trim();
+  if (trimmed) {
+    const quoted = `"%${escapeLike(trimmed).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}%"`;
+    query = query.or(
+      `sample_no.ilike.${quoted},customer_name.ilike.${quoted},country.ilike.${quoted},sku_summary.ilike.${quoted},owner_email.ilike.${quoted}`,
+    );
+  }
   const result = await query
     .order("updated_at", { ascending: false })
     .order("id")
@@ -45,6 +66,40 @@ export async function readSamples(customer?: string, id?: string, page = 0, tab 
     throw new Error(result.error.message);
   }
   return { rows: result.data as Sample[], total: result.count ?? 0 };
+}
+
+export async function readSampleTabCounts(): Promise<Record<SampleTab, number> | null> {
+  if (!isSupabaseConfigured()) return null;
+  const results = await Promise.all(SAMPLE_TABS.map((tab) => createSampleQuery(tab, true)));
+  if (results.some((r) => r.error)) {
+    if (results.some((r) => ["PGRST205", "42P01"].includes(r.error?.code ?? ""))) return null;
+    return null;
+  }
+  return Object.fromEntries(SAMPLE_TABS.map((tab, i) => [tab, results[i].count ?? 0])) as Record<SampleTab, number>;
+}
+
+export async function getFulfillmentNavBadges(): Promise<{
+  samplePendingCount: number | null;
+  productionBlockedCount: number | null;
+}> {
+  if (!isSupabaseConfigured()) {
+    return { samplePendingCount: null, productionBlockedCount: null };
+  }
+  const db = getSupabaseAdminClient();
+  const [samplesRes, productionRes] = await Promise.all([
+    db
+      .from("sample_workspace")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["准备中", "需修改"]),
+    db
+      .from("production_board")
+      .select("order_id", { count: "exact", head: true })
+      .eq("blocked", true),
+  ]);
+  return {
+    samplePendingCount: samplesRes.error ? null : (samplesRes.count ?? 0),
+    productionBlockedCount: productionRes.error ? null : (productionRes.count ?? 0),
+  };
 }
 
 export async function confirmedSample(id: string, customer: string | undefined) {

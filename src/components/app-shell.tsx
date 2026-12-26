@@ -1,8 +1,9 @@
 import { LogOut } from "lucide-react";
-import { MobileNav, ShellLink, ShellLogout, ShellMain, SideNav } from "@/components/nav-client";
+import { MobileNav, ShellLink, ShellLogout, ShellMain, SideNav, SideSettingsEntry } from "@/components/nav-client";
 import { getCurrentUser } from "@/lib/auth";
 import { getPendingShippingCount } from "@/lib/data";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
+import { getFulfillmentNavBadges } from "@/lib/sample-server";
 
 export async function AppShell({ children, wide = false, maxWidthClassName, catalogAccess }: {
   children: React.ReactNode;
@@ -10,9 +11,10 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
   maxWidthClassName?: string;
   catalogAccess?: boolean;
 }) {
-  const [user, pendingShippingCount] = await Promise.all([
+  const [user, pendingShippingCount, fulfillmentBadges] = await Promise.all([
     getCurrentUser(),
     getPendingShippingCount(),
+    getFulfillmentNavBadges(),
   ]);
   const email = user?.email ?? "未识别账号";
   const showCatalog = catalogAccess ?? (catalogEnabled() && Boolean(user));
@@ -23,7 +25,13 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
         <ShellLink href="/dashboard" className="workspace-brand self-start">
           <Brand />
         </ShellLink>
-        <SideNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
+        <SideNav
+          showCatalog={showCatalog}
+          pendingShippingCount={pendingShippingCount}
+          samplePendingCount={fulfillmentBadges.samplePendingCount}
+          productionBlockedCount={fulfillmentBadges.productionBlockedCount}
+        />
+        <SideSettingsEntry />
         <UserPanel email={email} />
       </aside>
       <div className="md:pl-64">
@@ -35,7 +43,12 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
               退出
             </ShellLogout>
           </div>
-          <MobileNav showCatalog={showCatalog} pendingShippingCount={pendingShippingCount} />
+          <MobileNav
+            showCatalog={showCatalog}
+            pendingShippingCount={pendingShippingCount}
+            samplePendingCount={fulfillmentBadges.samplePendingCount}
+            productionBlockedCount={fulfillmentBadges.productionBlockedCount}
+          />
         </header>
         <ShellMain wide={wide} maxWidthClassName={maxWidthClassName}>{children}</ShellMain>
       </div>

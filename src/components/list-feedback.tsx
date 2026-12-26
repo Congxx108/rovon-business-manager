@@ -31,7 +31,7 @@ export function useListNavigation() {
 }
 
 export function FilterForm({ action, className, children }: {
-  action: "/orders" | "/trade-documents" | "/dashboard";
+  action: "/orders" | "/trade-documents" | "/dashboard" | "/samples" | "/production";
   className?: string;
   children: ReactNode;
 }) {

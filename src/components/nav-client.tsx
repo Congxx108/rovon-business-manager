@@ -28,6 +28,7 @@ type NavItem = {
   label: string;
   icon: LucideIcon;
   badgeCount?: number | null;
+  badgeTone?: "neutral" | "danger";
 };
 
 type NavGroup = {
@@ -37,23 +38,41 @@ type NavGroup = {
   items: NavItem[];
 };
 
+type NavBadgeCounts = {
+  pendingShippingCount?: number | null;
+  samplePendingCount?: number | null;
+  productionBlockedCount?: number | null;
+};
+
 const dashboardItem: NavItem = {
   href: "/dashboard",
   label: "工作台",
   icon: LayoutDashboard,
 };
 
-function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | null): NavGroup[] {
+const settingsItem: NavItem = {
+  href: "/settings",
+  label: "系统设置",
+  icon: Settings,
+};
+
+function buildNavGroups(showCatalog: boolean, counts: NavBadgeCounts = {}): NavGroup[] {
   const groups: NavGroup[] = [
     {
       id: "sales",
       label: "销售与履约",
       defaultOpen: true,
       items: [
-        { href: "/samples", label: "样品管理", icon: PackageCheck },
-        { href: "/production", label: "生产跟单", icon: Factory },
         { href: "/customers", label: "客户管理", icon: Users },
-        { href: "/orders", label: "订单管理", icon: ClipboardList, badgeCount: pendingShippingCount },
+        { href: "/samples", label: "样品管理", icon: PackageCheck, badgeCount: counts.samplePendingCount },
+        { href: "/orders", label: "订单管理", icon: ClipboardList, badgeCount: counts.pendingShippingCount },
+        {
+          href: "/production",
+          label: "生产跟单",
+          icon: Factory,
+          badgeCount: counts.productionBlockedCount,
+          badgeTone: "danger",
+        },
         { href: "/trade-documents", label: "外贸单据", icon: FileText },
         { href: "/trade-documents/calculator", label: "装柜估算", icon: Calculator },
       ],
@@ -73,13 +92,6 @@ function buildNavGroups(showCatalog: boolean, pendingShippingCount?: number | nu
       ],
     });
   }
-
-  groups.push({
-    id: "system",
-    label: "系统与设置",
-    defaultOpen: true,
-    items: [{ href: "/settings", label: "系统设置", icon: Settings }],
-  });
 
   return groups;
 }
@@ -181,12 +193,20 @@ function useActiveHref() {
 export function SideNav({
   showCatalog = false,
   pendingShippingCount = null,
+  samplePendingCount = null,
+  productionBlockedCount = null,
 }: {
   showCatalog?: boolean;
   pendingShippingCount?: number | null;
+  samplePendingCount?: number | null;
+  productionBlockedCount?: number | null;
 }) {
   const activeHref = useActiveHref();
-  const groups = buildNavGroups(showCatalog, pendingShippingCount);
+  const groups = buildNavGroups(showCatalog, {
+    pendingShippingCount,
+    samplePendingCount,
+    productionBlockedCount,
+  });
 
   const [manualToggle, setManualToggle] = useState<{ route: string | undefined; states: Record<string, boolean> }>({
     route: activeHref,
@@ -259,19 +279,36 @@ export function SideNav({
   );
 }
 
+export function SideSettingsEntry() {
+  const activeHref = useActiveHref();
+  return (
+    <div className="mb-2 shrink-0 border-t border-slate-100 pt-2">
+      <NavEntry item={settingsItem} active={activeHref === settingsItem.href} />
+    </div>
+  );
+}
+
 export function MobileNav({
   showCatalog = false,
   pendingShippingCount = null,
+  samplePendingCount = null,
+  productionBlockedCount = null,
 }: {
   showCatalog?: boolean;
   pendingShippingCount?: number | null;
+  samplePendingCount?: number | null;
+  productionBlockedCount?: number | null;
 }) {
   const activeHref = useActiveHref();
-  const groups = buildNavGroups(showCatalog, pendingShippingCount);
+  const groups = buildNavGroups(showCatalog, {
+    pendingShippingCount,
+    samplePendingCount,
+    productionBlockedCount,
+  });
   const businessItems = [
     dashboardItem,
     ...(groups.find((g) => g.id === "sales")?.items ?? []),
-    { href: "/settings", label: "系统设置", icon: Settings },
+    settingsItem,
   ];
   const catalogItems = groups.find((g) => g.id === "catalog")?.items ?? [];
 
@@ -330,7 +367,13 @@ function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boo
       {hasBadge ? (
         <span
           className={`tabular-nums rounded-full px-1.5 py-0.5 text-xs font-semibold leading-none ${
-            active ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600"
+            item.badgeTone === "danger"
+              ? active
+                ? "bg-rose-100 text-rose-700"
+                : "bg-rose-50 text-rose-700"
+              : active
+                ? "bg-blue-100 text-blue-800"
+                : "bg-slate-100 text-slate-600"
           }`}
         >
           {item.badgeCount}
