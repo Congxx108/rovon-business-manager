@@ -4,6 +4,7 @@ import { FilterForm } from "@/components/list-feedback";
 import { OrderAttachmentsPanel } from "@/components/order-attachments-panel";
 import { PageHeader } from "@/components/page-header";
 import { ProductionEditor, SheetActions } from "@/components/production-editor";
+import { ProductionWorkspace } from "@/components/production-workspace";
 import { StatusTabs } from "@/components/status-tabs";
 import {
   Badge,
@@ -20,6 +21,7 @@ import { deliveryLabel } from "@/lib/fulfillment";
 import { stages, type Task } from "@/lib/production/model";
 import {
   readProductionBoard,
+  readProductionClientDataset,
   readProductionTabCounts,
   type BoardLine,
   type ProductionView,
@@ -257,6 +259,51 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const page = Math.max(0, Math.floor(Number(f.page) || 0));
   const today = hongKongToday();
   const soonDate = new Date(Date.parse(today) + 3 * 86400000).toISOString().slice(0, 10);
+
+  const clientDataset = await readProductionClientDataset();
+  if (clientDataset.errorCode) {
+    return clientDataset.errorCode === "PGRST205" ? (
+      missing
+    ) : (
+      <div className="space-y-4">
+        <PageHeader title="生产跟单" description="跟踪工厂排产拆单、生产进度、缺料阻塞与客户交期" />
+        <div className="ui-panel p-6 text-sm text-rose-700">读取生产任务失败，请稍后重试。</div>
+      </div>
+    );
+  }
+
+  if (!clientDataset.truncated) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="生产跟单"
+          description="跟踪工厂排产拆单、生产进度、缺料阻塞与客户交期"
+          actions={
+            <Button href="/orders" variant="secondary">
+              前往订单安排生产
+            </Button>
+          }
+        />
+        <ProductionWorkspace
+          initialData={{
+            rows: clientDataset.rows,
+            total: clientDataset.total,
+            truncated: false,
+            today,
+            soonDate,
+          }}
+          initialFilters={{
+            view: activeView,
+            type: f.type ?? "",
+            factory: f.factory ?? "",
+            owner: f.owner ?? "",
+            stage: f.stage ?? "",
+            page,
+          }}
+        />
+      </div>
+    );
+  }
 
   const [boardRes, tabCounts] = await Promise.all([
     readProductionBoard({

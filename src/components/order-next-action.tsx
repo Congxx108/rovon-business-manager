@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { productionBlocked } from "@/lib/fulfillment";
 import { MarkShippedForm } from "@/components/mark-shipped-form";
 import { RecordPaymentForm } from "@/components/record-payment-form";
@@ -24,7 +25,7 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
     triggerClassName: "px-2.5",
   };
   const batches = "/orders/" + order.id + "/edit#shipments";
-  if (order.legacy_partial_needs_reconcile) return <a className="text-xs text-red-700" href={batches}>核对历史已发数</a>;
+  if (order.legacy_partial_needs_reconcile) return <Link prefetch={false} className="text-xs text-red-700" href={batches}>核对历史已发数</Link>;
   if (balance.isPendingBalance) {
     return (
       <RecordPaymentForm contract={balance.contract}
@@ -41,8 +42,8 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
   }
   if (!isPendingShippingStatus(order.shipping_status)) return null;
   if (order.shipping_status==="部分发货" || (productionBlocked(order) && order.partial_ready))
-    return <a className="text-xs text-blue-700" href={batches}>分批出货</a>;
-  if (productionBlocked(order)) return <a className="text-xs text-blue-700" href={"/production?order="+order.id}>跟进生产</a>;
+    return <Link prefetch={false} className="text-xs text-blue-700" href={batches}>分批出货</Link>;
+  if (productionBlocked(order)) return <Link prefetch={false} className="text-xs text-blue-700" href={"/production?order="+order.id}>跟进生产</Link>;
   return (
     <MarkShippedForm
       key={order.updated_at}

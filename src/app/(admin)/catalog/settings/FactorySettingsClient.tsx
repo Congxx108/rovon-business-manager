@@ -26,6 +26,7 @@ import {
   useBeforeUnloadGuard,
   useCatalogUser,
 } from "../catalog-client-helpers";
+import { useCatalogData } from "../CatalogDataProvider";
 
 const labelOf = (list: Array<{ key: string; zh: string }>, key: string) =>
   list.find((x) => x.key === key)?.zh || key;
@@ -59,18 +60,17 @@ function Field({
 }
 
 export function FactorySettingsClient({
-  userId,
-  directTemplateUpload,
-  initialRawSettings,
-  initialTaxonomy,
   initialFonts,
 }: {
-  userId: string;
-  directTemplateUpload: boolean;
-  initialRawSettings: any;
-  initialTaxonomy: any;
   initialFonts: any[];
 }) {
+  const {
+    userId,
+    directTemplateUpload,
+    rawSettings: initialRawSettings,
+    taxonomy: initialTaxonomy,
+    setRawSettings,
+  } = useCatalogData();
   useCatalogUser(userId);
   const initialSettings = useMemo(
     () => (initialRawSettings && initialTaxonomy ? normalizeAppearance({ ...initialRawSettings, registry: initialTaxonomy.registry }) : null),
@@ -128,6 +128,7 @@ export function FactorySettingsClient({
     try {
       const s = await catalogApi("/api/catalog/factory/settings", jsonBody("PUT", settings));
       setSettings(s);
+      setRawSettings(s);
       setSavedSettings(JSON.stringify(s));
       setSettingsConflict(false);
       clearPdf();
@@ -151,6 +152,7 @@ export function FactorySettingsClient({
     try {
       const s = await catalogApi("/api/catalog/factory/settings");
       setSettings(s);
+      setRawSettings(s);
       setSavedSettings(JSON.stringify(s));
       setSettingsConflict(false);
       setError("");
@@ -199,6 +201,7 @@ export function FactorySettingsClient({
         data = await catalogApi(endpoint, { method: "POST", body: form });
       }
       setSettings(data);
+      setRawSettings(data);
       setSavedSettings(JSON.stringify(data));
       clearPdf();
       setNotice("品类模板已保存；导出完整适配图片，不裁切。");
@@ -226,6 +229,7 @@ export function FactorySettingsClient({
         jsonBody("DELETE", { category: templateCategory, slot, updatedAt: settings.updatedAt }),
       );
       setSettings(s);
+      setRawSettings(s);
       setSavedSettings(JSON.stringify(s));
       clearPdf();
       setNotice("已清除关联；对应整页将为空白，原图片仍保留。");

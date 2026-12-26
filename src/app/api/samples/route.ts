@@ -3,6 +3,8 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { normalizeCatalogChoice } from "@/lib/catalog/sales-selection";
 import { catalogSnapshots } from "@/lib/catalog/sales-selection-server";
 import { invalidateDataTags } from "@/lib/cache-tags";
+import { hongKongToday } from "@/lib/followups";
+import { readSampleClientDataset } from "@/lib/sample-server";
 import { revalidatePath } from "next/cache";
 
 const bucket = "trade-document-files";
@@ -10,6 +12,23 @@ const bucket = "trade-document-files";
 export async function GET(request: Request) {
   if (!(await requireApiUser())) return unauthorizedApiResponse();
   const query = new URL(request.url).searchParams;
+  if (query.get("mode") === "list") {
+    try {
+      const dataset = await readSampleClientDataset();
+      if (!dataset) {
+        return Response.json({ error: "样品管理尚未启用" }, { status: 404 });
+      }
+      return Response.json(
+        { ...dataset, today: hongKongToday() },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    } catch (error) {
+      return Response.json(
+        { error: (error as Error).message || "读取样品列表失败" },
+        { status: 500, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+  }
   const client = getSupabaseAdminClient();
   const { data } = await client
     .from("sample_revisions")

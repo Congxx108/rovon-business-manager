@@ -18,14 +18,15 @@ export default async function EditTradeDocumentPage({
 }) {
   await requireUser();
   const { id } = await params;
-  const [doc, settings, orders, customers, versions] = await Promise.all([
-    readDocument(id),
+  const documentRequest = readDocument(id);
+  const [doc, settings, orders, customers, versions, convertedOrder] = await Promise.all([
+    documentRequest,
     readSettings(),
     getOrderOptions(),
     getCustomerOptions(),
     readVersions(id),
+    documentRequest.then(doc => doc.document_type === "pi" ? readConvertedPiOrder(doc.id) : null),
   ]);
-  const convertedOrder = doc.document_type === "pi" ? await readConvertedPiOrder(doc.id) : null;
   if (doc.order_id && !orders.data.some((x) => x.id === doc.order_id)) {
     const result = await getOrderById(doc.order_id);
     if (result.data) orders.data.unshift(result.data);

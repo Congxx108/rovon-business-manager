@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CostPanel } from "../../costs/panel";
 import { ShipmentPanel } from "@/components/shipment-panel";
 import { DeliveryFields } from "@/components/delivery-fields";
@@ -76,7 +77,7 @@ export default async function EditOrderPage({
       {order.fulfillment_mode==="production" && <div className="ui-panel flex flex-wrap justify-between gap-2 p-4 text-sm">
         <strong>{order.production_stage||"待排产"} · 生产合格 {orderItemsResult.data.reduce((n,i)=>n+(i.supply_mode!=="spot"?i.ready_qty??0:0),0)}
         / {orderItemsResult.data.reduce((n,i)=>n+(i.supply_mode!=="spot"?i.quantity:0),0)} 件</strong>
-        <a className="text-blue-700" href={"/production?order="+id}>安排生产 / 验货 / 生产单 →</a>
+        <Link prefetch={false} className="text-blue-700" href={"/production?order="+id}>安排生产 / 验货 / 生产单 →</Link>
       </div>}
       <OrderFormShell confirmCreditCancellation={!order.is_refund_or_cancelled && !!(order.sample_credit_applied_rmb || order.source_sample_id)} action={saveAction} initialError={error ?? null} initialCountry={order.country ?? ""}>
         <input type="hidden" name="back" value={returnTo} />

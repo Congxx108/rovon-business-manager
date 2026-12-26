@@ -1,11 +1,14 @@
 "use client";
 
+import { readQuick } from "@/components/intent";
+
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, MessageSquarePlus, Send } from "lucide-react";
 import { CustomerStageControl } from "@/components/customer-stage-control";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
+import { invalidateSwrPrefixes } from "@/components/swr-provider";
 import { WaTemplatePicker } from "@/components/wa-template-picker";
 import { Badge, Button, inputClassName, textareaClassName } from "@/components/ui";
 import { summarizeCustomerFinancialRisk } from "@/lib/crm";
@@ -70,8 +73,9 @@ export function CustomerQuickDrawer({
   const [savingFollowup, setSavingFollowup] = useState(false);
   const [followNotice, setFollowNotice] = useState("");
 
-  const reload = useCallback(async (id: string) => {
-    const res = await fetch(`/api/customers/${encodeURIComponent(id)}/quick`, { cache: "no-store" });
+  const reload = useCallback(async (id: string, usePreview = false) => {
+    const url = "/api/customers/" + encodeURIComponent(id) + "/quick";
+    const res = usePreview ? await readQuick(url) : await fetch(url, { cache: "no-store" });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || "加载客户速览失败");
     return json as QuickPayload;
@@ -80,7 +84,7 @@ export function CustomerQuickDrawer({
   useEffect(() => {
     if (!customerId) return;
     let active = true;
-    reload(customerId)
+    reload(customerId, true)
       .then((payload) => {
         if (active) setData(payload);
       })
@@ -120,6 +124,7 @@ export function CustomerQuickDrawer({
       setFollowNotice("已记录本次跟进，客户提醒已同步更新。");
       const refreshed = await reload(customerId);
       setData(refreshed);
+      void invalidateSwrPrefixes("/api/customers");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "跟进保存失败");

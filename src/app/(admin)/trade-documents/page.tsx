@@ -63,8 +63,6 @@ export default async function TradeDocumentsPage({
     size = 30;
 
   const filteredOrder = p.order && UUID.test(p.order) ? (await getOrderById(p.order)).data : null;
-  const filteredOrderDocs = filteredOrder ? await readTradeDocsForOrder(filteredOrder) : [];
-  const filteredOrderChain = filteredOrder ? buildOrderDocChain(filteredOrder.id, filteredOrderDocs) : [];
 
   let query = getSupabaseAdminClient()
     .from("trade_documents")
@@ -87,14 +85,22 @@ export default async function TradeDocumentsPage({
         `document_no.ilike.%${search}%,data->buyer->>name.ilike.%${search}%`,
       );
   }
-  const { data, error, count } = await query
-    .order("document_date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .range((page - 1) * size, page * size - 1);
+  const list = async () => {
+    const { data, error, count } = await query
+      .order("document_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range((page - 1) * size, page * size - 1);
 
-  const linkedOrders = await readLinkedOrdersForDocs(
-    (data ?? []).map((doc) => ({ id: doc.id, order_id: doc.order_id })),
-  );
+    const linkedOrders = await readLinkedOrdersForDocs(
+      (data ?? []).map((doc) => ({ id: doc.id, order_id: doc.order_id })),
+    );
+    return { data, error, count, linkedOrders };
+  };
+  const [{ data, error, count, linkedOrders }, filteredOrderDocs] = await Promise.all([
+    list(),
+    filteredOrder ? readTradeDocsForOrder(filteredOrder) : [],
+  ]);
+  const filteredOrderChain = filteredOrder ? buildOrderDocChain(filteredOrder.id, filteredOrderDocs) : [];
 
   const link = (next: number) => {
     const q = new URLSearchParams();

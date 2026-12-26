@@ -1,12 +1,4 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
-import {
-  cachedAnalyticsSettings,
-  cachedFactoryOrder,
-  cachedFactoryProducts,
-  cachedFactorySettings,
-  cachedTaxonomySettings,
-} from "@/lib/catalog/cached-reads";
 import { FactoryProductsClient } from "./FactoryProductsClient";
 
 export const dynamic = "force-dynamic";
@@ -17,25 +9,6 @@ export default async function CatalogProductsPage({
 }: {
   searchParams: Promise<{ pick?: string }>;
 }) {
-  const [user, query, products, rawSettings, taxonomy, order, analytics] = await Promise.all([
-    requireUser(),
-    searchParams,
-    cachedFactoryProducts(),
-    cachedFactorySettings(),
-    cachedTaxonomySettings(),
-    cachedFactoryOrder(),
-    cachedAnalyticsSettings(),
-  ]);
-
-  return (
-    <FactoryProductsClient
-      userId={user.id}
-      initialProducts={products}
-      initialRawSettings={rawSettings}
-      initialTaxonomy={taxonomy}
-      initialOrder={order}
-      initialPriceBands={analytics?.priceBands ?? null}
-      initialPicking={query.pick === "1"}
-    />
-  );
+  const query = await searchParams;
+  return <FactoryProductsClient initialPicking={query.pick === "1"} />;
 }

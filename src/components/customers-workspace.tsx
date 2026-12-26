@@ -1,10 +1,14 @@
 "use client";
 
+import { useQuickIntent } from "@/components/intent";
+
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import useSWR, { useSWRConfig } from "swr";
 import { ListPosition } from "@/components/list-position";
-import { ListProgress, useListNavigation } from "@/components/list-feedback";
+import { ListProgress } from "@/components/list-feedback";
+import { invalidateSwrPrefixes, preloadSwrKey } from "@/components/swr-provider";
 import {
   BookOpen,
   ExternalLink,
@@ -79,16 +83,77 @@ const stickyRightHeaderClassName =
 const stickyRightCellClassName =
   "sticky right-0 z-[1] border-l border-slate-100 bg-white px-4 py-2.5 text-right shadow-[-6px_0_12px_-12px_rgba(15,23,42,0.35)] transition-colors group-hover:bg-blue-50/40";
 
+type CustomersListPayload = {
+  customers: Customer[];
+  count: number;
+  page: number;
+  pageSize: number;
+  counts: CustomerOverviewCounts;
+  filterOptions: CustomerFilterOptions;
+  intentRadar: BuyerIntentSignal[];
+  pipelineProspects: Customer[];
+};
+
+function customersApiKeyFromHref(href: string) {
+  return "/api" + href;
+}
+
+function buildCustomersHref(filters: InitialFilters, pageNumber = 1) {
+  const params = new URLSearchParams();
+  if (filters.view === "board") params.set("view", "board");
+  if (filters.stage) params.set("stage", filters.stage);
+  if (filters.dueOnly) params.set("dueOnly", filters.dueOnly);
+  if (filters.riskOnly) params.set("riskOnly", filters.riskOnly);
+  if (filters.search?.trim()) params.set("search", filters.search.trim());
+  if (filters.followPriority) params.set("followPriority", filters.followPriority);
+  if (filters.valueLevel) params.set("valueLevel", filters.valueLevel);
+  if (filters.country) params.set("country", filters.country);
+  if (filters.pipelineStage) params.set("pipelineStage", filters.pipelineStage);
+  if (filters.leadSource) params.set("leadSource", filters.leadSource);
+  if (filters.waChannel) params.set("waChannel", filters.waChannel);
+  if (filters.tag) params.set("tag", filters.tag);
+  const activeSort = normalizeCustomerSort(filters.sort);
+  if (activeSort !== "sales_desc") params.set("sort", activeSort);
+  if (pageNumber > 1 && filters.view !== "board") params.set("page", String(pageNumber));
+  return params.size ? "/customers?" + params.toString() : "/customers";
+}
+
+function parseCustomersUrl(searchString: string): { filters: InitialFilters; page: number } {
+  const params = new URLSearchParams(searchString);
+  const requestedPage = Number(params.get("page"));
+  const recent = params.get("recent");
+  const rawSort = params.get("sort") || undefined;
+  return {
+    filters: {
+      stage: params.get("stage") || undefined,
+      dueOnly: params.get("dueOnly") || undefined,
+      riskOnly: params.get("riskOnly") || undefined,
+      search: params.get("search") || undefined,
+      followPriority: params.get("followPriority") || undefined,
+      valueLevel: params.get("valueLevel") || undefined,
+      country: params.get("country") || undefined,
+      pipelineStage: params.get("pipelineStage") || undefined,
+      leadSource: params.get("leadSource") || undefined,
+      waChannel: params.get("waChannel") || undefined,
+      tag: params.get("tag") || undefined,
+      sort: recent === "1" && !rawSort ? "last_follow_desc" : rawSort,
+      view: params.get("view") === "board" ? "board" : "list",
+    },
+    page: Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, 100000) : 1,
+  };
+}
+
 export function CustomersWorkspace({
   allCustomers,
-  filterOptions,
-  intentRadar,
-  pipelineProspects,
-  counts,
-  page,
-  total,
+  filterOptions: initialFilterOptions,
+  intentRadar: initialIntentRadar,
+  pipelineProspects: initialPipelineProspects,
+  counts: initialCounts,
+  page: initialPage,
+  total: initialTotal,
   pageSize,
   initialFilters,
+  refreshToken = "",
 }: {
   allCustomers: Customer[];
   filterOptions: CustomerFilterOptions;
@@ -99,15 +164,44 @@ export function CustomersWorkspace({
   total: number;
   pageSize: number;
   initialFilters: InitialFilters;
+  refreshToken?: string;
 }) {
+  const { mutate } = useSWRConfig();
+  const initialHref = useMemo(() => buildCustomersHref(initialFilters, initialPage), [initialFilters, initialPage]);
+  const initialApiKey = customersApiKeyFromHref(initialHref);
+  const initialPayload = useMemo<CustomersListPayload>(
+    () => ({
+      customers: allCustomers,
+      count: initialTotal,
+      page: initialPage,
+      pageSize,
+      counts: initialCounts,
+      filterOptions: initialFilterOptions,
+      intentRadar: initialIntentRadar,
+      pipelineProspects: initialPipelineProspects,
+    }),
+    [
+      allCustomers,
+      initialTotal,
+      initialPage,
+      pageSize,
+      initialCounts,
+      initialFilterOptions,
+      initialIntentRadar,
+      initialPipelineProspects,
+    ],
+  );
+
+  const [activeHref, setActiveHref] = useState<string>(initialHref);
   const [stage, setStage] = useState<string>(
     initialFilters.stage === "ordered" || initialFilters.stage === "prospect" ? initialFilters.stage : "",
   );
   const [dueOnly, setDueOnly] = useState<boolean>(initialFilters.dueOnly === "1" || initialFilters.dueOnly === "today");
+  const [dueWindow, setDueWindow] = useState<"1" | "today">(initialFilters.dueOnly === "today" ? "today" : "1");
   const [riskOnly, setRiskOnly] = useState<string>(
     initialFilters.riskOnly === "unpaid" || initialFilters.riskOnly === "shipped_unpaid" ? initialFilters.riskOnly : "",
   );
-  const viewMode = initialFilters.view === "board" ? "board" : "list";
+  const [viewMode, setViewMode] = useState<"list" | "board">(initialFilters.view === "board" ? "board" : "list");
   const [search, setSearch] = useState<string>(initialFilters.search ?? "");
   const [followPriority, setFollowPriority] = useState<string>(initialFilters.followPriority ?? "");
   const [valueLevel, setValueLevel] = useState<string>(initialFilters.valueLevel ?? "");
@@ -117,11 +211,70 @@ export function CustomersWorkspace({
   const [waChannel, setWaChannel] = useState<string>(initialFilters.waChannel ?? "");
   const [tag, setTag] = useState<string>(initialFilters.tag ?? "");
   const [sort, setSort] = useState<string>(normalizeCustomerSort(initialFilters.sort));
+  const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const secondaryFilterCount = [pipelineStage, tag, leadSource, waChannel].filter(Boolean).length;
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(secondaryFilterCount > 0);
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
-  const { navigate, prefetch, pending } = useListNavigation();
-  const visibleCustomers = allCustomers;
+
+  const lastRefreshRef = useRef(refreshToken);
+  useEffect(() => {
+    void mutate(initialApiKey, initialPayload, { revalidate: false });
+    if (lastRefreshRef.current !== refreshToken) {
+      lastRefreshRef.current = refreshToken;
+      void invalidateSwrPrefixes("/api/customers");
+    }
+  }, [initialApiKey, initialPayload, mutate, refreshToken]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseCustomersUrl(window.location.search);
+      const f = parsed.filters;
+      setStage(f.stage === "ordered" || f.stage === "prospect" ? f.stage : "");
+      setDueOnly(f.dueOnly === "1" || f.dueOnly === "today");
+      setDueWindow(f.dueOnly === "today" ? "today" : "1");
+      setRiskOnly(f.riskOnly === "unpaid" || f.riskOnly === "shipped_unpaid" ? f.riskOnly : "");
+      setViewMode(f.view === "board" ? "board" : "list");
+      setSearch(f.search ?? "");
+      setFollowPriority(f.followPriority ?? "");
+      setValueLevel(f.valueLevel ?? "");
+      setCountry(f.country ?? "");
+      setPipelineStage(f.pipelineStage ?? "");
+      setLeadSource(f.leadSource ?? "");
+      setWaChannel(f.waChannel ?? "");
+      setTag(f.tag ?? "");
+      setSort(normalizeCustomerSort(f.sort));
+      setCurrentPage(parsed.page);
+      setActiveHref(buildCustomersHref(f, parsed.page));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const apiKey = customersApiKeyFromHref(activeHref);
+  const isInitialKey = apiKey === initialApiKey;
+  const { data: swrData, isValidating } = useSWR<CustomersListPayload>(apiKey, {
+    fallbackData: isInitialKey ? initialPayload : undefined,
+    revalidateOnMount: !isInitialKey,
+    keepPreviousData: true,
+  });
+
+  const payload = swrData ?? initialPayload;
+  const visibleCustomers = payload.customers;
+  const filterOptions = payload.filterOptions;
+  const intentRadar = payload.intentRadar;
+  const pipelineProspects = payload.pipelineProspects;
+  const counts = payload.counts;
+  const page = currentPage;
+  const total = payload.count;
+  const pending = isValidating;
+
+  function navigate(href: string, targetPage = 1) {
+    setActiveHref(href);
+    setCurrentPage(targetPage);
+    if (typeof window !== "undefined" && window.location.pathname + window.location.search !== href) {
+      window.history.pushState(null, "", href);
+    }
+  }
   const hasFilters = Boolean(
     search.trim() ||
       followPriority ||
@@ -177,7 +330,7 @@ export function CustomersWorkspace({
     const params = new URLSearchParams();
     if (next.view === "board") params.set("view", "board");
     if (next.stage) params.set("stage", next.stage);
-    if (next.dueOnly) params.set("dueOnly", next.dueWindow ?? (initialFilters.dueOnly === "today" ? "today" : "1"));
+    if (next.dueOnly) params.set("dueOnly", next.dueWindow ?? dueWindow);
     if (next.riskOnly) params.set("riskOnly", next.riskOnly);
     if (next.search.trim()) params.set("search", next.search.trim());
     if (next.followPriority) params.set("followPriority", next.followPriority);
@@ -217,14 +370,22 @@ export function CustomersWorkspace({
   }
 
   function selectQuickTab(nextStage: string, nextDueOnly: boolean, nextRiskOnly = "") {
+    setViewMode("list");
     setStage(nextStage);
     setDueOnly(nextDueOnly);
     setRiskOnly(nextRiskOnly);
-    navigate(quickTabHref(nextStage, nextDueOnly, nextRiskOnly));
+    if (nextRiskOnly) setSort("unpaid_desc");
+    navigate(quickTabHref(nextStage, nextDueOnly, nextRiskOnly), 1);
   }
 
   function switchView(nextView: "list" | "board") {
-    navigate(viewHref(nextView));
+    setViewMode(nextView);
+    if (nextView === "board") {
+      setStage("");
+      setDueOnly(false);
+      setRiskOnly("");
+    }
+    navigate(viewHref(nextView), 1);
   }
 
   function resetFilters() {
@@ -289,8 +450,8 @@ export function CustomersWorkspace({
     { key: "prospect", label: "意向未成单", count: counts.prospect, href: quickTabHref("prospect", false), onClick: () => selectQuickTab("prospect", false) },
     {
       key: "due",
-      label: initialFilters.dueOnly === "today" ? "今日及逾期" : "7 天内及逾期",
-      count: initialFilters.dueOnly === "today" ? total : counts.due,
+      label: dueWindow === "today" ? "今日及逾期" : "7 天内及逾期",
+      count: dueWindow === "today" && dueOnly ? total : counts.due,
       href: quickTabHref("", true),
       tone: "warning",
       onClick: () => selectQuickTab("", true),
@@ -340,8 +501,8 @@ export function CustomersWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onMouseEnter={() => prefetch(tab.href)}
-                onFocus={() => prefetch(tab.href)}
+                onMouseEnter={() => preloadSwrKey(customersApiKeyFromHref(tab.href))}
+                onFocus={() => preloadSwrKey(customersApiKeyFromHref(tab.href))}
                 onClick={tab.onClick}
                 className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
                   isActive
@@ -361,7 +522,8 @@ export function CustomersWorkspace({
         <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
           <button
             type="button"
-            onMouseEnter={() => prefetch(viewHref("list"))}
+            onMouseEnter={() => preloadSwrKey(customersApiKeyFromHref(viewHref("list")))}
+            onFocus={() => preloadSwrKey(customersApiKeyFromHref(viewHref("list")))}
             onClick={() => switchView("list")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
               viewMode === "list"
@@ -374,7 +536,8 @@ export function CustomersWorkspace({
           </button>
           <button
             type="button"
-            onMouseEnter={() => prefetch(viewHref("board"))}
+            onMouseEnter={() => preloadSwrKey(customersApiKeyFromHref(viewHref("board")))}
+            onFocus={() => preloadSwrKey(customersApiKeyFromHref(viewHref("board")))}
             onClick={() => switchView("board")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
               viewMode === "board"
@@ -396,16 +559,17 @@ export function CustomersWorkspace({
       {dueOnly && viewMode === "list" && (
         <div className="mb-3 flex flex-wrap gap-3 text-sm text-slate-600">
           <span>当前匹配 {total} 位</span>
-          <Link
-            href={filterUrl(
-              currentFilterState({
-                dueWindow: initialFilters.dueOnly === "today" ? "1" : "today",
-              }),
-            )}
-            className="text-blue-700 hover:underline"
+          <button
+            type="button"
+            onClick={() => {
+              const nextWindow: "1" | "today" = dueWindow === "today" ? "1" : "today";
+              setDueWindow(nextWindow);
+              navigate(filterUrl(currentFilterState({ dueWindow: nextWindow })), 1);
+            }}
+            className="cursor-pointer text-blue-700 hover:underline"
           >
-            {initialFilters.dueOnly === "today" ? "同时查看未来 7 天" : "只看今日及逾期"}
-          </Link>
+            {dueWindow === "today" ? "同时查看未来 7 天" : "只看今日及逾期"}
+          </button>
         </div>
       )}
 
@@ -831,16 +995,18 @@ export function CustomersWorkspace({
               <div className="flex gap-2">
                 {page > 1 && (
                   <Button
-                    href={filterUrl(currentFilterState(), page - 1)}
+                    type="button"
                     variant="secondary"
+                    onClick={() => navigate(filterUrl(currentFilterState(), page - 1), page - 1)}
                   >
                     上一页
                   </Button>
                 )}
                 {page * pageSize < total && (
                   <Button
-                    href={filterUrl(currentFilterState(), page + 1)}
+                    type="button"
                     variant="secondary"
+                    onClick={() => navigate(filterUrl(currentFilterState(), page + 1), page + 1)}
                   >
                     下一页
                   </Button>
@@ -873,6 +1039,7 @@ function CustomerRowActions({
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<{ top: number; right: number; above: boolean } | null>(null);
+  const quickIntent = useQuickIntent();
   const waHref = whatsAppHrefFromContact(customer.contact);
 
   useEffect(() => {
@@ -916,6 +1083,7 @@ function CustomerRowActions({
     <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
       <button
         type="button"
+        {...quickIntent("/api/customers/" + encodeURIComponent(customer.id) + "/quick")}
         onClick={() => onQuickView(customer.id, customer.name)}
         className="inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
       >

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { money, type MonthRow, type StyleRow } from "@/lib/order-costs";
 import type { ReactNode } from "react";
 
@@ -75,9 +76,9 @@ export function CostReport({
         {months.map((m) => (
           <tr key={m.month} className={m.month === selected ? "bg-blue-50" : "bg-white"}>
             <td>
-              <a href={"?month=" + m.month} className="font-semibold text-blue-700 hover:underline">
+              <Link prefetch={false} href={"?month=" + m.month} className="font-semibold text-blue-700 hover:underline">
                 {m.month}
-              </a>
+              </Link>
             </td>
             <td>{money(m.sales)}</td>
             <td>

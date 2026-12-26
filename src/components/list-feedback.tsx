@@ -2,7 +2,7 @@
 
 import { useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useTransition, type ReactNode } from "react";
+import { useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 export function ListProgress({ pending }: { pending: boolean }) {
@@ -24,19 +24,10 @@ export function LinkProgress() {
 export function useListNavigation() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const prefetched = useRef<Set<string>>(new Set());
   function navigate(href: string) {
     startTransition(() => router.push(href, { scroll: false }));
   }
-  const prefetch = useCallback(
-    (href: string) => {
-      if (prefetched.current.has(href)) return;
-      prefetched.current.add(href);
-      router.prefetch(href);
-    },
-    [router],
-  );
-  return { navigate, prefetch, pending };
+  return { navigate, pending };
 }
 
 export function FilterForm({ action, className, children }: {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { deliveryLabel, milestones } from "@/lib/fulfillment";
 import type { Order } from "@/lib/types";
 import { inputClassName } from "./ui";
@@ -74,9 +75,9 @@ export function DeliveryFields({ order = {} }: { order?: Partial<Order> }) {
           <>
             <input type="hidden" name="source_sample_id" value={order.source_sample_id} />
             <input type="hidden" name="source_sample_revision" value={order.source_sample_revision ?? ""} />
-            <a className="text-blue-700" href={"/samples?id=" + order.source_sample_id}>
+            <Link prefetch={false} className="text-blue-700" href={"/samples?id=" + order.source_sample_id}>
               查看确认样 V{order.source_sample_revision}
-            </a>
+            </Link>
           </>
         )}
       </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouteIntent } from "@/components/intent";
+
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
@@ -349,6 +351,7 @@ function PendingNavigation() {
 }
 
 function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boolean; mobile?: boolean }) {
+  const intent = useRouteIntent();
   const Icon = item.icon;
   const hasBadge = typeof item.badgeCount === "number" && item.badgeCount > 0;
   const linkStyle = mobile
@@ -360,7 +363,7 @@ function NavEntry({ item, active, mobile = false }: { item: NavItem; active: boo
         : "font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-950");
 
   return (
-    <Link href={item.href} onNavigate={clearListPositions} aria-current={active ? "page" : undefined} className={linkStyle}>
+    <Link {...intent(item.href)} href={item.href} onNavigate={clearListPositions} aria-current={active ? "page" : undefined} className={linkStyle}>
       <Icon className={mobile ? "size-4 shrink-0" : "size-[18px] shrink-0"} strokeWidth={1.75} aria-hidden />
       <span className={mobile ? "" : "min-w-0 flex-1 truncate"}>{item.label}</span>
       <PendingNavigation />

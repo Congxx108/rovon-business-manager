@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuickIntent, readQuick } from "@/components/intent";
+
 import { useEffect, useState } from "react";
 import { Loader2, Paperclip } from "lucide-react";
 import { SlideOverDrawer } from "@/components/slide-over-drawer";
@@ -38,12 +40,14 @@ export function OrderQuickTrigger({
   legacyOrderNo?: string | null;
   returnTo?: string;
 }) {
+  const quickIntent = useQuickIntent();
   const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
+        {...quickIntent("/api/orders/" + encodeURIComponent(orderId) + "/quick")}
         onClick={() => setOpen(true)}
         title={legacyOrderNo ? `${orderNo}（原编号：${legacyOrderNo}）· 点击速览` : `${orderNo} · 点击速览`}
         className="order-quick-trigger inline-flex min-w-0 max-w-full cursor-pointer items-center font-semibold tabular-nums"
@@ -77,7 +81,7 @@ export function OrderQuickDrawer({
   useEffect(() => {
     if (!orderId) return;
     let active = true;
-    fetch(`/api/orders/${encodeURIComponent(orderId)}/quick`, { cache: "no-store" })
+    readQuick(`/api/orders/${encodeURIComponent(orderId)}/quick`)
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || "加载订单速览失败");

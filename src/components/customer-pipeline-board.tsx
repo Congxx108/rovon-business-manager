@@ -1,8 +1,11 @@
 "use client";
 
+import { useQuickIntent } from "@/components/intent";
+
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { invalidateSwrPrefixes } from "@/components/swr-provider";
 import { ArrowRight, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui";
 import {
@@ -25,6 +28,7 @@ export function CustomerPipelineBoard({
   onQuickView: (id: string, name: string) => void;
   onSelectOrderedTab: () => void;
 }) {
+  const quickIntent = useQuickIntent();
   const router = useRouter();
   const [stageOverrides, setStageOverrides] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -42,6 +46,7 @@ export function CustomerPipelineBoard({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "更新商机阶段失败");
+      void invalidateSwrPrefixes("/api/customers");
       router.refresh();
     } catch (err) {
       setStageOverrides((prev) => {
@@ -123,6 +128,7 @@ export function CustomerPipelineBoard({
                         <div className="flex items-start justify-between gap-1.5">
                           <button
                             type="button"
+                            {...quickIntent("/api/customers/" + encodeURIComponent(c.id) + "/quick")}
                             onClick={() => onQuickView(c.id, c.name)}
                             className="min-w-0 cursor-pointer truncate text-left font-semibold text-slate-950 hover:text-blue-700 hover:underline"
                             title={c.name}

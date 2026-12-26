@@ -56,7 +56,7 @@ import { CatalogVisualPicker } from "../CatalogVisualPicker";
 import {
   defaultPickerFilters,
   matchesPickerSearch,
-  runPickerFilter,
+  usePickerFilter,
   type PickerFilterState,
   type PickerViewMode,
 } from "../catalog-picker-utils";
@@ -1358,17 +1358,13 @@ export function CatalogComposerWorkspace({
   const currentIdSet = useMemo(() => new Set(preview.displayable.map((p) => p.id)), [preview.displayable]);
   const manualIdSet = useMemo(() => new Set(manualIds), [manualIds]);
 
-  const manualPickerResult = useMemo(
-    () =>
-      runPickerFilter(allEligibleProducts, manualPickerFilters, {
-        registry,
-        priceBands: catalogSource?.priceBands ?? null,
-        selectedSet: manualIdSet,
-        catalogSource,
-        ignoreStatus: true,
-      }),
-    [allEligibleProducts, manualPickerFilters, registry, catalogSource, manualIdSet],
-  );
+  const manualPickerResult = usePickerFilter(allEligibleProducts, manualPickerFilters, {
+    registry,
+    priceBands: catalogSource?.priceBands ?? null,
+    selectedSet: manualIdSet,
+    catalogSource,
+    ignoreStatus: true,
+  });
 
   const pickerCandidates = useMemo(() => {
     if (!pickerOpen) return [];

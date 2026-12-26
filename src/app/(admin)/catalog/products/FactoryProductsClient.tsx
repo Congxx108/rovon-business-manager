@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui";
 import { flashRow } from "@/components/list-position";
 import { useRouter } from "next/navigation";
 import { Download, Loader2, Package, Pencil, Plus, Tag, Trash2, X } from "lucide-react";
-import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import {
   collectCatalogTags,
   FACTORY_GENDERS,
@@ -29,7 +28,7 @@ import { CatalogFilterBar } from "../CatalogFilterBar";
 import { CatalogVisualPicker } from "../CatalogVisualPicker";
 import {
   defaultPickerFilters,
-  runPickerFilter,
+  usePickerFilter,
   type PickerFilterState,
   type PickerViewMode,
 } from "../catalog-picker-utils";
@@ -45,6 +44,7 @@ import {
   useFactoryProductEditor,
   useFactorySelectionStorage,
 } from "../catalog-client-helpers";
+import { useCatalogData } from "../CatalogDataProvider";
 
 const labelOf = (list: Array<{ key: string; zh: string }>, key: string) =>
   list.find((x) => x.key === key)?.zh || key;
@@ -78,31 +78,21 @@ function PriceCell({ p, rate, search, registry }: { p: any; rate: number; search
 }
 
 export function FactoryProductsClient({
-  userId,
-  initialProducts,
-  initialRawSettings,
-  initialTaxonomy,
-  initialOrder,
-  initialPriceBands = null,
   initialPicking = false,
 }: {
-  userId: string;
-  initialProducts: any[];
-  initialRawSettings: any;
-  initialTaxonomy: any;
-  initialOrder: any;
-  initialPriceBands?: any;
   initialPicking?: boolean;
 }) {
+  const {
+    userId,
+    products,
+    settings,
+    order: orderConfig,
+    analytics,
+    setProducts,
+  } = useCatalogData();
+  const initialPriceBands = analytics?.priceBands ?? null;
   useCatalogUser(userId);
   const router = useRouter();
-  const initialSettings = useMemo(
-    () => (initialRawSettings && initialTaxonomy ? normalizeAppearance({ ...initialRawSettings, registry: initialTaxonomy.registry }) : null),
-    [initialRawSettings, initialTaxonomy],
-  );
-  const [products, setProducts] = useState<any[]>(initialProducts);
-  const [settings] = useState<any>(initialSettings);
-  const [orderConfig] = useState<any>(initialOrder);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   useEffect(() => {
@@ -167,16 +157,12 @@ export function FactoryProductsClient({
   const factoryProducts = useMemo(() => products.filter(isFactoryProduct), [products]);
   const availableTags = useMemo(() => collectCatalogTags(factoryProducts), [factoryProducts]);
 
-  const filterResult = useMemo(
-    () =>
-      runPickerFilter(factoryProducts, filters, {
-        registry,
-        priceBands: initialPriceBands,
-        selectedSet: libraryPicking ? exportSet : undefined,
-        catalogSource,
-      }),
-    [factoryProducts, filters, registry, initialPriceBands, libraryPicking, exportSet, catalogSource],
-  );
+  const filterResult = usePickerFilter(factoryProducts, filters, {
+    registry,
+    priceBands: initialPriceBands,
+    selectedSet: libraryPicking ? exportSet : undefined,
+    catalogSource,
+  });
   const visible = filterResult.items;
 
   const pickerCurrencyPlan = useMemo(() => {

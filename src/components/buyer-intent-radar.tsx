@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuickIntent } from "@/components/intent";
+
 import Link from "next/link";
 import { Flame, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui";
@@ -20,6 +22,7 @@ export function BuyerIntentRadar({
   onQuickView?: (customerId: string, customerName: string) => void;
   compact?: boolean;
 }) {
+  const quickIntent = useQuickIntent();
   if (!signals.length) return null;
 
   return (
@@ -59,6 +62,7 @@ export function BuyerIntentRadar({
                     {onQuickView ? (
                       <button
                         type="button"
+                        {...quickIntent("/api/customers/" + encodeURIComponent(sig.customerId) + "/quick")}
                         onClick={() => onQuickView(sig.customerId, sig.customerName)}
                         className="block max-w-full cursor-pointer truncate text-left font-semibold text-slate-950 hover:text-blue-700 hover:underline"
                         title={sig.customerName}
@@ -107,6 +111,7 @@ export function BuyerIntentRadar({
                 {onQuickView ? (
                   <button
                     type="button"
+                    {...quickIntent("/api/customers/" + encodeURIComponent(sig.customerId) + "/quick")}
                     onClick={() => onQuickView(sig.customerId, sig.customerName)}
                     className="cursor-pointer font-semibold text-blue-700 hover:underline"
                   >

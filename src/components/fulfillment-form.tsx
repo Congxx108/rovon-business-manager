@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { invalidateSwrPrefixes } from "./swr-provider";
 import { Button, inputClassName } from "./ui";
 
 const endpoints = {
@@ -53,6 +54,7 @@ export function MutationForm({
           delete form.dataset.requestId;
           setSaved(true);
           if (action !== "save" && action !== "production") form.reset();
+          void invalidateSwrPrefixes("/api/samples", "/api/production", "/api/orders", "/api/customers");
           done?.(result.id);
           router.refresh();
         } catch (e) {

@@ -1,8 +1,10 @@
 "use client";
 
+import { useRouteIntent } from "@/components/intent";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { ListProgress } from "@/components/list-feedback";
 
 export type StatusTabItem = {
@@ -41,42 +43,51 @@ export function StatusTabs({
   activeKey,
   items,
   className = "",
+  pending: externalPending = false,
+  onSelect,
+  onHover,
 }: {
   label: string;
   activeKey: string;
   items: StatusTabItem[];
   className?: string;
+  pending?: boolean;
+  onSelect?: (key: string, href: string) => void;
+  onHover?: (href: string, key: string) => void;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [routePending, startTransition] = useTransition();
   const [optimisticKey, setOptimisticKey] = useState<string | null>(null);
-  const prefetched = useRef<Set<string>>(new Set());
+  const intent = useRouteIntent();
 
-  const currentKey = pending && optimisticKey !== null ? optimisticKey : activeKey;
-
-  function warm(href: string) {
-    if (prefetched.current.has(href)) return;
-    prefetched.current.add(href);
-    router.prefetch(href);
-  }
+  const isPending = onSelect ? externalPending : routePending;
+  const currentKey = !onSelect && routePending && optimisticKey !== null ? optimisticKey : activeKey;
 
   return (
     <div
       className={`order-status-links flex flex-wrap items-center gap-2 ${className}`.trim()}
       role="navigation"
       aria-label={label}
-      aria-busy={pending}
+      aria-busy={isPending}
     >
-      <ListProgress pending={pending} />
+      <ListProgress pending={isPending} />
       {items.map((tab) => {
         const isActive = currentKey === tab.key;
+        const hoverHandlers = onSelect
+          ? onHover
+            ? {
+                onMouseEnter: () => onHover(tab.href, tab.key),
+                onFocus: () => onHover(tab.href, tab.key),
+              }
+            : {}
+          : intent(tab.href);
         return (
           <Link
             key={tab.key}
             href={tab.href}
+            prefetch={false}
             aria-current={isActive ? "page" : undefined}
-            onMouseEnter={() => warm(tab.href)}
-            onFocus={() => warm(tab.href)}
+            {...hoverHandlers}
             onClick={(event) => {
               if (
                 event.defaultPrevented ||
@@ -89,7 +100,11 @@ export function StatusTabs({
                 return;
               }
               event.preventDefault();
-              if (tab.key === activeKey && !pending) return;
+              if (onSelect) {
+                if (tab.key !== activeKey) onSelect(tab.key, tab.href);
+                return;
+              }
+              if (tab.key === activeKey && !routePending) return;
               setOptimisticKey(tab.key);
               startTransition(() => {
                 router.push(tab.href, { scroll: false });

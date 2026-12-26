@@ -2,12 +2,19 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-26 — 系统级客户端 SWR 缓存与高频切换 0ms 提速（无数据库迁移）
+
+- **全局 SWR 缓存底座 (`AppSWRProvider`)**：在 `src/app/(admin)/layout.tsx` 接入统一 SWR 配置（`keepPreviousData` + 后台静默刷新 + 按前缀精准失效），所有表单/抽屉/看板写操作完成后自动同步刷新相关内存缓存，避免脏数据。
+- **样品管理 (`/samples`) 与生产跟单 (`/production`) 0ms 本地筛选**：新增 `SamplesWorkspace` / `ProductionWorkspace` 与 `GET /api/samples?mode=list`、`GET /api/production`，活跃单量 ≤500 条时由前端 `useMemo` 即时计算状态 Tab 计数、多条件筛选、关键词检索与分页并同步浏览器 URL（超 500 条自动回退服务端分页），切换状态与筛选真正 0ms 响应。
+- **商品与获客 6 个子页签共享 `CatalogDataProvider`**：将工厂产品、尾货、品牌设置、品类材质、展厅排序与动销配置统一收敛至 `src/app/(admin)/catalog/layout.tsx` 首屏预取并通过 SWR 跨页签共享，后台静默预热画册分享/询盘数据（`/api/catalog/factory/bootstrap`），在产品库 / 尾货专区 / 在线画册与分享 / 产品结构与动销 / 品类与材质 / 品牌与模板设置之间来回切换实现零重复查库与 0ms 秒切，任一页签修改即刻全模块同步。
+- **订单管理 (`/orders`) 与客户管理 (`/customers`) SWR 筛选缓存**：新增 `GET /api/orders`、`OrdersWorkspace` 与 `GET /api/customers`，按状态 Tab、筛选条件、视图模式（列表/商机看板）与页码做 SWR 内存缓存并支持悬停预热，切回「全部」「待收尾款」「有未结尾款」「商机看板」等高频视图时先 0ms 展示缓存并后台静默刷新。
+
 ## 2026-12-26 — 侧边栏业务流重排与样品管理 / 生产跟单版面升级（无数据库迁移）
 
 - **侧边栏信息架构对齐**：将「销售与履约」调整为真实履约业务顺序（`客户管理 → 样品管理 → 订单管理 → 生产跟单 → 外贸单据 → 装柜估算`），移除单一项的「系统与设置」折叠组并将「系统设置」固定在底部用户信息区上方，同时为「样品管理」与「生产跟单」补齐待办/阻塞实时角标。
 - **「样品管理」页面重构 (`/samples`)**：移除通栏原生 `<details>` 展开条，改为 `PageHeader` 右上角主按钮 `+ 为客户新增样品` + Portal 居中实时选客弹窗；统一 7 个状态 Tab 的全站深蓝/语义色与实时数量角标；补齐多字段搜索 `FilterBar`、6 列标准表格（`flex` 缩略图、状态 `Badge`、逾承诺寄样日标红）、引导空状态与卡片内统一分页栏。
 - **「生产跟单」页面重构 (`/production`)**：补齐标准 `PageHeader` 与副标题/快捷入口；新增 6 个带实时计数的生产状态快捷 Tab（全部任务 / 待排产 / 生产中 / 阻塞/缺料 / 临期/逾期 / 已完工）；修复原筛选栏控件垂直错位并改用标准 `FilterBar` 与 `Button`；表格升级复用全站样式与 `Badge`，结构化展示款号进度与阻塞/缺料标签并优化窄屏适配。
-- **全站路由与状态 Tab 切换提速**：补齐 `/samples`、`/production`、`/catalog`、`/settings` 的 `loading.tsx` 骨架屏实现侧栏 0ms 即时切页；抽离公共 `<StatusTabs>`（订单/样品/生产共用）并补齐客户页快捷 Tab 悬停预取，点击状态 Tab 0ms 乐观高亮；样品与生产 Tab 计数合并为单次轻查询并同侧栏预警角标及 `/catalog/*` 目录读取统一接入 `unstable_cache`（支持 `samples`/`production`/`catalog` 写入精准失效）。
+- **全站路由、速览与交互提速**：补齐 `/samples`、`/production`、`/catalog`、`/settings` 的 `loading.tsx` 骨架屏实现侧栏 0ms 即时切页；抽离公共 `<StatusTabs>`（订单/样品/生产共用）并采用 100ms 悬停防抖预取、点击 0ms 乐观高亮；样品与生产 Tab 计数合并为单次轻查询并同侧栏预警角标及 `/catalog/*` 目录读取统一接入 `unstable_cache`；订单/客户速览抽屉支持悬停/按下提前请求（2 秒单次消费）；订单与外贸单据按依赖并行读取；内部跳转统一改为 `<Link prefetch={false}>` 并缩短抽屉/弹窗动画；工厂产品库与画册选款支持增量更新已选计数（附 `npm run test:picker-selection`）。
 - **文档精简收口**：清理已落地的规划文档及阶段性零散小说明，将核心规则统一收敛至根目录 4 份核心文档（`README.md`、`PROJECT_CONTEXT.md`、`AGENT.md`、`CHANGELOG.md`）及 `docs/` 核心域规范。
 
 ## 2026-12-26 — 工厂履约全链路 Phase 1–4 与外币合同结清上线

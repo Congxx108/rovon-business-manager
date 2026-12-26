@@ -5,6 +5,7 @@ import { FilterForm } from "@/components/list-feedback";
 import { PageHeader } from "@/components/page-header";
 import { SampleCreateTrigger } from "@/components/sample-create-trigger";
 import { SamplePanel } from "@/components/sample-panel";
+import { SamplesWorkspace } from "@/components/samples-workspace";
 import { StatusTabs } from "@/components/status-tabs";
 import {
   Badge,
@@ -19,7 +20,13 @@ import { factoryImageSrc } from "@/lib/catalog/catalogAssetUrl";
 import { requireUser } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
 import { formatRmb } from "@/lib/format";
-import { readSampleTabCounts, readSamples, SAMPLE_TABS, type SampleTab } from "@/lib/sample-server";
+import {
+  readSampleClientDataset,
+  readSamples,
+  readSampleTabCounts,
+  SAMPLE_TABS,
+  type SampleTab,
+} from "@/lib/sample-server";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -84,12 +91,7 @@ export default async function Samples({
   const q = rawQ.trim();
   const index = Math.max(0, Math.trunc(Number(page) || 0));
 
-  const [result, tabCounts] = await Promise.all([
-    isSupabaseConfigured() ? readSamples(undefined, id, index, id ? "全部" : tab, id ? "" : q) : null,
-    id ? Promise.resolve(null) : readSampleTabCounts(),
-  ]);
-
-  if (!result) {
+  if (!isSupabaseConfigured()) {
     return (
       <div className="space-y-4">
         <PageHeader title="样品管理" description="跟踪打样、寄送、客户确认与样费抵扣" />
@@ -99,6 +101,15 @@ export default async function Samples({
   }
 
   if (id) {
+    const result = await readSamples(undefined, id, 0, "全部", "");
+    if (!result) {
+      return (
+        <div className="space-y-4">
+          <PageHeader title="样品管理" description="跟踪打样、寄送、客户确认与样费抵扣" />
+          <div className="ui-panel p-6 text-sm text-slate-600">样品管理尚未启用，请先执行 Phase 1 数据库迁移。</div>
+        </div>
+      );
+    }
     const s = result.rows[0];
     if (!s) {
       return (
@@ -148,6 +159,47 @@ export default async function Samples({
   }
 
   const today = hongKongToday();
+  const clientDataset = await readSampleClientDataset();
+  if (!clientDataset) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="样品管理" description="跟踪打样、寄送、客户确认与样费抵扣" />
+        <div className="ui-panel p-6 text-sm text-slate-600">样品管理尚未启用，请先执行 Phase 1 数据库迁移。</div>
+      </div>
+    );
+  }
+
+  if (!clientDataset.truncated) {
+    return (
+      <div className="space-y-4">
+        <PageHeader
+          title="样品管理"
+          description="跟踪打样、寄送、客户确认与样费抵扣"
+          actions={<SampleCreateTrigger />}
+        />
+        <SamplesWorkspace
+          initialData={{ ...clientDataset, today }}
+          initialTab={tab}
+          initialQuery={q}
+          initialPage={index}
+        />
+      </div>
+    );
+  }
+
+  const [result, tabCounts] = await Promise.all([
+    readSamples(undefined, undefined, index, tab, q),
+    readSampleTabCounts(),
+  ]);
+  if (!result) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="样品管理" description="跟踪打样、寄送、客户确认与样费抵扣" />
+        <div className="ui-panel p-6 text-sm text-slate-600">样品管理尚未启用，请先执行 Phase 1 数据库迁移。</div>
+      </div>
+    );
+  }
+
   const hasFilter = Boolean(q || tab !== "全部");
   const totalPages = Math.max(1, Math.ceil(result.total / 25));
 

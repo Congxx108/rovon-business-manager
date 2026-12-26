@@ -5,22 +5,17 @@ import { useCallback, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import FactoryTaxonomy from "../FactoryTaxonomy";
 import { catalogApi, jsonBody, useBeforeUnloadGuard, useCatalogUser } from "../catalog-client-helpers";
+import { useCatalogData } from "../CatalogDataProvider";
 
-export function FactoryTaxonomyClient({
-  userId,
-  initialProducts,
-  initialRawSettings,
-  initialTaxonomy,
-}: {
-  userId: string;
-  initialProducts: any[];
-  initialRawSettings: any;
-  initialTaxonomy: any;
-}) {
+export function FactoryTaxonomyClient() {
+  const {
+    userId,
+    products,
+    rawSettings,
+    taxonomy: taxonomyConfig,
+    refreshCore,
+  } = useCatalogData();
   useCatalogUser(userId);
-  const [products, setProducts] = useState<any[]>(initialProducts);
-  const [rawSettings, setRawSettings] = useState<any>(initialRawSettings);
-  const [taxonomyConfig, setTaxonomyConfig] = useState<any>(initialTaxonomy);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -33,14 +28,7 @@ export function FactoryTaxonomyClient({
     setBusy(true);
     setError("");
     try {
-      const [p, s, t] = await Promise.all([
-        catalogApi("/api/catalog/factory/products?projection=categories"),
-        catalogApi("/api/catalog/factory/settings"),
-        catalogApi("/api/catalog/factory/taxonomy"),
-      ]);
-      setProducts(p);
-      setRawSettings(s);
-      setTaxonomyConfig(t);
+      await refreshCore();
     } catch (e) {
       setError(e instanceof Error ? e.message : "刷新分类失败");
     } finally {
@@ -56,7 +44,7 @@ export function FactoryTaxonomyClient({
         "/api/catalog/factory/taxonomy",
         jsonBody("PUT", { registry, updatedAt: taxonomyConfig?.updatedAt }),
       );
-      await refresh();
+      await refreshCore();
       setNotice("品类与材质已保存，录入、筛选、统计、订单类目及手册配置已同步。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "保存失败");

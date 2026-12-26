@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useMemo } from "react";
 import {
   isClearanceProduct,
   factoryGender,
@@ -159,6 +160,36 @@ export type PickerFilterResult = {
   priceError: string;
 };
 
+export function usePickerFilter(
+  products: any[],
+  state: PickerFilterState,
+  options: Parameters<typeof runPickerFilter>[2],
+) {
+  const { registry, priceBands, selectedSet, catalogSource, ignoreStatus } = options;
+  // Selection only changes the filtered rows when “hide selected” is enabled.
+  const excluded = state.hideSelected ? selectedSet : undefined;
+  const result = useMemo(() => runPickerFilter(products, state, {
+    registry, priceBands, selectedSet: excluded, catalogSource, ignoreStatus,
+  }), [products, state, registry, priceBands, excluded, catalogSource, ignoreStatus]);
+  return useMemo(() => {
+    if (!selectedSet?.size || state.hideSelected) return result;
+    return withPickerSelection(result, products, selectedSet);
+  }, [result, selectedSet, state.hideSelected, products]);
+}
+
+export function withPickerSelection(base: PickerFilterResult, products: any[], ids: Set<string>) {
+  const selectedByCategory = { ...base.selectedByCategory };
+  for (const product of products) {
+    if (ids.has(product.id)) countSelection(selectedByCategory, product);
+  }
+  return { ...base, selectedByCategory };
+}
+
+function countSelection(counts: Record<string, number>, product: any) {
+  const key = isClearanceProduct(product) ? "clearance" : product.category;
+  if (key in counts) counts[key] += 1;
+}
+
 export function runPickerFilter(
   products: any[],
   state: PickerFilterState,
@@ -223,10 +254,7 @@ export function runPickerFilter(
       else unlistedCount += 1;
     }
 
-    if (selectedSet?.has(p.id)) {
-      if (isClear) selectedByCategory.clearance = (selectedByCategory.clearance || 0) + 1;
-      else if (p.category in selectedByCategory) selectedByCategory[p.category] += 1;
-    }
+    if (selectedSet?.has(p.id)) countSelection(selectedByCategory, p);
   }
 
   const matchesBase = (p: any, skip: { category?: boolean; price?: boolean } = {}) => {

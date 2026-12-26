@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "./supabase/admin";
 
 export type ProductionView = "all" | "unscheduled" | "active" | "blocked" | "urgent" | "done";
+export const PRODUCTION_LOCAL_LIMIT = 500;
 
 export type BoardLine = {
   code: string;
@@ -106,6 +107,45 @@ export async function readProductionBoard(filters: ProductionBoardFilters) {
     );
   }
   return fetchProductionBoardLive(filters);
+}
+
+async function fetchProductionDatasetLive() {
+  const { data, error, count } = await getSupabaseAdminClient()
+    .from("production_board")
+    .select("*", { count: "exact" })
+    .order("promised_delivery_date", { nullsFirst: false })
+    .order("order_id")
+    .order("task_no")
+    .range(0, PRODUCTION_LOCAL_LIMIT - 1);
+  if (error) {
+    return {
+      rows: [] as ProductionBoardRow[],
+      total: 0,
+      truncated: false,
+      errorCode: error.code ?? "UNKNOWN",
+    };
+  }
+  const rows = (data ?? []) as ProductionBoardRow[];
+  const total = count ?? rows.length;
+  return {
+    rows,
+    total,
+    truncated: total > PRODUCTION_LOCAL_LIMIT,
+    errorCode: null as string | null,
+  };
+}
+
+const getCachedProductionDataset = unstable_cache(
+  async () => fetchProductionDatasetLive(),
+  ["production-client-dataset"],
+  { revalidate: 30, tags: ["production", "orders"] },
+);
+
+export async function readProductionClientDataset() {
+  if (!isSupabaseConfigured()) {
+    return { rows: [] as ProductionBoardRow[], total: 0, truncated: false, errorCode: "PGRST205" };
+  }
+  return getCachedProductionDataset().catch(() => fetchProductionDatasetLive());
 }
 
 type ProductionCountRow = {

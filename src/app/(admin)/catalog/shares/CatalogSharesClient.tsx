@@ -27,12 +27,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
 import { defaultV2Filters, isV2Filters } from "@/lib/catalog/factoryCatalog";
 import { DEFAULT_CURRENCY_SELECTION } from "@/lib/catalog/factoryCurrencies";
 import { taxonomyOf } from "@/lib/catalog/factoryTaxonomy";
 import { appendWhatsAppParam } from "@/lib/catalog/whatsappChannels";
-import { CatalogInquiriesPanel, type CatalogInquiryRecord } from "../CatalogInquiriesPanel";
+import { CatalogInquiriesPanel } from "../CatalogInquiriesPanel";
 import { ProductImagePreviewProvider } from "../ProductImage";
 import {
   catalogApi,
@@ -42,6 +41,7 @@ import {
   useCopyWaCode,
   useFactorySelectionStorage,
 } from "../catalog-client-helpers";
+import { useCatalogData, useCatalogSharesData } from "../CatalogDataProvider";
 import {
   CatalogComposerWorkspace,
   WhatsAppChannelBar,
@@ -76,22 +76,10 @@ const SHARE_STATUS_META: Record<string, { label: string; cls: string }> = {
 };
 
 export function CatalogSharesClient({
-  userId,
-  publicOrigin,
   shareCustomer,
   initialSource = "filters",
   initialBusinessLine = "factory",
-  initialProducts,
-  initialRawSettings,
-  initialTaxonomy,
-  initialOrder,
-  initialPresets,
-  initialShares,
-  initialInquiries = [],
-  initialPriceBands = null,
 }: {
-  userId: string;
-  publicOrigin: string;
   shareCustomer: {
     id: string;
     name: string;
@@ -101,32 +89,31 @@ export function CatalogSharesClient({
   } | null;
   initialSource?: "filters" | "selected";
   initialBusinessLine?: "factory" | "clearance";
-  initialProducts: any[];
-  initialRawSettings: any;
-  initialTaxonomy: any;
-  initialOrder: any;
-  initialPresets: any[];
-  initialShares: any[];
-  initialInquiries?: CatalogInquiryRecord[];
-  initialPriceBands?: any;
 }) {
+  const {
+    userId,
+    publicOrigin,
+    products,
+    settings,
+    order: orderConfig,
+    analytics,
+    setProducts,
+    setTaxonomy,
+    setOrder: setOrderConfig,
+  } = useCatalogData();
+  const {
+    presets,
+    shares,
+    inquiries,
+    loading: sharesLoading,
+    setPresets,
+    setShares,
+    setInquiries,
+  } = useCatalogSharesData();
+  const initialPriceBands = analytics?.priceBands ?? null;
+
   useCatalogUser(userId);
   const router = useRouter();
-
-  const initialSettings = useMemo(
-    () =>
-      initialRawSettings && initialTaxonomy
-        ? normalizeAppearance({ ...initialRawSettings, registry: initialTaxonomy.registry })
-        : null,
-    [initialRawSettings, initialTaxonomy],
-  );
-
-  const [products, setProducts] = useState<any[]>(initialProducts);
-  const [settings, setSettings] = useState<any>(initialSettings);
-  const [orderConfig, setOrderConfig] = useState<any>(initialOrder);
-  const [presets, setPresets] = useState<any[]>(initialPresets);
-  const [shares, setShares] = useState<any[]>(initialShares);
-  const [inquiries, setInquiries] = useState<CatalogInquiryRecord[]>(initialInquiries);
 
   const [activeTab, setActiveTab] = useState<MainTab>(() => (shareCustomer ? "customer" : "public"));
 
@@ -172,7 +159,7 @@ export function CatalogSharesClient({
   // Unified In-Page Composer State (replaces all 3 separate drawers/modals!)
   const [composer, setComposer] = useState<{ key: number; config: ComposerInitialConfig } | null>(() => {
     if (shareCustomer) {
-      const firstPreset = initialPresets[0] || null;
+      const firstPreset = presets[0] || null;
       return {
         key: 1,
         config: {
@@ -451,7 +438,7 @@ export function CatalogSharesClient({
       ]);
       setOrderConfig(order);
       setProducts(items);
-      setSettings((s: any) => ({ ...s, registry: taxonomy.registry }));
+      setTaxonomy(taxonomy);
       return order;
     } finally {
       busyRef.current = false;
@@ -465,6 +452,17 @@ export function CatalogSharesClient({
         <p role="alert" className="f-alert">
           暂时无法加载画册配置，请刷新重试。
         </p>
+      </div>
+    );
+  }
+
+  if (sharesLoading) {
+    return (
+      <div className="factory-app space-y-4">
+        <div className="f-progress" role="status">
+          <Loader2 size={16} className="animate-spin" />
+          正在载入画册与分享记录…
+        </div>
       </div>
     );
   }

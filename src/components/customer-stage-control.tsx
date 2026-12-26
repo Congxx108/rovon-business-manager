@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { invalidateSwrPrefixes } from "@/components/swr-provider";
 import { Badge, inputClassName } from "@/components/ui";
 import {
   LOST_REASONS,
@@ -55,6 +56,7 @@ export function CustomerStageControl({
       setStage(nextStage);
       setLostReason(nextStage === "暂缓/丢单" ? (nextLostReason ?? "") : "");
       onUpdated?.(nextStage, nextStage === "暂缓/丢单" ? nextLostReason : null);
+      void invalidateSwrPrefixes("/api/customers");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新失败");

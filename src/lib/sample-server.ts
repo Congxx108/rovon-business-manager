@@ -6,6 +6,7 @@ import type { Sample } from "./samples";
 
 export const SAMPLE_TABS = ["全部", "进行中", "待寄出", "寄出待反馈", "需修改", "待收样费", "可抵扣余额"] as const;
 export type SampleTab = (typeof SAMPLE_TABS)[number];
+export const SAMPLE_LOCAL_LIMIT = 500;
 
 export const fulfillmentEnabled = cache(async () => {
   if (!isSupabaseConfigured()) return false;
@@ -78,6 +79,37 @@ export async function readSamples(customer?: string, id?: string, page = 0, tab 
     return getCachedSampleListPage(tab, page).catch(() => fetchSamplesLive(undefined, undefined, page, tab, ""));
   }
   return fetchSamplesLive(customer, id, page, tab, search);
+}
+
+async function fetchSampleDatasetLive() {
+  const result = await getSupabaseAdminClient()
+    .from("sample_workspace")
+    .select("*", { count: "exact" })
+    .order("updated_at", { ascending: false })
+    .order("id")
+    .range(0, SAMPLE_LOCAL_LIMIT - 1);
+  if (result.error) {
+    if (["PGRST205", "42P01"].includes(result.error.code)) return null;
+    throw new Error(result.error.message);
+  }
+  const rows = (result.data ?? []) as Sample[];
+  const total = result.count ?? rows.length;
+  return {
+    rows,
+    total,
+    truncated: total > SAMPLE_LOCAL_LIMIT,
+  };
+}
+
+const getCachedSampleDataset = unstable_cache(
+  async () => fetchSampleDatasetLive(),
+  ["sample-client-dataset"],
+  { revalidate: 30, tags: ["samples", "customers", "orders"] },
+);
+
+export async function readSampleClientDataset() {
+  if (!isSupabaseConfigured()) return null;
+  return getCachedSampleDataset().catch(() => fetchSampleDatasetLive());
 }
 
 type SampleCountRow = {

@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
-import { normalizeAppearance } from "@/lib/catalog/factoryAppearance";
+import { isFactoryProduct } from "@/lib/catalog/factoryCatalog";
 import { taxonomyOf } from "@/lib/catalog/factoryTaxonomy";
 import FactoryAnalytics from "../FactoryAnalytics";
 import FactoryProductEditor from "../FactoryProductEditor";
@@ -14,23 +14,20 @@ import {
   useCatalogUser,
   useFactoryProductEditor,
 } from "../catalog-client-helpers";
+import { useCatalogData } from "../CatalogDataProvider";
 
-export function FactoryAnalyticsClient({
-  userId,
-  initialProducts,
-  initialRawSettings,
-  initialTaxonomy,
-  initialAnalytics,
-}: {
-  userId: string;
-  initialProducts: any[];
-  initialRawSettings: any;
-  initialTaxonomy: any;
-  initialAnalytics: any;
-}) {
+export function FactoryAnalyticsClient() {
+  const {
+    userId,
+    products: allProducts,
+    settings,
+    analytics: analyticsConfig,
+    setProducts,
+    setAnalytics: setAnalyticsConfig,
+    refreshCore,
+  } = useCatalogData();
   useCatalogUser(userId);
-  const [products, setProducts] = useState<any[]>(initialProducts);
-  const [analyticsConfig, setAnalyticsConfig] = useState<any>(initialAnalytics);
+  const products = useMemo(() => allProducts.filter(isFactoryProduct), [allProducts]);
   const [analyticsDirty, setAnalyticsDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -40,10 +37,6 @@ export function FactoryAnalyticsClient({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const settings = useMemo(
-    () => (initialRawSettings && initialTaxonomy ? normalizeAppearance({ ...initialRawSettings, registry: initialTaxonomy.registry }) : null),
-    [initialRawSettings, initialTaxonomy],
-  );
   const registry = useMemo(() => taxonomyOf(settings), [settings]);
 
   const editor = useFactoryProductEditor({
@@ -63,12 +56,7 @@ export function FactoryAnalyticsClient({
     setBusy(true);
     setError("");
     try {
-      const [p, a] = await Promise.all([
-        catalogApi("/api/catalog/factory/products"),
-        catalogApi("/api/catalog/factory/analytics-settings"),
-      ]);
-      setProducts(p);
-      setAnalyticsConfig(a);
+      await refreshCore();
       setNotice("已刷新产品结构与动销数据。");
     } catch (e) {
       setError(e instanceof Error ? e.message : "刷新失败");

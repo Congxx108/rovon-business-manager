@@ -86,7 +86,6 @@ export default async function CustomersPage({
       ) : null}
 
       <CustomersWorkspace
-        key={JSON.stringify({ ...filters, view: viewMode })}
         allCustomers={result.data}
         filterOptions={overview.data.filterOptions}
         intentRadar={radar.data}
@@ -96,6 +95,7 @@ export default async function CustomersPage({
         total={result.count}
         pageSize={pageSize}
         initialFilters={{ ...filters, view: viewMode }}
+        refreshToken={`${refreshed ?? ""}:${result.count}:${overview.data.counts.all}:${result.data[0]?.id ?? ""}`}
       />
     </>
   );

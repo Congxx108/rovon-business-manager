@@ -31,7 +31,7 @@ export function SlideOverDrawer({
     }
     dialog.dataset.closing = "true";
     const exit = dialog.animate([{ transform: getComputedStyle(dialog).transform }, { transform: "translateX(100%)" }],
-      { duration: 170, easing: "ease-in", fill: "forwards" });
+      { duration: 100, easing: "ease-in", fill: "forwards" });
     exit.onfinish = () => { if (dialog.open && ref.current === dialog) onClose(); };
   }
 
