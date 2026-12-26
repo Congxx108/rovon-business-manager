@@ -6,7 +6,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { ListProgress } from "@/components/list-feedback";
 import { ListPosition } from "@/components/list-position";
 import { OrderNextAction } from "@/components/order-next-action";
-import { OrderQuickTrigger } from "@/components/order-quick-drawer";
+import { OrderQuickDrawer, OrderQuickTrigger } from "@/components/order-quick-drawer";
 import { CopyInlineButton, OrderDocsCell, OrderRowOverflowMenu } from "@/components/order-row-controls";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { StatusTabs } from "@/components/status-tabs";
@@ -120,6 +120,7 @@ export function OrdersWorkspace({
   const [productLineInput, setProductLineInput] = useState<string>(initialQuery.productLine);
   const [monthInput, setMonthInput] = useState<string>(initialQuery.month);
   const [shippingStatusInput, setShippingStatusInput] = useState<string>(initialQuery.shippingStatus);
+  const [quickDrawer, setQuickDrawer] = useState<{ id: string; orderNo: string } | null>(null);
 
   // Sync SSR fresh payload (e.g., after payment/shipment server action redirect or router.refresh)
   const lastRefreshRef = useRef(refreshToken);
@@ -472,6 +473,7 @@ export function OrdersWorkspace({
                           orderNo={order.order_no}
                           isCancelled={cancelled}
                           legacyOrderNo={order.legacy_order_no}
+                          onOpen={(id, no) => setQuickDrawer({ id, orderNo: no })}
                         />
                         <div className="mt-0.5 text-xs text-slate-500 tabular-nums">
                           {formatDate(order.order_date)}
@@ -561,6 +563,15 @@ export function OrdersWorkspace({
                           <strong className="text-xs text-red-700">历史已发数量待核对</strong>
                         )}
                         <ShippingStatusBadge value={order.shipping_status} cancelled={cancelled} />
+                        {!cancelled && order.fulfillment_mode === "production" && order.production_stage ? (
+                          <Link
+                            prefetch={false}
+                            href={`/production?order=${order.id}`}
+                            className="inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                          >
+                            生产：{order.production_stage}
+                          </Link>
+                        ) : null}
                         {caption && (
                           <span
                             className={`text-xs tabular-nums ${
@@ -615,6 +626,7 @@ export function OrdersWorkspace({
                           orderNo={order.order_no}
                           customerId={order.customer_id}
                           docs={linkedDocs}
+                          onOpenQuickDrawer={(id, no) => setQuickDrawer({ id, orderNo: no })}
                         />
                       </div>
                     </td>
@@ -663,6 +675,15 @@ export function OrdersWorkspace({
           ) : null}
         </div>
       </div>
+
+      {quickDrawer ? (
+        <OrderQuickDrawer
+          orderId={quickDrawer.id}
+          initialOrderNo={quickDrawer.orderNo}
+          returnTo={returnTo}
+          onClose={() => setQuickDrawer(null)}
+        />
+      ) : null}
     </>
   );
 }

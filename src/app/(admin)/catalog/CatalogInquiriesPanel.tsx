@@ -437,6 +437,15 @@ export function CatalogInquiriesPanel({
                       </Link>
                     )}
 
+                    {row.customerId ? (
+                      <Link
+                        href={`/customers/${encodeURIComponent(row.customerId)}?tab=samples&fromInquiry=${encodeURIComponent(row.id)}`}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100"
+                      >
+                        转样品单
+                      </Link>
+                    ) : null}
+
                     {row.linkedPiId && (
                       <Link
                         href={`/trade-documents/new?type=pi&fromInquiry=${encodeURIComponent(row.id)}`}

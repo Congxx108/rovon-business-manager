@@ -1090,10 +1090,27 @@ export function TradeDocumentEditor({
           currentVersion={saved?.current_version ?? 0}
           data={data}
           disabled={disabled}
-          onAddLog={(entry) => {
+          onAddLog={async (entry) => {
+            if (saved?.id) {
+              try {
+                const res = await fetch(`/api/trade-documents/${saved.id}/send-log`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(entry),
+                });
+                const json = (await res.json()) as { error?: string; send_logs?: typeof data.send_logs };
+                if (!res.ok) throw new Error(json.error || "外发记录保存失败");
+                patch("send_logs", json.send_logs ?? [entry, ...(data.send_logs ?? [])].slice(0, 30));
+                setMessage("已复制摘要并直接写入外发记录（不影响单据已出具状态）。");
+                return;
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "外发记录保存失败");
+                return;
+              }
+            }
             const nextLogs = [entry, ...(data.send_logs ?? [])].slice(0, 30);
             patch("send_logs", nextLogs);
-            setMessage("已复制摘要并登记外发记录，保存单据后永久留痕。");
+            setMessage("已复制摘要并暂存外发记录，首次保存单据后永久留痕。");
           }}
           onRemoveLog={(id) => {
             patch(
@@ -1313,6 +1330,18 @@ export function TradeDocumentEditor({
                       value={data.fee}
                       onChange={(v) => patch("fee", v)}
                     />
+                    <Field
+                      label="抵扣/优惠名称（可选，如样费抵扣）"
+                      value={data.discount_label ?? ""}
+                      onChange={(v) => patch("discount_label", v)}
+                      className="lg:col-span-2"
+                    />
+                    <Field
+                      label={`抵扣/优惠金额（${data.currency}）`}
+                      type="number"
+                      value={data.discount ?? ""}
+                      onChange={(v) => patch("discount", v)}
+                    />
                   </>
                 ) : (
                   <>
@@ -1511,6 +1540,28 @@ export function TradeDocumentEditor({
             <div className="flex flex-wrap items-center gap-2">
               {saved && !locked && (
                 <>
+                  {saved.status === "draft" && saved.current_version === 0 ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={async () => {
+                        if (!window.confirm(`确认永久删除未出具的草稿 ${saved.document_no} 吗？`)) return;
+                        setError("");
+                        try {
+                          const res = await fetch(`/api/trade-documents/${saved.id}/delete`, { method: "POST" });
+                          const json = (await res.json().catch(() => ({}))) as { error?: string };
+                          if (!res.ok) throw new Error(json.error || "删除草稿失败");
+                          router.push("/trade-documents");
+                          router.refresh();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "删除草稿失败");
+                        }
+                      }}
+                      className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      删除草稿
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={disabled}

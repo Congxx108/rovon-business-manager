@@ -74,7 +74,7 @@ export function collectCatalogTags(products) {
     .map(([tag, count]) => ({ tag, count }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh-CN'));
 }
-export const emptyVariant = () => ({ name: '', l: '', h: '', w: '', priceCny: '', weightKg: '', image: '' });
+export const emptyVariant = () => ({ name: '', l: '', h: '', w: '', priceCny: '', costCny: '', pcsPerCarton: '', weightKg: '', image: '' });
 export function emptyProduct(category = 'travel', material = 'pu', listed = true) {
   return { businessLine: 'factory', sku: '', title: '', category, material, gender: 'male', images: [], mainImage: '', imageScale: 1, variants: [emptyVariant()], colors: [], feature: { text: '', icon: 'generic' }, listed, isBestSeller: false };
 }
@@ -174,11 +174,16 @@ export function normalizeFactoryProduct(input, source, previous) {
   const variants = input.variants.map((v, i) => {
     const suffix = spec && (v.suffix === 1 || v.suffix === 2) ? v.suffix : null;
     const old = suffix ? previous?.variants?.find(item => item.suffix === suffix) ?? previous?.variants?.[i] : previous?.variants?.[i];
+    const costCny = optionalNumber(Object.hasOwn(v, 'costCny') ? v.costCny : old?.costCny, '参考成本');
+    const rawPcs = Object.hasOwn(v, 'pcsPerCarton') ? v.pcsPerCarton : old?.pcsPerCarton;
+    const pcsPerCarton = rawPcs === '' || rawPcs == null ? null : optionalStockQty(rawPcs);
     return {
       name: suffix ? spec.names[suffix - 1] : english(v.name, 12, '尺寸名称'),
       l: optionalNumber(v.l, '长度 L'), h: optionalNumber(v.h, '高度 H'), w: optionalNumber(v.w, '宽度 W'),
       priceCny: optionalNumber(v.priceCny, '人民币价格'),
       weightKg: optionalNumber(Object.hasOwn(v, 'weightKg') ? v.weightKg : old?.weightKg, '重量 KG', 3), image: String(v.image || ''),
+      ...(costCny != null ? { costCny } : {}),
+      ...(pcsPerCarton != null && pcsPerCarton > 0 ? { pcsPerCarton } : {}),
       ...(suffix ? { suffix } : {})
     };
   });
@@ -192,7 +197,9 @@ export function normalizeFactoryProduct(input, source, previous) {
   if (!FEATURES.some(x => x.key === feature.icon)) throw new Error('功能图标无效。');
   const isBestSeller = Object.hasOwn(input, 'isBestSeller') ? input.isBestSeller === true : previous?.isBestSeller === true;
   const tags = normalizeProductTags(Object.hasOwn(input, 'tags') ? input.tags : previous?.tags);
-  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true, isBestSeller, ...(tags.length ? { tags } : {}) };
+  const hsCodeRaw = Object.hasOwn(input, 'hsCode') ? input.hsCode : previous?.hsCode;
+  const hsCode = hsCodeRaw ? english(hsCodeRaw, 24, 'HS 编码') : '';
+  return { businessLine: 'factory', sku, title: String(input.title || '').trim().slice(0, 100), category: input.category, material: input.material, gender, images, mainImage, imageScale: Math.max(0.65, Math.min(1, Number(input.imageScale) || 1)), variants, ...(variantType ? { variantType } : {}), colors: [...new Set(input.colors || [])], feature, listed: input.listed === true, isBestSeller, ...(hsCode ? { hsCode } : {}), ...(tags.length ? { tags } : {}) };
 }
 export function usd(cny, rate) {
   if (!Number.isFinite(Number(rate)) || Number(rate) <= 0) throw new Error('汇率必须大于 0，请先保存品牌设置。');

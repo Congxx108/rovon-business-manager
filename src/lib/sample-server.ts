@@ -34,7 +34,7 @@ function createSampleQuery(tab: string) {
       query = query.eq("status", "需修改");
       break;
     case "待收样费":
-      query = query.eq("fee_status", "待收样费");
+      query = query.eq("fee_status", "待收样费").neq("status", "已取消");
       break;
     case "可抵扣余额":
       query = query.gt("available", 0);
@@ -150,7 +150,7 @@ const getCachedSampleTabCounts = unstable_cache(
       if (row.status === "需修改") {
         counts.需修改 += 1;
       }
-      if (row.fee_status === "待收样费") {
+      if (row.fee_status === "待收样费" && row.status !== "已取消") {
         counts.待收样费 += 1;
       }
       if (Number(row.available ?? 0) > 0) {
@@ -169,15 +169,21 @@ export async function readSampleTabCounts(): Promise<Record<SampleTab, number> |
 }
 
 const getCachedFulfillmentNavBadges = unstable_cache(
-  async (): Promise<{ samplePendingCount: number | null; productionBlockedCount: number | null }> => {
+  async (): Promise<{
+    samplePendingCount: number | null;
+    productionBlockedCount: number | null;
+    newInquiryCount: number | null;
+  }> => {
     const db = getSupabaseAdminClient();
-    const [samplesRes, productionRes] = await Promise.all([
+    const [samplesRes, productionRes, inquiryRes] = await Promise.all([
       db.from("sample_workspace").select("id", { count: "exact", head: true }).in("status", ["准备中", "需修改"]),
       db.from("production_board").select("order_id", { count: "exact", head: true }).eq("blocked", true),
+      db.from("catalog_inquiries").select("id", { count: "exact", head: true }).eq("status", "new"),
     ]);
     return {
       samplePendingCount: samplesRes.error ? null : (samplesRes.count ?? 0),
       productionBlockedCount: productionRes.error ? null : (productionRes.count ?? 0),
+      newInquiryCount: inquiryRes.error ? null : (inquiryRes.count ?? 0),
     };
   },
   ["fulfillment-nav-badges"],
@@ -187,13 +193,15 @@ const getCachedFulfillmentNavBadges = unstable_cache(
 export async function getFulfillmentNavBadges(): Promise<{
   samplePendingCount: number | null;
   productionBlockedCount: number | null;
+  newInquiryCount: number | null;
 }> {
   if (!isSupabaseConfigured()) {
-    return { samplePendingCount: null, productionBlockedCount: null };
+    return { samplePendingCount: null, productionBlockedCount: null, newInquiryCount: null };
   }
   return getCachedFulfillmentNavBadges().catch(() => ({
     samplePendingCount: null,
     productionBlockedCount: null,
+    newInquiryCount: null,
   }));
 }
 

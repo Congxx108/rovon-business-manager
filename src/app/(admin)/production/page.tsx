@@ -84,9 +84,19 @@ async function Schedule({ id, selected }: { id: string; selected?: string }) {
       </div>
     );
   }
-  const sample = o.source_sample_id
-    ? await db.from("customer_samples").select("sample_no").eq("id", o.source_sample_id).maybeSingle()
-    : null;
+  const [sample, sampleRev] = o.source_sample_id
+    ? await Promise.all([
+        db.from("customer_samples").select("sample_no").eq("id", o.source_sample_id).maybeSingle(),
+        db
+          .from("sample_revisions")
+          .select("factory_name")
+          .eq("sample_id", o.source_sample_id)
+          .order("revision_no", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ])
+    : [null, null];
+  const sampleFactoryName = sampleRev?.data?.factory_name ?? null;
   const reference = sample?.data?.sample_no
     ? sample.data.sample_no + " · V" + o.source_sample_revision
     : o.sample_confirmation?.split(" · ").slice(0, 2).join(" · ");
@@ -167,6 +177,7 @@ async function Schedule({ id, selected }: { id: string; selected?: string }) {
             order={id}
             owner={o.owner_email}
             defaultCraft={o.customization_notes}
+            defaultFactoryName={sampleFactoryName}
             sampleReference={reference}
             hasSample={!!o.source_sample_id}
             styles={styles}

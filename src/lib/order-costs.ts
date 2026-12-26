@@ -4,6 +4,9 @@ export type CostLine = {
   units: number;
   sales: number;
   cost: number | null;
+  suggestedCost?: number | null;
+  suggestedSource?: string;
+  productionHint?: string;
 };
 export type CostDraft = {
   lines: CostLine[];
@@ -15,6 +18,8 @@ export type CostSheet = CostDraft & {
   sales: number;
   quantity: number;
   verified: boolean;
+  waivedRmb?: number;
+  fxVarianceRmb?: number | null;
   sample?: { net: number; used: number; express: number } | null;
 };
 

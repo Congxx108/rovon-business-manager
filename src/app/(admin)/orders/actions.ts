@@ -300,6 +300,7 @@ function parseOrderSubmission(
     onError("尾款结清后才可发货，已取消或退款订单不可发货");
   }
 
+  const isCancelled = formData.get("is_refund_or_cancelled") === "on";
   return {
     items,
     payload: {
@@ -311,7 +312,7 @@ function parseOrderSubmission(
       product_line: summary.productLine,
       quantity: summary.quantity,
       sales_amount_rmb: summary.salesAmountRmb,
-      order_status: "已成交",
+      order_status: isCancelled ? "已取消/退款" : "已成交",
       ...payment,
       fulfillment_mode: textValue(formData, "fulfillment_mode") ?? "spot",
       delivery_milestone: textValue(formData, "delivery_milestone") ?? "交国内货代仓",
@@ -322,7 +323,7 @@ function parseOrderSubmission(
       source_sample_revision: textValue(formData, "source_sample_revision"),
       owner_email: textValue(formData, "owner_email"),
       ...shipping,
-      is_refund_or_cancelled: formData.get("is_refund_or_cancelled") === "on",
+      is_refund_or_cancelled: isCancelled,
       remark: textValue(formData, "remark"),
     },
   };
@@ -480,30 +481,54 @@ export async function recordOrderPayment(id: string, formData: FormData) {
   const currency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : normalizeOption(rawCurrency, PAYMENT_CURRENCIES) ?? "RMB";
   const amount = Number(textValue(formData, "amount_rmb") ?? 0);
   const waived = Number(textValue(formData, "waived_rmb") ?? 0);
+  const contractWaived = Number(textValue(formData, "contract_waived") ?? 0);
   const foreign = textValue(formData, "foreign_amount");
   const paymentId = textValue(formData, "payment_id");
-  if (![amount, waived].every(value => Number.isFinite(value) && value >= 0) || amount + waived <= 0) {
-    redirectWithEditOrderError(id, "请填写实际到账金额或减免金额", back);
+  if (![amount, waived, contractWaived].every(value => Number.isFinite(value) && value >= 0) || amount + waived + contractWaived <= 0) {
+    redirectWithEditOrderError(id, "请填写实际到账金额、人民币减免或原币减免金额", back);
   }
   if (foreign !== null && (!Number.isFinite(Number(foreign)) || Number(foreign) < 0 || Number(foreign) !== Math.round(Number(foreign)*100)/100)) {
     redirectWithEditOrderError(id, "外币实收金额无效", back);
   }
   const applied = textValue(formData, "contract_applied");
-  const { error } = await getSupabaseAdminClient().rpc(applied ? "record_cross_currency_payment" : "record_order_payment", {
-    ...(applied ? {p_applied: Number(applied)} : {}),
-    p_order_id: id,
-    p_payment_id: paymentId && isItemId(paymentId) ? paymentId : crypto.randomUUID(),
-    p_payment_date: textValue(formData, "payment_date") ?? hongKongToday(),
-    p_type: type,
-    p_currency: currency,
-    p_foreign: currency === "RMB" || foreign === null ? null : Number(foreign),
-    p_amount: amount,
-    p_method: currency === "RMB" ? normalizeOption(textValue(formData, "rmb_payment_method"), RMB_PAYMENT_METHODS) : null,
-    p_remark: textValue(formData, "remark"),
-    p_waived: waived,
-    p_waiver_reason: textValue(formData, "waiver_reason"),
-    p_actor: user.id,
-  });
+  const isFxAdjustment = contractWaived > 0;
+  const rpcName = isFxAdjustment
+    ? "record_fx_contract_adjustment"
+    : applied
+      ? "record_cross_currency_payment"
+      : "record_order_payment";
+  const rpcPayload = isFxAdjustment
+    ? {
+        p_order_id: id,
+        p_payment_id: paymentId && isItemId(paymentId) ? paymentId : crypto.randomUUID(),
+        p_payment_date: textValue(formData, "payment_date") ?? hongKongToday(),
+        p_type: type,
+        p_currency: currency,
+        p_foreign: currency === "RMB" || foreign === null || Number(foreign) <= 0 ? null : Number(foreign),
+        p_amount: amount,
+        p_method: currency === "RMB" ? normalizeOption(textValue(formData, "rmb_payment_method"), RMB_PAYMENT_METHODS) : null,
+        p_remark: textValue(formData, "remark"),
+        p_applied: applied ? Number(applied) : amount > 0 && foreign ? Number(foreign) : 0,
+        p_contract_waived: contractWaived,
+        p_waiver_reason: textValue(formData, "waiver_reason"),
+        p_actor: user.id,
+      }
+    : {
+        ...(applied ? { p_applied: Number(applied) } : {}),
+        p_order_id: id,
+        p_payment_id: paymentId && isItemId(paymentId) ? paymentId : crypto.randomUUID(),
+        p_payment_date: textValue(formData, "payment_date") ?? hongKongToday(),
+        p_type: type,
+        p_currency: currency,
+        p_foreign: currency === "RMB" || foreign === null ? null : Number(foreign),
+        p_amount: amount,
+        p_method: currency === "RMB" ? normalizeOption(textValue(formData, "rmb_payment_method"), RMB_PAYMENT_METHODS) : null,
+        p_remark: textValue(formData, "remark"),
+        p_waived: waived,
+        p_waiver_reason: textValue(formData, "waiver_reason"),
+        p_actor: user.id,
+      };
+  const { error } = await getSupabaseAdminClient().rpc(rpcName, rpcPayload);
   if (error) redirectWithEditOrderError(id, "登记收款失败：" + paymentRpcMessage(error), back);
   refreshPaymentPages(id);
   redirect(fromEdit || !back ? editResult(id, back, "saved=1") : orderResultHref(back, "payment"));

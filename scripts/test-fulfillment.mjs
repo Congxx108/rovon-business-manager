@@ -187,7 +187,8 @@ try {
   }
   await (await import("./cost-cases.mjs")).checkCosts({db,one});
   await (await import("./factory-settlement-cases.mjs")).checkFactorySettlement({one});
-  console.log("Phase 1 + 2 + 3 + 4 PGlite checks passed");
+  await (await import("./system-unification-cases.mjs")).checkSystemUnification({db,one});
+  console.log("Phase 1 + 2 + 3 + 4 + Unification PGlite checks passed");
 } finally {
   await db.close();
 }

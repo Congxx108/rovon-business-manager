@@ -11,7 +11,7 @@ type ExchangeRatePayload = {
   fetchedAt: string;
 };
 
-const DISPLAY_CURRENCIES = ["USD", "EUR", "GBP", "NGN", "GHS", "KES", "PHP", "AED"];
+const PREFERRED_CURRENCIES = ["USD", "EUR", "GBP", "NGN", "GHS", "KES", "TZS", "XOF", "XAF", "PHP", "AED", "SAR", "CAD", "AUD", "ZAR", "CLP", "MXN"];
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 let cachedRates: { expiresAt: number; payload: ExchangeRatePayload } | null = null;
@@ -29,13 +29,13 @@ async function fetchFromErApi(): Promise<ExchangeRatePayload | null> {
   };
   if (json.result !== "success" || !json.rates) return null;
   const ratesPerUnitToCny: Record<string, number> = {};
-  for (const code of DISPLAY_CURRENCIES) {
-    const cnyToForeign = json.rates[code];
+  for (const [code, cnyToForeign] of Object.entries(json.rates)) {
+    if (!/^[A-Z]{3}$/.test(code) || code === "CNY") continue;
     if (typeof cnyToForeign === "number" && cnyToForeign > 0) {
-      ratesPerUnitToCny[code] = Number((1 / cnyToForeign).toFixed(4));
+      ratesPerUnitToCny[code] = Number((1 / cnyToForeign).toFixed(code === "TZS" || code === "XOF" || code === "XAF" || code === "NGN" ? 6 : 4));
     }
   }
-  if (!Object.keys(ratesPerUnitToCny).length) return null;
+  if (!PREFERRED_CURRENCIES.some((c) => c in ratesPerUnitToCny) && !Object.keys(ratesPerUnitToCny).length) return null;
   return {
     base: "CNY",
     updatedDate: json.time_last_update_utc?.slice(0, 16) || new Date().toISOString().slice(0, 10),

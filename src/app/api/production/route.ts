@@ -48,3 +48,26 @@ export async function POST(request: Request) {
     return Response.json({ error: (error as Error).message }, { status: 400 });
   }
 }
+
+export async function DELETE(request: Request) {
+  if (!(await requireApiUser())) return unauthorizedApiResponse();
+  try {
+    const q = new URL(request.url).searchParams;
+    const order = q.get("order");
+    const task = q.get("task");
+    if (!order || !task) throw Error("缺少订单或任务标识");
+    const { error } = await getSupabaseAdminClient().rpc("delete_production_task", {
+      p_order: order,
+      p_task: task,
+    });
+    if (error) {
+      throw Error(error.code === "PGRST202" ? "请先执行最新数据库迁移后删除生产任务" : error.message);
+    }
+    invalidateDataTags("production", "orders");
+    revalidatePath("/production");
+    revalidatePath(`/orders/${order}/edit`);
+    return Response.json({ ok: true, id: task });
+  } catch (error) {
+    return Response.json({ error: (error as Error).message }, { status: 400 });
+  }
+}

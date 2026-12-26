@@ -58,14 +58,44 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       getCustomerInquiries(customer.id, customer.contact, 5),
     ]);
 
-    const recentDocs = (docsRes.data ?? []).map((doc) => ({
-      id: doc.id as string,
-      document_no: doc.document_no as string,
-      document_type: doc.document_type as string,
-      document_date: doc.document_date as string,
-      status: doc.status as string,
+    // Also include trade documents linked via customer's orders (not only customer_id)
+    const orderIds = (ordersRes.data ?? []).map((o) => o.id).filter((oid) => UUID_RE.test(oid));
+    let allDocRows = (docsRes.data ?? []) as Array<{
+      id: string;
+      document_no: string;
+      document_type: string;
+      document_date: string;
+      status: string;
+      current_version: number;
+      data: { currency?: string } | null;
+    }>;
+    if (orderIds.length > 0 && allDocRows.length < 5) {
+      const orderDocsRes = await supabase
+        .from("trade_documents")
+        .select("id, document_no, document_type, document_date, status, current_version, data")
+        .in("order_id", orderIds)
+        .order("document_date", { ascending: false })
+        .limit(5);
+      const seen = new Set(allDocRows.map((d) => d.id));
+      for (const row of (orderDocsRes.data ?? []) as typeof allDocRows) {
+        if (!seen.has(row.id)) {
+          allDocRows.push(row);
+          seen.add(row.id);
+        }
+      }
+      allDocRows = allDocRows
+        .sort((a, b) => String(b.document_date || "").localeCompare(String(a.document_date || "")))
+        .slice(0, 5);
+    }
+
+    const recentDocs = allDocRows.map((doc) => ({
+      id: doc.id,
+      document_no: doc.document_no,
+      document_type: doc.document_type,
+      document_date: doc.document_date,
+      status: doc.status,
       current_version: Number(doc.current_version ?? 0),
-      currency: String((doc.data as { currency?: string } | null)?.currency || ""),
+      currency: String(doc.data?.currency || ""),
     }));
 
     const latestShareRow = (shareRes.data ?? [])[0] as

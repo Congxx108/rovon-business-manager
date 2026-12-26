@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatusNote } from "@/components/status-note";
 import { Button, tableHeadClassName, tableRowClassName, tableShellClassName } from "@/components/ui";
 import { formatNumber, formatRmb } from "@/lib/format";
-import { getDataCheckData, type ImportReviewMetric } from "@/lib/data";
+import { getDataCheckData } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +63,7 @@ export default async function DataCheckPage() {
         </div>
       </section>
 
-      <section className="mt-6 space-y-5">
-        <h2 className="text-lg font-semibold tracking-tight">导入后核对摘要</h2>
-        <div className="grid gap-5 lg:grid-cols-2">
-          <ReviewSection title="订单摘要" items={result.data.importReview.orderSummary} />
-          <ReviewSection title="客户摘要" items={result.data.importReview.customerSummary} />
-        </div>
+      <section className="mt-6">
         <TopCustomersTable customers={result.data.importReview.topCustomers} />
       </section>
     </>
@@ -129,22 +124,6 @@ function colorForSeverity(severity: "ok" | "warn" | "error") {
   return "rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200";
 }
 
-function ReviewSection({ title, items }: { title: string; items: ImportReviewMetric[] }) {
-  return (
-    <section className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm shadow-slate-200/70">
-      <h3 className="text-base font-semibold tracking-tight">{title}</h3>
-      <div className="mt-3 space-y-2">
-        {items.map((item) => (
-          <div key={item.label} className="flex items-center justify-between gap-4 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-sm">
-            <span className="text-slate-600">{item.label}</span>
-            <span className="font-semibold text-slate-950 tabular-nums">{formatReviewValue(item)}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function TopCustomersTable({
   customers,
 }: {
@@ -195,8 +174,4 @@ function TopCustomersTable({
       </table>
     </section>
   );
-}
-
-function formatReviewValue(item: ImportReviewMetric) {
-  return item.kind === "money" ? formatRmb(item.value) : formatNumber(item.value);
 }

@@ -55,7 +55,7 @@ export type TimelineInquiryInput = {
 };
 
 export const SAMPLE_TYPES = ["现货样", "OEM打样", "色卡/配件"] as const;
-export const SAMPLE_FEE_STATUSES = ["免费样", "待收样费", "已收样费", "已抵扣货款"] as const;
+export const SAMPLE_FEE_STATUSES = ["免费样", "待收样费", "已收样费", "已抵扣货款", "已退样费"] as const;
 export const SAMPLE_STATUSES = ["准备中", "已寄出", "客户已收", "确认满意", "需修改", "已取消"] as const;
 
 export function sampleStatusTone(status: string): "neutral" | "info" | "warning" | "success" | "danger" {
@@ -236,6 +236,35 @@ export function buildCustomerActivityTimeline(input: {
       href: `/trade-documents/${doc.id}`,
       hrefLabel: "查看单据",
     });
+
+    // Include WhatsApp / Email / WeChat send logs for this document
+    for (const log of Array.isArray(doc.data?.send_logs) ? doc.data.send_logs : []) {
+      const sentDate = isoDatePart(log.sent_at);
+      if (!sentDate) continue;
+      const channelLabel =
+        log.channel === "whatsapp"
+          ? "WhatsApp"
+          : log.channel === "email"
+            ? "邮件"
+            : log.channel === "wechat"
+              ? "微信"
+              : "外发";
+      events.push({
+        id: `doc-send-${doc.id}-${log.id}`,
+        category: "trade",
+        date: sentDate,
+        sortKey: toSortKey(sentDate, log.sent_at, "6"),
+        title: `外发${docLabel} ${doc.document_no}${log.version ? ` (v${log.version})` : ""}`,
+        subtitle: [channelLabel, log.recipient].filter(Boolean).join(" · ") || undefined,
+        body: log.note || undefined,
+        badges: [
+          { label: channelLabel, tone: "info" },
+          { label: "已外发", tone: "success" },
+        ],
+        href: `/trade-documents/${doc.id}`,
+        hrefLabel: "查看单据",
+      });
+    }
   }
 
   // 5. Orders & Shipments
@@ -297,34 +326,57 @@ export function buildCustomerActivityTimeline(input: {
     });
   }
 
-  // 7. Samples / OEM prototyping
+  // 7. Samples / OEM prototyping (avoid duplicating revision & summary events)
   for (const sp of input.samples) {
-    for (const r of sp.revisions ?? []) {
-      const date=isoDatePart(r.shipped_date || r.completed_date || sp.created_at);
-      events.push({id:"rev-"+r.id,category:"sample",date,sortKey:toSortKey(date,sp.created_at,"7"),
-        title:sp.sku_summary+" · V"+r.revision_no+" · "+r.status,body:[r.changes_summary,r.customer_feedback,r.confirmed_evidence].filter(Boolean).join(" · "),badges:[]});
+    const revs = Array.isArray(sp.revisions) ? sp.revisions : [];
+    const feeText = Number(sp.sample_fee_rmb) > 0 ? `样费 ${formatRmb(Number(sp.sample_fee_rmb))}（${sp.fee_status}）` : sp.fee_status;
+    if (revs.length > 0) {
+      for (const r of revs) {
+        const date = isoDatePart(r.shipped_date || r.completed_date || sp.created_at);
+        const logistics = [r.courier, r.tracking_no].filter(Boolean).join(" · ");
+        events.push({
+          id: "rev-" + r.id,
+          category: "sample",
+          date,
+          sortKey: toSortKey(date, sp.created_at, "7"),
+          title: `${sp.sample_type} · ${sp.sku_summary} · V${r.revision_no}`,
+          subtitle: `${sp.quantity} 件 · ${feeText}${logistics ? ` · ${logistics}` : ""}`,
+          body: [r.changes_summary, r.customer_feedback, r.confirmed_evidence].filter(Boolean).join(" · ") || sp.notes || undefined,
+          badges: [
+            { label: "样品打样", tone: "warning" },
+            { label: r.status, tone: sampleStatusTone(r.status) },
+          ],
+        });
+      }
+    } else {
+      const eventDate = isoDatePart(sp.shipped_date) || isoDatePart(sp.created_at);
+      const logistics = [sp.courier, sp.tracking_no].filter(Boolean).join(" · ");
+      events.push({
+        id: `sample-${sp.id}`,
+        category: "sample",
+        date: eventDate,
+        sortKey: toSortKey(eventDate, sp.created_at, "7"),
+        title: `${sp.sample_type} · ${sp.sku_summary}`,
+        subtitle: `${sp.quantity} 件 · ${feeText}${logistics ? ` · ${logistics}` : ""}`,
+        body: sp.notes || undefined,
+        badges: [
+          { label: "样品打样", tone: "warning" },
+          { label: sp.status, tone: sampleStatusTone(sp.status) },
+        ],
+      });
     }
     for (const e of sp.credits ?? []) {
-      const date=isoDatePart(e.created_at);
-      events.push({id:"fee-"+e.id,category:"sample",date,sortKey:toSortKey(date,e.created_at,"7"),
-        title:sp.sku_summary+" · "+entries[e.entry_type]+" "+formatRmb(e.amount_rmb),body:e.order_no,badges:[]});
+      const date = isoDatePart(e.created_at);
+      events.push({
+        id: "fee-" + e.id,
+        category: "sample",
+        date,
+        sortKey: toSortKey(date, e.created_at, "7"),
+        title: `${sp.sku_summary} · ${entries[e.entry_type]} ${formatRmb(e.amount_rmb)}`,
+        body: e.order_no || e.remark || undefined,
+        badges: [{ label: "样费流水", tone: "info" }],
+      });
     }
-    const eventDate = isoDatePart(sp.shipped_date) || isoDatePart(sp.created_at);
-    const logistics = [sp.courier, sp.tracking_no].filter(Boolean).join(" · ");
-    const feeText = Number(sp.sample_fee_rmb) > 0 ? `样费 ${formatRmb(Number(sp.sample_fee_rmb))}（${sp.fee_status}）` : sp.fee_status;
-    events.push({
-      id: `sample-${sp.id}`,
-      category: "sample",
-      date: eventDate,
-      sortKey: toSortKey(eventDate, sp.created_at, "7"),
-      title: `${sp.sample_type} · ${sp.sku_summary}`,
-      subtitle: `${sp.quantity} 件 · ${feeText}${logistics ? ` · ${logistics}` : ""}`,
-      body: sp.notes || undefined,
-      badges: [
-        { label: "样品打样", tone: "warning" },
-        { label: sp.status, tone: sampleStatusTone(sp.status) },
-      ],
-    });
   }
 
   return events.sort((a, b) => b.sortKey.localeCompare(a.sortKey));

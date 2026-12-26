@@ -44,6 +44,7 @@ type NavBadgeCounts = {
   pendingShippingCount?: number | null;
   samplePendingCount?: number | null;
   productionBlockedCount?: number | null;
+  newInquiryCount?: number | null;
 };
 
 const dashboardItem: NavItem = {
@@ -89,7 +90,7 @@ function buildNavGroups(showCatalog: boolean, counts: NavBadgeCounts = {}): NavG
       items: [
         { href: catalogHref("library"), label: "工厂产品库", icon: Package },
         { href: catalogHref("clearance"), label: "尾货专区", icon: Tag },
-        { href: catalogHref("catalog"), label: "在线画册与分享", icon: BookOpen },
+        { href: catalogHref("catalog"), label: "在线画册与分享", icon: BookOpen, badgeCount: counts.newInquiryCount },
         { href: catalogHref("analytics"), label: "产品结构与动销", icon: BarChart3 },
       ],
     });
@@ -197,17 +198,20 @@ export function SideNav({
   pendingShippingCount = null,
   samplePendingCount = null,
   productionBlockedCount = null,
+  newInquiryCount = null,
 }: {
   showCatalog?: boolean;
   pendingShippingCount?: number | null;
   samplePendingCount?: number | null;
   productionBlockedCount?: number | null;
+  newInquiryCount?: number | null;
 }) {
   const activeHref = useActiveHref();
   const groups = buildNavGroups(showCatalog, {
     pendingShippingCount,
     samplePendingCount,
     productionBlockedCount,
+    newInquiryCount,
   });
 
   const [manualToggle, setManualToggle] = useState<{ route: string | undefined; states: Record<string, boolean> }>({
@@ -295,17 +299,20 @@ export function MobileNav({
   pendingShippingCount = null,
   samplePendingCount = null,
   productionBlockedCount = null,
+  newInquiryCount = null,
 }: {
   showCatalog?: boolean;
   pendingShippingCount?: number | null;
   samplePendingCount?: number | null;
   productionBlockedCount?: number | null;
+  newInquiryCount?: number | null;
 }) {
   const activeHref = useActiveHref();
   const groups = buildNavGroups(showCatalog, {
     pendingShippingCount,
     samplePendingCount,
     productionBlockedCount,
+    newInquiryCount,
   });
   const businessItems = [
     dashboardItem,

@@ -382,18 +382,31 @@ export function ProductionWorkspace({
                   t.factory_type === "in_house" ? "自有" : t.factory_type === "outsourced" ? "外协" : null;
 
                 return (
-                  <tr key={t.task_id || t.order_id} className={tableRowClassName}>
+                  <tr key={t.task_id || `${t.order_id}-unscheduled`} className={tableRowClassName}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">
-                        {t.task_no || <span className="font-medium text-slate-400">待拆单</span>}
+                        {t.task_no || <span className="font-medium text-amber-700">待排产 / 拆单</span>}
                       </div>
-                      <Link
-                        prefetch={false}
-                        className="mt-0.5 block text-xs font-medium text-blue-700 hover:underline"
-                        href={"/orders/" + t.order_id + "/edit"}
-                      >
-                        {t.order_no}
-                      </Link>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <Link
+                          prefetch={false}
+                          className="text-xs font-medium text-blue-700 hover:underline"
+                          href={"/orders/" + t.order_id + "/edit"}
+                        >
+                          {t.order_no}
+                        </Link>
+                        {t.payment_status ? (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              t.payment_status === "已付全款"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {t.payment_status === "已付全款" ? "已结清" : "待收尾款"}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
@@ -470,6 +483,15 @@ export function ProductionWorkspace({
                         >
                           验货实拍
                         </Link>
+                        {t.stage === "已完工" || t.partial_ready ? (
+                          <Link
+                            prefetch={false}
+                            className="inline-flex h-8 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                            href={`/orders/${t.order_id}/edit?tab=shipments`}
+                          >
+                            去分批出货 →
+                          </Link>
+                        ) : null}
                         {t.task_id ? (
                           <Link
                             prefetch={false}

@@ -80,6 +80,8 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
       const size = dimensions.every(value => Number.isFinite(Number(value)) && Number(value) > 0)
         ? dimensions.join(" × ") + " cm" : "";
       const cny = variant.priceCny;
+      const costCny = Number(variant.costCny);
+      const pcsPerCarton = Number(variant.pcsPerCarton);
       const weight = Number(variant.weightKg);
       result.push({
         productId: product.id,
@@ -93,6 +95,9 @@ async function listOptions(ids: string[] | undefined, taxonomy: ReturnType<typeo
         categoryEnglish: category.en,
         specification: [variant.name, size].filter(Boolean).join(" · "),
         referenceCny: typeof cny === "number" && Number.isFinite(cny) && cny > 0 ? cny : null,
+        ...(Number.isFinite(costCny) && costCny > 0 ? { costCny } : {}),
+        ...(Number.isInteger(pcsPerCarton) && pcsPerCarton > 0 ? { pcsPerCarton } : {}),
+        ...(product.hsCode ? { hsCode: String(product.hsCode) } : {}),
         imageUrl: variant.image || product.mainImage || "",
         material: material?.zh || "",
         materialEnglish: material?.en || "",

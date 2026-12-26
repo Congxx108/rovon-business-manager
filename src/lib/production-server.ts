@@ -29,6 +29,10 @@ export type ProductionBoardRow = {
   current_sheet_version: number | null;
   blocked: boolean | null;
   lines: BoardLine[] | null;
+  payment_status?: string | null;
+  shipping_status?: string | null;
+  production_stage?: string | null;
+  partial_ready?: boolean | null;
 };
 
 export type ProductionBoardFilters = {

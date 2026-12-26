@@ -196,8 +196,18 @@ function documentValues(doc: TradeDocument) {
       I18: "QTY",
       J18: `UNIT\nPRICE\n(${d.currency})`,
       K18: `AMOUNT\n(${d.currency})`,
-      [`I${fee}`]: `${d.fee_label} (${d.currency})`,
-      [`K${fee}`]: d.fee,
+      [`I${fee}`]:
+        Number(d.discount || 0) > 0 && Number(d.fee || 0) <= 0
+          ? `Less: ${d.discount_label || "Sample Fee Credit"} (${d.currency})`
+          : Number(d.discount || 0) > 0
+            ? `${d.fee_label} (+${d.fee}) / Less ${d.discount_label || "Credit"} (-${d.discount})`
+            : `${d.fee_label} (${d.currency})`,
+      [`K${fee}`]:
+        Number(d.discount || 0) > 0 && Number(d.fee || 0) <= 0
+          ? `-${d.discount}`
+          : Number(d.discount || 0) > 0
+            ? (Number(d.fee || 0) - Number(d.discount || 0)).toFixed(2)
+            : d.fee,
       [`I${total}`]: "TOTAL",
       [`K${total}`]: `${d.currency} ${sum.amount}`,
       [`A${footer}`]: "TERMS & CONDITIONS",

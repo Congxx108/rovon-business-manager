@@ -418,10 +418,14 @@ export default function ShareCatalogClient({ data }) {
   }
 
   function setCartQty(product, variant, deltaOrValue, absolute = false, overrideColors = null) {
+    const isClearance = product.businessLine === "clearance";
+    const maxStock = isClearance && Number.isInteger(product.stockQty) ? product.stockQty : null;
+    if (maxStock === 0) return;
     const key = variantKey(product, variant);
     setCart((prev) => {
       const existing = prev[key];
-      const nextQty = absolute ? Number(deltaOrValue) : Number(existing?.qty || 0) + deltaOrValue;
+      const rawNext = absolute ? Number(deltaOrValue) : Number(existing?.qty || 0) + deltaOrValue;
+      const nextQty = maxStock !== null ? Math.min(maxStock, rawNext) : rawNext;
       if (!Number.isFinite(nextQty) || nextQty <= 0) {
         const copy = { ...prev };
         delete copy[key];
@@ -616,6 +620,8 @@ export default function ShareCatalogClient({ data }) {
         ...(inquiryCode ? { shortCode: inquiryCode } : {}),
         orderMode: inquiryMeta.orderMode,
         destination: inquiryMeta.destination.trim(),
+        ...(inquiryMeta.buyerName?.trim() ? { buyerName: inquiryMeta.buyerName.trim() } : {}),
+        ...(inquiryMeta.buyerContact?.trim() ? { buyerContact: inquiryMeta.buyerContact.trim() } : {}),
         ...(brand.whatsappCode ? { waCode: brand.whatsappCode } : {}),
         items: cartEntries.slice(0, 100).map((item) => ({
           productId: item.productId,
@@ -1260,6 +1266,17 @@ export default function ShareCatalogClient({ data }) {
                           <span className="max-w-full truncate rounded-md border border-black/10 bg-[#F4F2ED] px-2 py-0.5 text-[10.5px] font-medium text-[#525A66]">
                             {product.materialEn}
                           </span>
+                          {product.businessLine === "clearance" && Number.isInteger(product.stockQty) ? (
+                            <span
+                              className={`rounded-md border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                                product.stockQty === 0
+                                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                                  : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              }`}
+                            >
+                              {product.stockQty === 0 ? "Sold Out" : `In Stock: ${product.stockQty} pcs`}
+                            </span>
+                          ) : null}
                         </div>
 
                         {product.featureText && (

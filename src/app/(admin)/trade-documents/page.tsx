@@ -363,6 +363,19 @@ export default async function TradeDocumentsPage({
                         {doc.current_version > 0 ? (
                           <span className="text-xs font-medium text-slate-500 tabular-nums">v{doc.current_version}</span>
                         ) : null}
+                        {doc.data?.document_purpose === "sample" ? (
+                          <span className="inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-purple-800">
+                            样品 PI
+                          </span>
+                        ) : null}
+                        {Array.isArray(doc.data?.send_logs) && doc.data.send_logs.length > 0 ? (
+                          <span
+                            title={`已登记 ${doc.data.send_logs.length} 次外发记录`}
+                            className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700"
+                          >
+                            已外发 {doc.data.send_logs.length}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -390,16 +403,18 @@ export default async function TradeDocumentsPage({
                             <span>转订单</span>
                           </Link>
                         ) : null}
-                        <a
-                          href={pdfHref}
-                          target="_blank"
-                          rel="noreferrer"
-                          title="新标签预览 PDF"
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                        >
-                          <FileDown className="size-3.5" />
-                          <span>PDF</span>
-                        </a>
+                        {!(doc.status === "void" && doc.current_version === 0) ? (
+                          <a
+                            href={pdfHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="新标签预览 PDF"
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                          >
+                            <FileDown className="size-3.5" />
+                            <span>PDF</span>
+                          </a>
+                        ) : null}
                         <Button
                           href={`/trade-documents/${doc.id}`}
                           variant="secondary"

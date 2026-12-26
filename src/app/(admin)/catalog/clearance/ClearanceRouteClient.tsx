@@ -10,7 +10,7 @@ import { useCatalogUser } from "../catalog-client-helpers";
 import { useCatalogData } from "../CatalogDataProvider";
 
 export function ClearanceRouteClient() {
-  const { userId, products: allProducts, rawSettings, setProducts } = useCatalogData();
+  const { userId, products: allProducts, settings, setProducts } = useCatalogData();
   useCatalogUser(userId);
   const router = useRouter();
   const products = useMemo(() => allProducts.filter(isClearanceProduct), [allProducts]);
@@ -47,7 +47,7 @@ export function ClearanceRouteClient() {
       )}
       <ClearanceCatalog
         products={products}
-        settings={rawSettings}
+        settings={settings}
         busy={false}
         onProductsChanged={updateProducts}
         onOpenClearanceShare={() => router.push("/catalog/shares?line=clearance")}

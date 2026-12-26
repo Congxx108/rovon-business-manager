@@ -38,9 +38,20 @@ const columns: Array<{ label: string; read: (c: Customer) => string | number | n
   { label: "备注", read: (c) => c.remark },
 ];
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!(await requireApiUser())) return unauthorizedApiResponse();
   const supabase = getSupabaseAdminClient();
+  const sp = new URL(request.url).searchParams;
+  const q = sp.get("q")?.trim().toLowerCase() || "";
+  const stage = sp.get("stage")?.trim() || "";
+  const pipelineStage = sp.get("pipelineStage")?.trim() || "";
+  const country = sp.get("country")?.trim() || "";
+  const priority = sp.get("priority")?.trim() || "";
+  const value = sp.get("value")?.trim() || "";
+  const dueOnly = sp.get("dueOnly")?.trim() || "";
+  const unpaidOnly = sp.get("unpaidOnly") === "1";
+  const tag = sp.get("tag")?.trim() || "";
+
   try {
     let customers: Customer[];
     try {
@@ -63,7 +74,40 @@ export async function GET() {
       );
     }
 
-    const hydrated = customers.map((c) => hydrateCustomerLiveMetrics(c));
+    const today = hongKongToday();
+    const soonDate = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10);
+    const hydrated = customers.map((c) => hydrateCustomerLiveMetrics(c)).filter((c) => {
+      if (stage === "ordered" && Number(c.total_orders ?? 0) <= 0) return false;
+      if (stage === "prospect" && Number(c.total_orders ?? 0) > 0) return false;
+      if (pipelineStage && resolveEffectivePipelineStage(c) !== pipelineStage) return false;
+      if (country && c.country !== country) return false;
+      if (priority && c.follow_priority !== priority) return false;
+      if (value && c.customer_value_level !== value) return false;
+      if (unpaidOnly && Number(c.unpaid_balance_rmb ?? 0) <= 0) return false;
+      if (tag && !(Array.isArray(c.tags) && c.tags.includes(tag))) return false;
+      if (dueOnly === "today") {
+        if (!c.next_follow_date || c.next_follow_date > today || (c.last_follow_result ?? "").trim() === "不再跟进") return false;
+      } else if (dueOnly === "1") {
+        if (!c.next_follow_date || c.next_follow_date > soonDate || (c.last_follow_result ?? "").trim() === "不再跟进") return false;
+      }
+      if (q) {
+        const hay = [
+          c.name,
+          c.contact,
+          c.country,
+          c.default_buyer_name,
+          c.shipping_warehouse,
+          formatSecondaryContactsSummary(c.secondary_contacts),
+          ...(Array.isArray(c.tags) ? c.tags : []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
     const csv = [
       columns.map((col) => col.label).join(","),
       ...hydrated.map((customer) =>

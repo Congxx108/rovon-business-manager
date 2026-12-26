@@ -103,6 +103,8 @@ export type TradeData = {
   terms: string[];
   fee: string;
   fee_label: string;
+  discount?: string;
+  discount_label?: string;
   departure: string;
   destination: string;
   delivery: string;
@@ -467,6 +469,12 @@ export function normalizeTradeData(value: unknown): TradeData {
     terms: texts(v.terms, "条款", 4, 450),
     fee: decimal(v.fee, "费用", 2),
     fee_label: str(v.fee_label, "费用名称", 100),
+    ...(typeof v.discount === "string" && v.discount.trim()
+      ? { discount: decimal(v.discount, "抵扣/优惠金额", 2) }
+      : {}),
+    ...(typeof v.discount_label === "string" && v.discount_label.trim()
+      ? { discount_label: str(v.discount_label, "抵扣/优惠名称", 100) }
+      : {}),
     departure: str(v.departure, "起运地", 160),
     destination: str(v.destination, "目的地", 160),
     delivery: str(v.delivery, "运输方式", 100),
@@ -691,15 +699,15 @@ export function totals(data: TradeData) {
     data.items.some((x) => x.packing_group === g.id),
   );
   const packs = used.map(packingTotals);
+  const grossCents = data.items.reduce(
+    (s, x) => s + scaled(lineAmount(x), 2),
+    scaled(data.fee, 2),
+  );
+  const discountCents = data.discount ? scaled(data.discount, 2) : BigInt(0);
+  const netCents = grossCents > discountCents ? grossCents - discountCents : BigInt(0);
   return {
     quantity: data.items.reduce((s, x) => s + Number(x.quantity || 0), 0),
-    amount: formatScaled(
-      data.items.reduce(
-        (s, x) => s + scaled(lineAmount(x), 2),
-        scaled(data.fee, 2),
-      ),
-      2,
-    ),
+    amount: formatScaled(netCents, 2),
     cartons: used.reduce((s, g) => s + Number(g.cartons || 0), 0),
     gross: formatScaled(
       packs.reduce((s, p) => s + scaled(p.gross, 3), BigInt(0)),

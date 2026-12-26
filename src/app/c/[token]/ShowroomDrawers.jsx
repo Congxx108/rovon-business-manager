@@ -580,14 +580,34 @@ export function SelectionCartDrawer({
             </div>
 
             {showDestInput ? (
-              <input
-                type="text"
-                aria-label={t.destinationLabel}
-                value={inquiryMeta.destination}
-                onChange={(e) => onUpdateMeta({ destination: e.target.value })}
-                placeholder={t.destinationPlaceholder}
-                className="h-9 w-full rounded-lg border border-black/18 bg-white px-2.5 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10]"
-              />
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  aria-label={t.destinationLabel}
+                  value={inquiryMeta.destination}
+                  onChange={(e) => onUpdateMeta({ destination: e.target.value })}
+                  placeholder={t.destinationPlaceholder}
+                  className="h-9 w-full rounded-lg border border-black/18 bg-white px-2.5 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10]"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Your Name"
+                    value={inquiryMeta.buyerName || ""}
+                    onChange={(e) => onUpdateMeta({ buyerName: e.target.value })}
+                    placeholder="Your name (optional)"
+                    className="h-8 w-full rounded-lg border border-black/15 bg-white px-2 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10]"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Your WhatsApp"
+                    value={inquiryMeta.buyerContact || ""}
+                    onChange={(e) => onUpdateMeta({ buyerContact: e.target.value })}
+                    placeholder="WhatsApp / Phone (opt.)"
+                    className="h-8 w-full rounded-lg border border-black/15 bg-white px-2 text-xs text-[#0B0D10] placeholder:text-[#666B73] outline-none focus:border-[#0B0D10]"
+                  />
+                </div>
+              </div>
             ) : (
               <button
                 type="button"
@@ -595,7 +615,7 @@ export function SelectionCartDrawer({
                 className="showroom-press inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-[#525A66] hover:text-[#0B0D10]"
               >
                 <Plus className="size-3" strokeWidth={1.75} />
-                <span>{t.destinationLabel}</span>
+                <span>{t.destinationLabel} / Contact (Optional)</span>
               </button>
             )}
           </div>

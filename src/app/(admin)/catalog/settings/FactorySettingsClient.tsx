@@ -341,21 +341,6 @@ export function FactorySettingsClient({
           </div>
         </div>
         <fieldset disabled={busy} className="f-settings-body">
-          <AppearanceEditor
-            settings={settings}
-            onChange={setSetting}
-            busy={busy}
-            dirty={settingsDirty}
-            fontStatus={initialFonts}
-            templateCategory={templateCategory}
-            onTemplateCategory={(v: string) => {
-              setTemplateCategory(v);
-              clearPdf();
-            }}
-            upload={uploadTemplate}
-            clearTemplate={resetTemplate}
-            onPreview={saveAndPreview}
-          />
           <FactoryCurrenciesEditor
             currencies={settings.currencies}
             busy={busy}
@@ -420,6 +405,28 @@ export function FactorySettingsClient({
             </div>
             <p className="f-help">保存后显示在客户画册。头像适合用正方形实拍照，工厂现场照适合用横图。</p>
           </div>
+          <details className="f-panel f-section">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+              PDF 印刷外观、字体字号与各品类整页模板（低频设置，点击展开）
+            </summary>
+            <div className="mt-4">
+              <AppearanceEditor
+                settings={settings}
+                onChange={setSetting}
+                busy={busy}
+                dirty={settingsDirty}
+                fontStatus={initialFonts}
+                templateCategory={templateCategory}
+                onTemplateCategory={(v: string) => {
+                  setTemplateCategory(v);
+                  clearPdf();
+                }}
+                upload={uploadTemplate}
+                clearTemplate={resetTemplate}
+                onPreview={saveAndPreview}
+              />
+            </div>
+          </details>
           <div className="f-panel f-section">
             <h2>颜色库</h2>
             <p className="f-help">稳定 key 用于产品关联；可修改中英文与代表色。产品已经使用的颜色不能移除。</p>

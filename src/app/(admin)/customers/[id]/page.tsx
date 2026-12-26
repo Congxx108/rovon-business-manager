@@ -1,6 +1,8 @@
 import { readSamples } from "@/lib/sample-server";
 import { SamplePanel } from "@/components/sample-panel";
-﻿import Link from "next/link";
+import type { SampleDraftPrefill } from "@/components/sample-form";
+import { getCatalogInquiryById } from "@/lib/catalog/catalogInquiryRepository";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
@@ -9,7 +11,6 @@ import {
   CustomerPanoramicTabs,
   type CustomerPanoramicTabKey,
 } from "@/components/customer-panoramic-tabs";
-import { CustomerSamplesPanel } from "@/components/customer-samples-panel";
 import { CustomerStageControl } from "@/components/customer-stage-control";
 import { WaTemplatePicker } from "@/components/wa-template-picker";
 import { OrderQuickTrigger } from "@/components/order-quick-drawer";
@@ -60,17 +61,35 @@ export default async function CustomerDetailPage({
     followupSaved?: string;
     error?: string;
     tab?: string;
+    fromInquiry?: string;
   }>;
 }) {
   const { id } = await params;
-  const { created, exists, followupSaved, error, tab } = await searchParams;
+  const { created, exists, followupSaved, error, tab, fromInquiry } = await searchParams;
   const workspace = await getCustomerWorkspace(id);
   if (!workspace?.customerResult.data) notFound();
   const { customerResult, ordersResult, followupsResult, panoramic } = workspace;
   const customer = workspace.customerResult.data;
   if (!customer) notFound();
 
-  const [docsByOrder, samples] = await Promise.all([readTradeDocsForOrders(ordersResult.data), readSamples(customer.id)]);
+  const [docsByOrder, samples, sourceInq] = await Promise.all([
+    readTradeDocsForOrders(ordersResult.data),
+    readSamples(customer.id),
+    fromInquiry ? getCatalogInquiryById(fromInquiry).catch(() => null) : Promise.resolve(null),
+  ]);
+  const samplePrefill: SampleDraftPrefill | null = sourceInq
+    ? {
+        sku_summary: (sourceInq.items || [])
+          .slice(0, 4)
+          .map((it: { orderCode?: string; sku?: string }) => it.orderCode || it.sku)
+          .filter(Boolean)
+          .join(" / ")
+          .slice(0, 180) || `#${sourceInq.shortCode}`,
+        sample_type: sourceInq.orderMode === "oem" ? "OEM打样" : "现货样",
+        quantity: Math.max(1, Math.min(20, (sourceInq.items || []).length || 1)),
+        notes: `来源展厅询盘 #${sourceInq.shortCode}${sourceInq.destination ? ` · 目的地 ${sourceInq.destination}` : ""}`,
+      }
+    : null;
   const convertedPiIds = new Set(
     ordersResult.data
       .map((o) => o.source_pi_id)
@@ -101,6 +120,7 @@ export default async function CustomerDetailPage({
     customer.follow_priority !== "不再跟进";
   const initialTab = followupSaved ? "timeline" : resolveInitialTab(tab);
 
+  const effectiveSamples = samples?.rows ?? panoramic.samples;
   const timelineEvents = buildCustomerActivityTimeline({
     followups: followupsResult.data,
     shares: panoramic.shareLinks,
@@ -108,13 +128,13 @@ export default async function CustomerDetailPage({
     documents: panoramic.tradeDocuments,
     orders: ordersResult.data,
     payments: panoramic.payments,
-    samples: samples?.rows ?? panoramic.samples,
+    samples: effectiveSamples,
   });
 
   const latestShare = panoramic.shareLinks[0] ?? null;
   const latestPi = panoramic.tradeDocuments.find((d) => d.document_type === "pi" && d.status !== "void") ?? null;
-  const latestSample = panoramic.samples.find((s) => s.status !== "已取消") ?? null;
-  const hasActiveSamples = panoramic.samples.some((s) =>
+  const latestSample = effectiveSamples.find((s) => s.status !== "已取消") ?? null;
+  const hasActiveSamples = effectiveSamples.some((s) =>
     s.status === "准备中" || s.status === "已寄出" || s.status === "客户已收" || s.status === "需修改",
   );
   const piOptions = panoramic.tradeDocuments
@@ -138,12 +158,20 @@ export default async function CustomerDetailPage({
     />
   );
 
-  const samplesPanel = samples ? <SamplePanel customer={customer.id} rows={samples.rows} pi={piOptions} orders={ordersResult.data.filter(o=>!o.is_refund_or_cancelled && o.customer_id===customer.id).map(({id,order_no})=>({id,order_no}))}/> : (
-    <CustomerSamplesPanel
-      customerId={customer.id}
-      initialSamples={panoramic.samples}
-      piOptions={piOptions}
+  const samplesPanel = samples ? (
+    <SamplePanel
+      customer={customer.id}
+      rows={samples.rows}
+      pi={piOptions}
+      orders={ordersResult.data
+        .filter((o) => !o.is_refund_or_cancelled && o.customer_id === customer.id)
+        .map(({ id, order_no }) => ({ id, order_no }))}
+      initialPrefill={samplePrefill}
     />
+  ) : (
+    <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      样品与打样模块尚未启用，请先执行样品履约数据库迁移。
+    </p>
   );
 
   const quotesPanel = (
@@ -912,7 +940,7 @@ export default async function CustomerDetailPage({
         initialTab={initialTab}
         counts={{
           timeline: timelineEvents.length,
-          samples: panoramic.samples.length,
+          samples: effectiveSamples.length,
           quotes: panoramic.quoteHistory.length,
           orders: ordersResult.data.length,
           assets:

@@ -450,8 +450,8 @@ export function CustomersWorkspace({
     { key: "prospect", label: "意向未成单", count: counts.prospect, href: quickTabHref("prospect", false), onClick: () => selectQuickTab("prospect", false) },
     {
       key: "due",
-      label: dueWindow === "today" ? "今日及逾期" : "7 天内及逾期",
-      count: dueWindow === "today" && dueOnly ? total : counts.due,
+      label: dueOnly && dueWindow === "today" ? "今日及逾期" : "7 天内及逾期",
+      count: dueOnly && dueWindow === "today" ? total : counts.due,
       href: quickTabHref("", true),
       tone: "warning",
       onClick: () => selectQuickTab("", true),
@@ -586,46 +586,50 @@ export function CustomersWorkspace({
                   className={inputClassName}
                 />
               </label>
-              <label className={labelClassName}>
-                跟进优先级
-                <select
-                  name="followPriority"
-                  value={followPriority}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setFollowPriority(next);
-                    navigate(filterUrl(currentFilterState({ followPriority: next })));
-                  }}
-                  className={inputClassName}
-                >
-                  <option value="">全部</option>
-                  {filterOptions.followPriorities.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={labelClassName}>
-                客户价值等级
-                <select
-                  name="valueLevel"
-                  value={valueLevel}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setValueLevel(next);
-                    navigate(filterUrl(currentFilterState({ valueLevel: next })));
-                  }}
-                  className={inputClassName}
-                >
-                  <option value="">全部</option>
-                  {filterOptions.valueLevels.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {viewMode === "list" ? (
+                <>
+                  <label className={labelClassName}>
+                    跟进优先级
+                    <select
+                      name="followPriority"
+                      value={followPriority}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setFollowPriority(next);
+                        navigate(filterUrl(currentFilterState({ followPriority: next })));
+                      }}
+                      className={inputClassName}
+                    >
+                      <option value="">全部</option>
+                      {filterOptions.followPriorities.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={labelClassName}>
+                    客户价值等级
+                    <select
+                      name="valueLevel"
+                      value={valueLevel}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setValueLevel(next);
+                        navigate(filterUrl(currentFilterState({ valueLevel: next })));
+                      }}
+                      className={inputClassName}
+                    >
+                      <option value="">全部</option>
+                      {filterOptions.valueLevels.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              ) : null}
               <label className={labelClassName}>
                 国家/渠道
                 <select

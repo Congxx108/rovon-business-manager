@@ -11,7 +11,7 @@ import { todayString } from "@/lib/csv";
 import { formatNumber, formatRmb } from "@/lib/format";
 import { uploadOrderAttachment } from "@/lib/order-attachment-upload";
 import type { Order } from "@/lib/types";
-import { SHIPPING_METHODS } from "@/lib/shipping";
+import { SHIPPING_METHODS, SHIPPING_METHOD_OPTIONS } from "@/lib/shipping";
 
 type MarkShippedFormProps = {
   orderId: string;
@@ -210,7 +210,10 @@ export function MarkShippedForm({
                     className={`${inputClassName} min-w-0`}
                   >
                     <option value="">未填写</option>
-                    {SHIPPING_METHODS.map((method) => (
+                    {(shippingMethod && !(SHIPPING_METHOD_OPTIONS as readonly string[]).includes(shippingMethod)
+                      ? [shippingMethod, ...SHIPPING_METHOD_OPTIONS]
+                      : SHIPPING_METHOD_OPTIONS
+                    ).map((method) => (
                       <option key={method} value={method}>
                         {method}
                       </option>

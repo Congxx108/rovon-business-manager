@@ -40,9 +40,15 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     }
     const order = orderRes.data;
 
-    const [itemsRes, tradeDocs] = await Promise.all([
+    const [itemsRes, tradeDocs, shipmentsRes] = await Promise.all([
       getOrderItemsByOrderId(order),
       readTradeDocsForOrder(order),
+      supabase
+        .from("order_shipments")
+        .select("id,batch_no,shipped_date,shipping_method,tracking_no,cartons,cbm,status,shipment_items(style_code,shipped_qty)")
+        .eq("order_id", id)
+        .eq("status", "confirmed")
+        .order("confirmed_at", { ascending: false }),
     ]);
 
     return NextResponse.json(
@@ -51,6 +57,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         items: itemsRes.data ?? [],
         payments: paymentsRes.data ?? [],
         tradeDocs,
+        shipments: shipmentsRes.error ? [] : (shipmentsRes.data ?? []),
         attachmentCount: attachmentsRes.count ?? 0,
       },
       { headers: { "Cache-Control": "no-store" } },

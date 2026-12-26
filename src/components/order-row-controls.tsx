@@ -245,6 +245,7 @@ export function OrderRowOverflowMenu({
   orderNo,
   customerId,
   docs,
+  onOpenQuickDrawer,
 }: {
   orderId: string;
   cancelled: boolean;
@@ -252,6 +253,7 @@ export function OrderRowOverflowMenu({
   returnTo: string;
   customerId?: string | null;
   docs: LinkedTradeDocSummary[];
+  onOpenQuickDrawer?: (orderId: string, orderNo: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -286,7 +288,8 @@ export function OrderRowOverflowMenu({
                 onClick={() => {
                   setOpen(false);
                   anchorRef.current?.focus({ preventScroll: true });
-                  setDrawerOpen(true);
+                  if (onOpenQuickDrawer) onOpenQuickDrawer(orderId, orderNo);
+                  else setDrawerOpen(true);
                 }}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950"
               >
@@ -345,7 +348,7 @@ export function OrderRowOverflowMenu({
           )
         : null}
 
-      {drawerOpen ? (
+      {!onOpenQuickDrawer && drawerOpen ? (
         <OrderQuickDrawer returnTo={returnTo} orderId={orderId} initialOrderNo={orderNo} onClose={() => setDrawerOpen(false)} />
       ) : null}
     </>

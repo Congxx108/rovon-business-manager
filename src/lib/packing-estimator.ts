@@ -250,6 +250,7 @@ export type HandoffPackingGroup = {
   length: string;
   width: string;
   height: string;
+  pcs_per_carton?: string;
 };
 
 function bytesToBase64Url(bytes: Uint8Array) {
@@ -279,6 +280,7 @@ export function encodePackingHandoff(lines: PackingEstimatorLine[]): string {
     .map((l) => {
       const gross = positive(l.grossKgPerCarton);
       const net = positive(l.netKgPerCarton);
+      const pcs = Math.floor(positive(l.pcsPerCarton));
       return [
         l.label.trim().slice(0, 80),
         cleanNumText(Math.floor(positive(l.cartons)), 0),
@@ -287,6 +289,7 @@ export function encodePackingHandoff(lines: PackingEstimatorLine[]): string {
         cleanNumText(positive(l.lengthCm), 2),
         cleanNumText(positive(l.widthCm), 2),
         cleanNumText(positive(l.heightCm), 2),
+        ...(pcs > 0 ? [String(pcs)] : []),
       ];
     });
   if (!compact.length) return "";
@@ -304,7 +307,7 @@ export function decodePackingHandoff(raw: string | null | undefined): HandoffPac
     const out: HandoffPackingGroup[] = [];
     for (const row of parsed) {
       if (!Array.isArray(row) || row.length < 7) return [];
-      const [label, cartons, gross, net, length, width, height] = row.map((v) =>
+      const [label, cartons, gross, net, length, width, height, pcsPerCarton = ""] = row.map((v) =>
         typeof v === "string" ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : "",
       );
       const measures = [length, width, height];
@@ -321,6 +324,7 @@ export function decodePackingHandoff(raw: string | null | undefined): HandoffPac
         length: /^\d+(?:\.\d{1,2})?$/.test(length) ? length : "",
         width: /^\d+(?:\.\d{1,2})?$/.test(width) ? width : "",
         height: /^\d+(?:\.\d{1,2})?$/.test(height) ? height : "",
+        ...(/^\d+$/.test(pcsPerCarton) && Number(pcsPerCarton) > 0 ? { pcs_per_carton: pcsPerCarton } : {}),
       });
     }
     return out;

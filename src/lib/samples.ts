@@ -27,6 +27,7 @@ export type Sample = CustomerSample & {
   country: string;
   sample_no: string;
   customer_name: string;
+  customer_contact?: string | null;
   owner_email: string;
   promised_ship_date: string;
   catalog_snapshot: CatalogLine | null;
@@ -46,6 +47,7 @@ export type Sample = CustomerSample & {
     order_no: string;
     target_order_id: string;
     cancelled: boolean;
+    shipping_status?: string | null;
     reversal_of: string;
     remark: string;
     created_at: string;

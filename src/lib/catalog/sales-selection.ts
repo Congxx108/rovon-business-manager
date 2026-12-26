@@ -12,6 +12,9 @@ export type CatalogLine = CatalogChoice & {
   categoryEnglish: string;
   specification: string;
   referenceCny: number | null;
+  costCny?: number | null;
+  pcsPerCarton?: number | null;
+  hsCode?: string;
 };
 
 export type CatalogCurrencyRate = {
@@ -68,6 +71,9 @@ export function normalizeCatalogLine(input: unknown): CatalogLine {
   const line: CatalogLine = { ...choice, ...text, referenceCny: price as number | null };
   if (row.businessLine === "factory" || row.businessLine === "clearance") line.businessLine = row.businessLine;
   if (typeof row.imageUrl === "string" && row.imageUrl && row.imageUrl.length <= 2048) line.imageUrl = row.imageUrl;
+  if (typeof row.costCny === "number" && Number.isFinite(row.costCny) && row.costCny > 0) line.costCny = row.costCny;
+  if (typeof row.pcsPerCarton === "number" && Number.isInteger(row.pcsPerCarton) && row.pcsPerCarton > 0) line.pcsPerCarton = row.pcsPerCarton;
+  if (typeof row.hsCode === "string" && row.hsCode.trim() && row.hsCode.length <= 30) line.hsCode = row.hsCode.trim();
   return line;
 }
 
@@ -77,6 +83,7 @@ export function catalogTradeFields(line: CatalogLine) {
     description: englishTitle ? line.title : line.categoryEnglish,
     chinese_name: englishTitle ? "" : line.title.slice(0, 100),
     model: [line.orderCode, line.specification].filter(Boolean).join(" · ").slice(0, 100),
+    ...(line.hsCode ? { hs_code: line.hsCode } : {}),
   };
 }
 

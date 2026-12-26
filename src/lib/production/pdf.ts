@@ -12,6 +12,7 @@ export type Sheet = {
   craft: string | null;
   confirmation: string | null;
   packaging: string | null;
+  oem_brand_logo?: string | null;
   drawings: string[];
   items: {
     code: string;
@@ -102,6 +103,7 @@ export async function productionPdf(
   field("生产单位", sheet.factory, 36, 14);
   field("计划完工", (sheet.finish || "待定") + "          客户交期    " + (sheet.delivery || "待定"));
   field("工艺要求", sheet.craft);
+  if (sheet.oem_brand_logo) field("OEM 品牌标", sheet.oem_brand_logo);
   field("包装箱规", sheet.packaging);
   field("样品依据", sheet.confirmation);
   for (const item of sheet.items) {

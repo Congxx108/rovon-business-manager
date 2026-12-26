@@ -39,6 +39,7 @@ export type WaTemplateContext = {
   sampleSku?: string | null;
   trackingNo?: string | null;
   unpaidRmb?: number | null;
+  unpaidLabel?: string | null;
 };
 
 const FR_COUNTRY_PATTERNS = [
@@ -103,8 +104,9 @@ export function renderWaTemplate(
   const piNo = ctx.piNo?.trim() || "your PI";
   const sampleSku = ctx.sampleSku?.trim() || "your sample";
   const trackingNo = ctx.trackingNo?.trim() || "";
-  const unpaidText =
-    typeof ctx.unpaidRmb === "number" && ctx.unpaidRmb > 0
+  const unpaidText = ctx.unpaidLabel?.trim()
+    ? ctx.unpaidLabel.trim()
+    : typeof ctx.unpaidRmb === "number" && ctx.unpaidRmb > 0
       ? `RMB ${Math.round(ctx.unpaidRmb).toLocaleString("en-US")}`
       : "";
 

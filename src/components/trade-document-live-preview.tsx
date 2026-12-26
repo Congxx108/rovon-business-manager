@@ -359,6 +359,16 @@ export function TradeDocumentLivePreview({
                 </span>
               </div>
             ) : null}
+            {Number(data.discount || 0) > 0 ? (
+              <div className="flex items-center justify-between gap-2 py-1 text-emerald-700">
+                <span className="truncate">
+                  {data.discount_label || "Less: Sample Fee Credit"} ({data.currency})
+                </span>
+                <span className="font-medium">
+                  -{fmtMoney(data.discount || "0")}
+                </span>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-2 border-t-[1.5px] border-[#0f274a] py-1.5 text-[11px] font-extrabold text-[#0f274a]">
               <span>TOTAL</span>
               <span>

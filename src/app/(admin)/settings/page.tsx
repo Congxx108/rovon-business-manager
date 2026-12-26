@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Building2, Database, Layers, Palette, RefreshCw, ShieldAlert } from "lucide-react";
 import { refreshCustomerStatsAction } from "@/app/(admin)/customers/actions";
 import { PageHeader } from "@/components/page-header";
+import { StaffRolesCard } from "@/components/staff-roles-card";
 import { Button } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { catalogEnabled } from "@/lib/catalog/dataSource";
@@ -92,6 +93,8 @@ export default async function SettingsHubPage({
           );
         })}
       </div>
+
+      <StaffRolesCard />
 
       <section className="mt-6 rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-sm shadow-slate-200/60">
         <h2 className="text-base font-semibold tracking-tight text-slate-950">低频数据维护工具</h2>

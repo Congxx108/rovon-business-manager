@@ -21,6 +21,9 @@ export async function GET(
     const version = url.searchParams.get("version");
     const download = url.searchParams.get("download") === "1";
     const headers = { "Cache-Control": "private, no-store" };
+    if (!version && doc.status === "void" && doc.current_version === 0) {
+      throw new Error("该作废草稿未曾出具正式版本，无法导出 PDF");
+    }
     if (!version && doc.status === "draft") {
       const bytes = await generatePdf(doc);
       let offset = 0;

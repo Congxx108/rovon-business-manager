@@ -30,6 +30,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
           pendingShippingCount={pendingShippingCount}
           samplePendingCount={fulfillmentBadges.samplePendingCount}
           productionBlockedCount={fulfillmentBadges.productionBlockedCount}
+          newInquiryCount={fulfillmentBadges.newInquiryCount}
         />
         <SideSettingsEntry />
         <UserPanel email={email} />
@@ -48,6 +49,7 @@ export async function AppShell({ children, wide = false, maxWidthClassName, cata
             pendingShippingCount={pendingShippingCount}
             samplePendingCount={fulfillmentBadges.samplePendingCount}
             productionBlockedCount={fulfillmentBadges.productionBlockedCount}
+            newInquiryCount={fulfillmentBadges.newInquiryCount}
           />
         </header>
         <ShellMain wide={wide} maxWidthClassName={maxWidthClassName}>{children}</ShellMain>

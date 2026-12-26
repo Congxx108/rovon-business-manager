@@ -142,7 +142,9 @@ export async function createProspectCustomer(formData: FormData) {
   const pipelineStage =
     requestedStage && requestedStage !== "已成交"
       ? requestedStage
-      : inferProspectStageFromAction(actionRaw);
+      : firstSummary
+        ? inferProspectStageFromAction(actionRaw)
+        : "新线索";
 
   if (!name) {
     redirect(`/customers?error=${encodeURIComponent("新增意向客户失败：客户名不能为空")}`);

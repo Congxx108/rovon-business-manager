@@ -158,6 +158,23 @@ export function CatalogSharesClient({
 
   // Unified In-Page Composer State (replaces all 3 separate drawers/modals!)
   const [composer, setComposer] = useState<{ key: number; config: ComposerInitialConfig } | null>(() => {
+    if (typeof window !== "undefined") {
+      const lineParam = new URLSearchParams(window.location.search).get("line");
+      if (lineParam === "clearance") {
+        return {
+          key: 1,
+          config: {
+            mode: "customer",
+            sourcePresetId: null,
+            source: "filters",
+            filters: defaultV2Filters("clearance"),
+            productIds: [],
+            currencies: DEFAULT_CURRENCY_SELECTION,
+            publicTitle: "ROVON Clearance Stock Catalog",
+          },
+        };
+      }
+    }
     if (shareCustomer) {
       const firstPreset = presets[0] || null;
       return {
@@ -175,6 +192,43 @@ export function CatalogSharesClient({
     }
     return null;
   });
+
+  // Inline edit modal for existing customer share parameters (uses existing PATCH /shares/[id])
+  const [editingShare, setEditingShare] = useState<any | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editCustomerLabel, setEditCustomerLabel] = useState("");
+  const [editMaxViews, setEditMaxViews] = useState("");
+  const [editAllowPdf, setEditAllowPdf] = useState(true);
+  const [editPasscode, setEditPasscode] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+
+  function openEditShareModal(share: any) {
+    setEditingShare(share);
+    setEditTitle(String(share.title || ""));
+    setEditCustomerLabel(String(share.customerLabel || ""));
+    setEditMaxViews(share.maxViews ? String(share.maxViews) : "");
+    setEditAllowPdf(share.allowPdfDownload !== false);
+    setEditPasscode("");
+  }
+
+  async function saveEditShareModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingShare || editSaving) return;
+    setEditSaving(true);
+    try {
+      const patch: Record<string, unknown> = {
+        title: editTitle.trim(),
+        customerLabel: editCustomerLabel.trim(),
+        maxViews: editMaxViews.trim() ? Number(editMaxViews.trim()) : null,
+        allowPdfDownload: editAllowPdf,
+      };
+      if (editPasscode.trim()) patch.passcode = editPasscode.trim();
+      await patchCustomerShare(editingShare, patch, "已更新专属画册链接参数。");
+      setEditingShare(null);
+    } finally {
+      setEditSaving(false);
+    }
+  }
 
   // Open menu for preset card "..."
   const [openMenuId, setOpenMenuId] = useState<string>("");
@@ -819,10 +873,10 @@ export function CatalogSharesClient({
                                     disabled={busy}
                                     onClick={() =>
                                       copyText(
-                                        buildShareUrl(publication.token, publicOrigin, activeCopyWaCode),
+                                        buildShareUrl(publication.token, publicOrigin, effectiveCopyWaCode),
                                         `pub-${preset.id}`,
-                                        activeCopyWaCode
-                                          ? `「${preset.name}」长期链接（WA ${activeCopyWaCode}）`
+                                        effectiveCopyWaCode
+                                          ? `「${preset.name}」长期链接（WA ${effectiveCopyWaCode}）`
                                           : `「${preset.name}」长期链接`,
                                       )
                                     }
@@ -831,10 +885,10 @@ export function CatalogSharesClient({
                                     {copiedKey === `pub-${preset.id}` ? <Check size={13} /> : <Copy size={13} />}
                                     {copiedKey === `pub-${preset.id}`
                                       ? "已复制"
-                                      : `复制链接${activeCopyWaCode ? ` (${activeCopyWaCode})` : ""}`}
+                                      : `复制链接${effectiveCopyWaCode ? ` (${effectiveCopyWaCode})` : ""}`}
                                   </button>
                                   <a
-                                    href={buildShareUrl(publication.token, publicOrigin, activeCopyWaCode)}
+                                    href={buildShareUrl(publication.token, publicOrigin, effectiveCopyWaCode)}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="f-button f-button-sm"
@@ -1140,9 +1194,9 @@ export function CatalogSharesClient({
                                     disabled={disabled}
                                     onClick={() =>
                                       copyText(
-                                        buildShareUrl(share.token, publicOrigin, activeCopyWaCode),
+                                        buildShareUrl(share.token, publicOrigin, effectiveCopyWaCode),
                                         `share-url-${share.id}`,
-                                        activeCopyWaCode ? `专属链接（WA ${activeCopyWaCode}）` : "专属链接",
+                                        effectiveCopyWaCode ? `专属链接（WA ${effectiveCopyWaCode}）` : "专属链接",
                                       )
                                     }
                                   >
@@ -1155,9 +1209,9 @@ export function CatalogSharesClient({
                                     disabled={disabled}
                                     onClick={() =>
                                       copyText(
-                                        buildCustomerMessage(share, "", publicOrigin, activeCopyWaCode),
+                                        buildCustomerMessage(share, "", publicOrigin, effectiveCopyWaCode),
                                         `share-msg-${share.id}`,
-                                        activeCopyWaCode ? `英文发客话术（WA ${activeCopyWaCode}）` : "英文发客话术",
+                                        effectiveCopyWaCode ? `英文发客话术（WA ${effectiveCopyWaCode}）` : "英文发客话术",
                                       )
                                     }
                                   >
@@ -1166,13 +1220,21 @@ export function CatalogSharesClient({
                                   </button>
                                   <a
                                     className="f-button f-button-sm"
-                                    href={appendWhatsAppParam(`/c/${share.token}`, activeCopyWaCode)}
+                                    href={appendWhatsAppParam(`/c/${share.token}`, effectiveCopyWaCode)}
                                     target="_blank"
                                     rel="noreferrer"
                                   >
                                     <ExternalLink size={13} />
                                     预览
                                   </a>
+                                  <button
+                                    type="button"
+                                    className="f-button f-button-sm"
+                                    disabled={disabled}
+                                    onClick={() => openEditShareModal(share)}
+                                  >
+                                    编辑参数
+                                  </button>
                                   <button
                                     type="button"
                                     className="f-button f-button-sm"
@@ -1269,6 +1331,97 @@ export function CatalogSharesClient({
             onDirty={setOrderDirty}
           />
         )}
+
+        {/* Edit Customer Share Modal */}
+        {editingShare ? (
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setEditingShare(null);
+            }}
+          >
+            <form
+              onSubmit={saveEditShareModal}
+              className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-slate-950">
+                  编辑专属画册参数 · #{editingShare.shortCode}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingShare(null)}
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                >
+                  关闭
+                </button>
+              </div>
+              <label className="block text-xs font-medium text-slate-700">
+                画册标题（对客可见）
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                客户标注（仅内部与水印可见）
+                <input
+                  type="text"
+                  value={editCustomerLabel}
+                  onChange={(e) => setEditCustomerLabel(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-xs font-medium text-slate-700">
+                  访问上限次数（留空不限）
+                  <input
+                    type="number"
+                    min="1"
+                    value={editMaxViews}
+                    onChange={(e) => setEditMaxViews(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-700">
+                  重置访问口令（留空不改）
+                  <input
+                    type="text"
+                    value={editPasscode}
+                    onChange={(e) => setEditPasscode(e.target.value)}
+                    placeholder="不修改请留空"
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editAllowPdf}
+                  onChange={(e) => setEditAllowPdf(e.target.checked)}
+                />
+                允许客户下载 PDF 手册
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingShare(null)}
+                  className="f-button f-button-sm"
+                >
+                  取消
+                </button>
+                <button type="submit" disabled={editSaving} className="f-button primary f-button-sm">
+                  {editSaving ? "保存中…" : "保存参数"}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : null}
       </div>
     </ProductImagePreviewProvider>
   );

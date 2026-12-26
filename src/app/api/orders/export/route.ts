@@ -1,6 +1,7 @@
 import { computeOrderBalance } from "@/lib/payment";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
+import { PENDING_SHIPPING_STATUSES } from "@/lib/shipping";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readAllPages } from "@/lib/supabase/read-pages";
 import type { Order } from "@/lib/types";
@@ -14,17 +15,17 @@ const columns: Array<[string, (order: Order) => string | number | null | undefin
   ["产品线", (o) => o.product_line ?? ""],
   ["数量", (o) => o.quantity],
   ["销售额RMB", (o) => o.sales_amount_rmb],
-  ["实收RMB", o => computeOrderBalance(o).paidRmb],
-  ["样费抵扣RMB", o => computeOrderBalance(o).creditRmb],
-  ["减免RMB", o => computeOrderBalance(o).waivedRmb],
-  ["应收余额RMB", o => computeOrderBalance(o).balanceRmb],
-  ["合同币种", o => o.contract_currency ?? ""],
-  ["合同应收原币", o => o.contract_amount ?? ""],
-  ["合同待收原币", o => computeOrderBalance(o).contract?.due ?? ""],
-  ["履约方式", o => o.fulfillment_mode === "production" ? "生产跟单" : "现货快单"],
-  ["生产阶段", o => o.production_stage],
-  ["承诺交期", o => o.promised_delivery_date],
-  ["实际交付", o => o.actual_delivered_date],
+  ["实收RMB", (o) => computeOrderBalance(o).paidRmb],
+  ["样费抵扣RMB", (o) => computeOrderBalance(o).creditRmb],
+  ["减免RMB", (o) => computeOrderBalance(o).waivedRmb],
+  ["应收余额RMB", (o) => computeOrderBalance(o).balanceRmb],
+  ["合同币种", (o) => o.contract_currency ?? ""],
+  ["合同应收原币", (o) => o.contract_amount ?? ""],
+  ["合同待收原币", (o) => computeOrderBalance(o).contract?.due ?? ""],
+  ["履约方式", (o) => (o.fulfillment_mode === "production" ? "生产跟单" : "现货快单")],
+  ["生产阶段", (o) => o.production_stage],
+  ["承诺交期", (o) => o.promised_delivery_date],
+  ["实际交付", (o) => o.actual_delivered_date],
   ["付款状态", (o) => o.payment_status],
   ["定金金额RMB", (o) => o.deposit_amount_rmb ?? 0],
   ["客户支付货币", (o) => o.payment_currency ?? ""],
@@ -47,11 +48,31 @@ function csvCell(value: string | number | null | undefined) {
   return `"${literal.replaceAll('"', '""')}"`;
 }
 
-export async function GET() {
+function nextMonthStart(month: string): string | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const mon = Number(match[2]);
+  if (mon < 1 || mon > 12) return null;
+  return mon === 12 ? `${year + 1}-01-01` : `${year}-${String(mon + 1).padStart(2, "0")}-01`;
+}
+
+export async function GET(request: Request) {
   if (!(await requireApiUser())) return unauthorizedApiResponse();
   const supabase = getSupabaseAdminClient();
+  const sp = new URL(request.url).searchParams;
+  const q = sp.get("q")?.trim() || "";
+  const country = sp.get("country")?.trim() || "";
+  const productLine = sp.get("productLine")?.trim() || "";
+  const shippingStatus = sp.get("shippingStatus")?.trim() || "";
+  const month = sp.get("month")?.trim() || "";
+  const pendingShipping = sp.get("pendingShipping") === "1";
+  const pendingBalance = sp.get("pendingBalance") === "1";
+  const ready = sp.get("ready") === "1";
+  const shippedUnpaid = sp.get("shippedUnpaid") === "1";
+
   try {
-    const orders = await readAllPages<Order>((from, to) =>
+    let orders = await readAllPages<Order>((from, to) =>
       supabase
         .from("orders")
         .select("*", { count: "exact" })
@@ -60,6 +81,30 @@ export async function GET() {
         .order("id", { ascending: false })
         .range(from, to),
     );
+
+    const monthStart = month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null;
+    const monthUntil = month ? nextMonthStart(month) : null;
+    const qLower = q.toLowerCase();
+
+    orders = orders.filter((o) => {
+      if (country && o.country !== country) return false;
+      if (productLine && o.product_line !== productLine) return false;
+      if (shippingStatus && o.shipping_status !== shippingStatus) return false;
+      if (monthStart && monthUntil && (o.order_date < monthStart || o.order_date >= monthUntil)) return false;
+      if (pendingShipping && (o.is_refund_or_cancelled || !(PENDING_SHIPPING_STATUSES as readonly string[]).includes(o.shipping_status))) return false;
+      if (pendingBalance && (o.is_refund_or_cancelled || !computeOrderBalance(o).isPendingBalance)) return false;
+      if (ready && (o.is_refund_or_cancelled || o.legacy_partial_needs_reconcile || computeOrderBalance(o).isPendingBalance || !(PENDING_SHIPPING_STATUSES as readonly string[]).includes(o.shipping_status) || (o.fulfillment_mode === "production" && o.production_stage !== "已完工" && !o.partial_ready))) return false;
+      if (shippedUnpaid && (o.is_refund_or_cancelled || !computeOrderBalance(o).isShippedUnpaid)) return false;
+      if (qLower) {
+        const haystack = [o.order_no, o.legacy_order_no, o.customer_name, o.contact, o.tracking_no, o.country]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(qLower)) return false;
+      }
+      return true;
+    });
+
     const csv = [
       columns.map(([header]) => header).join(","),
       ...orders.map((order) => columns.map(([, pick]) => csvCell(pick(order))).join(",")),

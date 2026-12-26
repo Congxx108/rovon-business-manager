@@ -9,23 +9,32 @@ import type { Sample } from "@/lib/samples";
 import { normalizeCatalogLine } from "@/lib/catalog/sales-selection";
 
 export type Option = { id: string; document_no: string };
+export type SampleDraftPrefill = {
+  sku_summary?: string;
+  sample_type?: "现货样" | "OEM打样" | "色卡/配件";
+  quantity?: number;
+  notes?: string;
+};
+
 export function SampleForm({
   sample: s,
   customer,
   pi,
   next = false,
+  prefill,
   done,
 }: {
   sample?: Sample;
   customer: string;
   pi: Option[];
   next?: boolean;
+  prefill?: SampleDraftPrefill | null;
   done: (id: string) => void;
 }) {
   const r = next ? undefined : s?.revisions[0];
   const [line, setLine] = useState(s?.catalog_snapshot);
   const [picker, setPicker] = useState(false);
-  const [sku, setSku] = useState(s?.sku_summary ?? "");
+  const [sku, setSku] = useState(s?.sku_summary ?? prefill?.sku_summary ?? "");
   return (
     <>
       <MutationForm action="save" label={next ? "创建下一版" : "保存样品"} done={done}>
@@ -57,13 +66,13 @@ export function SampleForm({
         </label>
         <label>
           样品类型
-          <select className={inputClassName} name="sample_type" defaultValue={s?.sample_type}>
+          <select className={inputClassName} name="sample_type" defaultValue={s?.sample_type ?? prefill?.sample_type ?? "OEM打样"}>
             {SAMPLE_TYPES.map((v) => (
               <option key={v}>{v}</option>
             ))}
           </select>
         </label>
-        <Field name="quantity" title="件数" type="number" required value={s?.quantity ?? 1} />
+        <Field name="quantity" title="件数" type="number" required value={s?.quantity ?? prefill?.quantity ?? 1} />
         <Field name="owner_email" title="跟单邮箱" type="email" value={s?.owner_email} />
         <Field
           name="promised_ship_date"
@@ -144,7 +153,7 @@ export function SampleForm({
         <Field name="auto_reminder_days" type="number" title="寄出后提醒天数（0 关闭）" value={7} />
         <Field name="customer_feedback" title="客户反馈" value={r?.customer_feedback} />
         <Field name="confirmed_evidence" title="确认依据（确认满意必填）" value={r?.confirmed_evidence} />
-        <Field name="notes" title="备注" value={s?.notes} />
+        <Field name="notes" title="备注" value={s?.notes ?? prefill?.notes} />
       </MutationForm>
       <CatalogPicker
         open={picker}

@@ -22,6 +22,7 @@ export type Task = {
   packaging: string;
   craft: string;
   confirmation: string;
+  oem_brand_logo?: string | null;
   material_checks: Record<string, string>;
   drawing_ids: string[];
   updated_at: string;
@@ -74,6 +75,7 @@ export function taskPayload(form: FormData) {
     packaging: value("packaging"),
     craft: value("craft"),
     confirmation: value("confirmation"),
+    oem_brand_logo: value("oem_brand_logo"),
     drawing_ids: form.getAll("drawing"),
     material_checks: Object.fromEntries(
       materials.filter((m) => form.has(m)).map((m) => [m, value("date" + m) ?? ""]),

@@ -8,6 +8,7 @@ import { SlideOverDrawer } from "@/components/slide-over-drawer";
 import { ShippingStatusBadge } from "@/components/shipping-status-badge";
 import { Badge, Button } from "@/components/ui";
 import { formatDate, formatNumber, formatRmb } from "@/lib/format";
+import { deliveryLabel } from "@/lib/fulfillment";
 import { computeOrderBalance, formatPaymentCurrency } from "@/lib/payment";
 import type { Order, OrderItem, OrderPayment } from "@/lib/types";
 import {
@@ -19,11 +20,23 @@ import Link from "next/link";
 import { OrderNextAction } from "@/components/order-next-action";
 import { orderEditHref } from "@/lib/order-navigation";
 
+type QuickShipmentSummary = {
+  id: string;
+  batch_no: string;
+  shipped_date: string | null;
+  shipping_method: string | null;
+  tracking_no: string | null;
+  cartons: number | null;
+  cbm: number | null;
+  shipment_items?: { style_code: string; shipped_qty: number }[];
+};
+
 type QuickOrderPayload = {
   order: Order;
   items: OrderItem[];
   payments: OrderPayment[];
   tradeDocs: LinkedTradeDocSummary[];
+  shipments?: QuickShipmentSummary[];
   attachmentCount: number;
 };
 
@@ -33,12 +46,14 @@ export function OrderQuickTrigger({
   isCancelled,
   legacyOrderNo,
   returnTo,
+  onOpen,
 }: {
   orderId: string;
   orderNo: string;
   isCancelled: boolean;
   legacyOrderNo?: string | null;
   returnTo?: string;
+  onOpen?: (orderId: string, orderNo: string) => void;
 }) {
   const quickIntent = useQuickIntent();
   const [open, setOpen] = useState(false);
@@ -48,7 +63,7 @@ export function OrderQuickTrigger({
       <button
         type="button"
         {...quickIntent("/api/orders/" + encodeURIComponent(orderId) + "/quick")}
-        onClick={() => setOpen(true)}
+        onClick={() => (onOpen ? onOpen(orderId, orderNo) : setOpen(true))}
         title={legacyOrderNo ? `${orderNo}（原编号：${legacyOrderNo}）· 点击速览` : `${orderNo} · 点击速览`}
         className="order-quick-trigger inline-flex min-w-0 max-w-full cursor-pointer items-center font-semibold tabular-nums"
       >
@@ -56,7 +71,7 @@ export function OrderQuickTrigger({
           {orderNo}
         </span>
       </button>
-      {open ? (
+      {!onOpen && open ? (
         <OrderQuickDrawer returnTo={returnTo} orderId={orderId} initialOrderNo={orderNo} onClose={() => setOpen(false)} />
       ) : null}
     </>
@@ -117,9 +132,9 @@ export function OrderQuickDrawer({
       footer={
         orderId ? (
           <div className="flex flex-wrap items-center gap-2">
-            {returnTo && order ? <OrderNextAction order={order} returnTo={returnTo} paymentLabel="登记收款" /> : null}
+            {order ? <OrderNextAction order={order} returnTo={returnTo ?? "/orders"} paymentLabel="登记收款" /> : null}
             <Button href={orderEditHref(orderId, returnTo)} variant="secondary" className="h-8 px-3 text-xs">
-              编辑订单 / 凭证
+              订单运营中心
             </Button>
             <Button href={`/trade-documents?order=${orderId}`} variant="secondary" className="h-8 px-3 text-xs">
               外贸单据
@@ -157,6 +172,21 @@ export function OrderQuickDrawer({
               ) : (
                 <Badge tone="success">已结清</Badge>
               )}
+              {order.fulfillment_mode === "production" ? (
+                <Link href={`/production?order=${order.id}`}>
+                  <Badge tone={order.production_stage === "已完工" ? "success" : "info"}>
+                    生产：{order.production_stage || "待排产"}
+                  </Badge>
+                </Link>
+              ) : null}
+              {deliveryLabel(order) ? (
+                <Badge tone={deliveryLabel(order).includes("逾期") ? "danger" : "neutral"}>
+                  {deliveryLabel(order)}
+                </Badge>
+              ) : null}
+              {order.cost_status && order.cost_status !== "未填" ? (
+                <Badge tone={order.cost_status === "已核实" ? "success" : "neutral"}>成本：{order.cost_status}</Badge>
+              ) : null}
               {data.attachmentCount > 0 ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                   <Paperclip className="size-3" />
@@ -174,14 +204,22 @@ export function OrderQuickDrawer({
             ) : (
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                  <div className="text-[11px] text-slate-500">订单总额</div>
-                  <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
-                    {formatRmb(Number(order.sales_amount_rmb || 0))}
+                  <div className="text-[11px] text-slate-500">
+                    {balance.contract ? `合同总额 (${balance.contract.currency})` : "订单总额"}
                   </div>
-                  <div className="text-[11px] text-slate-500 tabular-nums">{formatNumber(order.quantity)} 件</div>
+                  <div className="mt-0.5 text-base font-bold text-slate-950 tabular-nums">
+                    {balance.contract
+                      ? `${balance.contract.currency} ${balance.contract.amount.toFixed(2)}`
+                      : formatRmb(Number(order.sales_amount_rmb || 0))}
+                  </div>
+                  <div className="text-[11px] text-slate-500 tabular-nums">
+                    {balance.contract
+                      ? `${formatRmb(Number(order.sales_amount_rmb || 0))} · ${formatNumber(order.quantity)} 件`
+                      : `${formatNumber(order.quantity)} 件`}
+                  </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                  <div className="text-[11px] text-slate-500">累计实收</div>
+                  <div className="text-[11px] text-slate-500">累计实收 (RMB)</div>
                   <div className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums">
                     {formatRmb(balance.paidRmb)}
                   </div>
@@ -190,7 +228,9 @@ export function OrderQuickDrawer({
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
-                  <div className="text-[11px] text-slate-500">待收尾款</div>
+                  <div className="text-[11px] text-slate-500">
+                    {balance.contract ? `待收余款 (${balance.contract.currency})` : "待收尾款"}
+                  </div>
                   <div className={`mt-0.5 text-base font-bold tabular-nums ${balance.balanceRmb > 0 ? "text-amber-700" : "text-slate-900"}`}>
                     {balance.dueLabel ?? formatRmb(balance.balanceRmb)}
                     {balance.creditRmb > 0 && <small className="block">样费已抵 {formatRmb(balance.creditRmb)}</small>}
@@ -254,6 +294,41 @@ export function OrderQuickDrawer({
                     </div>
                   </div>
                 ))}
+              </div>
+            </section>
+          ) : null}
+
+          {/* Confirmed Shipment Batches */}
+          {data.shipments && data.shipments.length > 0 ? (
+            <section>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  已发出货批次（{data.shipments.length}）
+                </h3>
+                <Link
+                  href={`${orderEditHref(order.id, returnTo)}&tab=shipments`}
+                  className="text-xs font-semibold text-blue-700 hover:underline"
+                >
+                  管理批次 →
+                </Link>
+              </div>
+              <div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {data.shipments.map((b) => {
+                  const qty = (b.shipment_items ?? []).reduce((s, l) => s + l.shipped_qty, 0);
+                  return (
+                    <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold text-slate-900">{b.batch_no}</div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {[b.shipped_date, b.shipping_method, b.tracking_no, b.cartons ? `${b.cartons}箱` : null]
+                            .filter(Boolean)
+                            .join(" · ") || "已发货"}
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-semibold text-slate-800 tabular-nums">{qty} 件</span>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           ) : null}

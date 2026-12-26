@@ -82,6 +82,7 @@ export type OrderItem = {
 
 export type OrderPayment = {
   contract_applied?: number | null;
+  contract_waived?: number | null;
   id: string;
   order_id: string;
   payment_date: string;
@@ -161,7 +162,7 @@ export type CustomerFollowup = {
 };
 
 export type CustomerSampleType = "现货样" | "OEM打样" | "色卡/配件";
-export type CustomerSampleFeeStatus = "免费样" | "待收样费" | "已收样费" | "已抵扣货款";
+export type CustomerSampleFeeStatus = "免费样" | "待收样费" | "已收样费" | "已抵扣货款" | "已退样费";
 export type CustomerSampleStatus =
   | "准备中"
   | "已寄出"

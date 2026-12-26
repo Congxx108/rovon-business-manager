@@ -2,6 +2,27 @@
 
 按时间倒序记录 ROVON 经营管理系统的核心功能迭代与数据库迁移里程碑。
 
+## 2026-12-26 — 业务全链路打通、订单履约操作台重构与架构降熵归一（迁移 `20261226060000`）
+
+- **增量数据库迁移（`20261226060000_system_unification.sql`）**：
+  - **外币结算闭环**：`order_payments` 追加 `contract_waived` 字段，新增 `record_fx_contract_adjustment()` RPC 支持外币合同银行扣费/零头原币核销（支持纯 0 RMB 核销），`save_order_workspace()` 支持在编辑页微调既有外币合同总额。
+  - **双人扁平化特批**：更新 `confirm_order_shipment()`，老板与助理均可逐批勾选特批并填写原因放行未结清订单（保留 `override_by` / `override_reason` / `override_at` 审计留痕）。
+  - **样品财务与抵扣闭环**：`customer_samples.fee_status` 新增 `'已退样费'`，修正退款/取消样品卡死 `'待收样费'` 与 `fulfillment_queue()` 误计数问题；`post_sample_credit()` 支持外币合同按 `contract_due` 校验并允许未发货有效大货单与已取消单释放抵扣；`sample_workspace` 补充 `customer_contact` 与 `shipping_status`。
+  - **生产单支持 OEM 客户自有 Logo 与透明脱敏**：`production_tasks` 新增 `oem_brand_logo`，新增 `production_sheet_inspection` 视图与 `issue_production_sheet_v2()`（硬阻断价格/金额与联系方式外泄，对正文命中的客户名/国家精确透出词条并允许勾选「确认允许 OEM 品牌标」后下发）；新增 `delete_production_task()` 允许删除未下发无验货空任务；`production_board` 通过 `UNION ALL` 持续暴露部分未排齐生产单并补充付款/发货就绪态。
+  - **单据外发不降级与全链路检索**：新增 `append_trade_document_send_log()`（记录外发不再将已出具单据降回草稿）与 `delete_draft_trade_document()`（安全删除空白未出具草稿）；`order_list_page()` 扩展检索批次号、物流单号、柜号与仓库；授予 `service_role` 删除 `staff_roles` 权限。
+- **P0/P1 核心堵点修复（Phase A）**：
+  - 修复从已发批次派生 CI/PL 丢弃原 PI 单价/描述/银行/条款的问题，同步带入批次箱数、毛重、CBM、柜号、物流方式、单号与货代仓，多批选择器保留 `&copy=` 参数；新增「样品 PI」（`?sample=&purpose=sample`）与大货 PI 抵扣行（`discount` / `discount_label`）；作废空白草稿隐藏 PDF 按钮并返回清晰 400。
+  - `/api/exchange-rates` 停止截断 8 个币种，完整返回全量 ISO 汇率（含 `SAR`、`TZS`、`XOF`、`XAF` 等）。
+  - 修复尾货路由漏传合并设置、画册分享页 5 处 `activeCopyWaCode` 错引用与 `?line=clearance` 跳转未自动展开尾货制作台、混含尾货分享 PDF 422 崩溃、空摘要新建潜客误跳 `已发画册`、取消订单勾选未写 `已取消/退款`、订单与客户 CSV 导出忽略当前筛选条件；侧栏「在线画册与分享」新增未读 `#INQ` 角标。
+- **订单履约操作台与跨模块打通（Phase B）**：
+  - 重构 `/orders/[id]/edit` 为 5 页签「订单履约操作台」（`OrderDetailTabs`：`履约与出货` / `收款台账` / `成本与利润` / `单据与附件` / `修改订单与明细`），常驻双币余额摘要头，取消单保留只读收款记录；统一分批出货组件 `ShipmentCreateForm`（一键填满可发数、行内底单上传 + AI OCR、自动带入常用货代仓、统一 `SHIPPING_METHOD_OPTIONS`）；`OrderNextAction` 生产中优先提示「跟进生产」。
+  - 工厂产品库/规格新增可选内部字段 `costCny`（参考成本）、`pcsPerCarton`（默认装箱数，透传装柜估算器）、`hsCode`（自动带入外贸单据）；成本编辑器自动推荐历史核定成本或产品底价、提示生产工厂/返工与减免汇损净实收；`/orders/costs` 支持按月下钻待补成本订单。
+  - `#INQ` 询盘完整传递目的地/颜色拆分/`oem -> production`，新增「一键转样品单」；客户详情页彻底统一采用 `SamplePanel`。
+- **架构降熵、视觉归一与细节收口（Phase C）**：
+  - 彻底删除死代码 `customer-samples-panel.tsx` 及 `/api/customers/[id]/samples*` 路由；统一 `SamplePanel` 与 `FulfillmentQueue` 为 ROVON 视觉规范；订单列表收拢为单例 `OrderQuickDrawer`（补充批次出货、生产阶段、交期倒计时与双币摘要）；客户速览抽屉补齐按订单关联的外贸单据。
+  - 对客尾货展厅显示实时库存 `In Stock: N pcs` / `Sold Out` 并按库存上限限制加购，询盘抽屉增加买家选填称呼/WhatsApp；「在线画册与分享」支持直接编辑既有客户专属链接；「系统设置」新增团队成员配置卡片（`StaffRolesCard`）；「品牌与模板设置」将高频汇率/WA/展厅照片前置、折叠重型 PDF 样式编辑器；修复客户看板筛选条冗余与「到期跟进」计数口径、清理数据检查页底部重复块、时间轴去重样品事件并纳入单据外发记录、`WaTemplatePicker` 支持原币尾款文案。
+- **回归验证**：新增 `scripts/system-unification-cases.mjs` 并并入 `npm run test:fulfillment`；`tsc --noEmit`、`eslint`（源码 0 错误 0 警告）、14 套自动化回归测试与 `next build` 全绿通过。
+
 ## 2026-12-26 — 系统级客户端 SWR 缓存与高频切换 0ms 提速（无数据库迁移）
 
 - **全局 SWR 缓存底座 (`AppSWRProvider`)**：在 `src/app/(admin)/layout.tsx` 接入统一 SWR 配置（`keepPreviousData` + 后台静默刷新 + 按前缀精准失效），所有表单/抽屉/看板写操作完成后自动同步刷新相关内存缓存，避免脏数据。

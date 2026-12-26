@@ -61,18 +61,21 @@ export function RecordPaymentForm({
   const [currency, setCurrency] = useState<string>(initialCurrency);
   const [amountRmb, setAmountRmb] = useState("");
   const [waivedRmb, setWaivedRmb] = useState("");
+  const [contractWaived, setContractWaived] = useState("");
   const [paymentId, setPaymentId] = useState("");
   const titleId = useId();
   const action = recordOrderPayment.bind(null, orderId);
   const isShippedUnpaid = (shippingStatus === "已发货" || shippingStatus === "部分发货") && due > 0;
   const close = () => setOpen(false);
-  const amount = Number(amountRmb);
-  const waived = Number(waivedRmb);
+  const amount = Number(amountRmb) || 0;
+  const waived = Number(waivedRmb) || 0;
+  const fxWaived = Number(contractWaived) || 0;
   const cross = contract && formatPaymentCurrency(currency) !== contract.currency;
-  const received = contract ? Number(cross ? applied : foreign) : amount;
+  const received = contract ? Number(cross ? applied : foreign) || 0 : amount;
   const formatDue = (v: number) => contract ? contract.currency + " " + v.toFixed(2) : formatRmb(v);
   const remaining = Math.max(0, roundRmb(due - received));
-  const afterSave = Math.max(0, roundRmb(remaining - waived));
+  const afterSave = Math.max(0, roundRmb(remaining - (contract ? fxWaived : waived)));
+  const isPureFxWaiver = Boolean(contract && fxWaived > 0 && amount === 0 && received === 0);
 
   function openModal() {
     setPaymentType(contract && paidAmountRmb === 0 ? "定金" : due > 0 ? "尾款" : "补款");
@@ -81,6 +84,7 @@ export function RecordPaymentForm({
     setApplied("");
     setAmountRmb("");
     setWaivedRmb("");
+    setContractWaived("");
     setPaymentId(crypto.randomUUID());
     setOpen(true);
   }
@@ -211,12 +215,12 @@ export function RecordPaymentForm({
                     ) : (
                       <div className="min-w-0">
                         <label htmlFor={`pay-foreign-${orderId}`} className="block text-sm font-medium text-slate-700">
-                          外币实收金额（{formatPaymentCurrency(currency)}{contract ? "，必填" : "，选填"}）
+                          外币实收金额（{formatPaymentCurrency(currency)}{contract && !isPureFxWaiver ? "，必填" : "，纯核销扣费可留空"}）
                         </label>
                         <input
                           id={`pay-foreign-${orderId}`}
                           name="foreign_amount"
-                          required={!!contract}
+                          required={Boolean(contract && !isPureFxWaiver)}
                           value={foreign}
                           onChange={e=>setForeign(e.target.value)}
                           type="number"
@@ -228,7 +232,7 @@ export function RecordPaymentForm({
                       </div>
                     )}
 
-                    {cross && <label className="text-sm">本次折抵合同原币 {contract.currency}
+                    {cross && !isPureFxWaiver && <label className="text-sm">本次折抵合同原币 {contract.currency}
                       <input type="number" min="0.01" step="0.01" required className={inputClassName} name="contract_applied" value={applied} onChange={e=>setApplied(e.target.value)}/>
                     </label>}
                     <div className="min-w-0 sm:col-span-2">
@@ -267,6 +271,51 @@ export function RecordPaymentForm({
                     </details>
                   )}
 
+                  {contract && due > 0 && (
+                    <details className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm">
+                      <summary className="cursor-pointer font-medium text-amber-950">
+                        登记原币减免 / 银行手续费核销（{contract.currency}，选填）
+                      </summary>
+                      <p className="mt-1 text-xs text-amber-800">
+                        用于中转行扣费（如扣 $25）或尾款让利，可直接单独核销（实收填 0），也可与本次收款合并提交。
+                      </p>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                        <label>
+                          原币减免 / 扣费（{contract.currency}）
+                          <input
+                            name="contract_waived"
+                            type="number"
+                            min="0"
+                            max={remaining}
+                            step="0.01"
+                            value={contractWaived}
+                            onChange={(e) => setContractWaived(e.target.value)}
+                            className={inputClassName}
+                          />
+                          {remaining > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setContractWaived(String(remaining))}
+                              className="mt-1 text-xs font-medium text-blue-700 underline"
+                            >
+                              核销全部余款 {contract.currency} {remaining.toFixed(2)}
+                            </button>
+                          ) : null}
+                        </label>
+                        <label>
+                          核销原因（必填）
+                          <input
+                            name="waiver_reason"
+                            required={fxWaived > 0}
+                            maxLength={300}
+                            placeholder="例如：中转行电汇手续费"
+                            className={inputClassName}
+                          />
+                        </label>
+                      </div>
+                    </details>
+                  )}
+
                   <div className="min-w-0">
                     <label htmlFor={`pay-remark-${orderId}`} className="block text-sm font-medium text-slate-700">
                       收款备注（选填）
@@ -285,7 +334,14 @@ export function RecordPaymentForm({
                     <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
                       取消
                     </Button>
-                    <SubmitPaymentButton settled={due > 0 && afterSave === 0} blocked={!!contract && received <= 0 || amount + waived <= 0 || waived > remaining} />
+                    <SubmitPaymentButton
+                      settled={due > 0 && afterSave === 0}
+                      blocked={
+                        contract
+                          ? (received + fxWaived <= 0) || (received > 0 && amount <= 0) || fxWaived > remaining
+                          : (amount + waived <= 0) || waived > remaining
+                      }
+                    />
                   </div>
                 </form>
         </BusinessDialog>

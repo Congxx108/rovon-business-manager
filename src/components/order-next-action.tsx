@@ -24,8 +24,20 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
     country: order.country, salesAmountRmb: balance.effectiveSales, returnTo,
     triggerClassName: "px-2.5",
   };
-  const batches = "/orders/" + order.id + "/edit#shipments";
-  if (order.legacy_partial_needs_reconcile) return <Link prefetch={false} className="text-xs text-red-700" href={batches}>核对历史已发数</Link>;
+  const batches = "/orders/" + order.id + "/edit?tab=shipments";
+  if (order.legacy_partial_needs_reconcile) return <Link prefetch={false} className="text-xs font-semibold text-rose-700 hover:underline" href={batches}>核对历史已发数</Link>;
+  // During active production (not yet shipped unpaid), factory follow-up takes priority over balance collection
+  if (!balance.isShippedUnpaid && isPendingShippingStatus(order.shipping_status) && productionBlocked(order) && !order.partial_ready) {
+    return (
+      <Link
+        prefetch={false}
+        className="inline-flex h-8 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
+        href={"/production?order=" + order.id}
+      >
+        跟进生产
+      </Link>
+    );
+  }
   if (balance.isPendingBalance) {
     return (
       <RecordPaymentForm contract={balance.contract}
@@ -41,9 +53,28 @@ export function OrderNextAction({ order, returnTo, paymentLabel = "收尾款" }:
     );
   }
   if (!isPendingShippingStatus(order.shipping_status)) return null;
-  if (order.shipping_status==="部分发货" || (productionBlocked(order) && order.partial_ready))
-    return <Link prefetch={false} className="text-xs text-blue-700" href={batches}>分批出货</Link>;
-  if (productionBlocked(order)) return <Link prefetch={false} className="text-xs text-blue-700" href={"/production?order="+order.id}>跟进生产</Link>;
+  if (order.shipping_status === "部分发货" || (productionBlocked(order) && order.partial_ready)) {
+    return (
+      <Link
+        prefetch={false}
+        className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-800 transition hover:bg-blue-100"
+        href={batches}
+      >
+        分批出货
+      </Link>
+    );
+  }
+  if (productionBlocked(order)) {
+    return (
+      <Link
+        prefetch={false}
+        className="inline-flex h-8 items-center rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
+        href={"/production?order=" + order.id}
+      >
+        跟进生产
+      </Link>
+    );
+  }
   return (
     <MarkShippedForm
       key={order.updated_at}

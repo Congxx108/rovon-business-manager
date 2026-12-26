@@ -217,15 +217,19 @@ export function buildInquirySnapshot(share, input, resolvedProducts, settings, r
 
   const orderMode = input?.orderMode === 'oem' ? 'oem' : 'ready_stock';
   const destination = String(input?.destination || '').replace(/[\r\n\u0000]/g, ' ').trim().slice(0, 120);
+  const buyerName = String(input?.buyerName || '').replace(/[\r\n\u0000]/g, ' ').trim().slice(0, 80);
+  const buyerContact = String(input?.buyerContact || '').replace(/[\r\n\u0000]/g, ' ').trim().slice(0, 80);
   const waCode = normalizeWhatsAppCode(input?.waCode) || '';
+  const fallbackLabel = share.publishedPresetId ? '' : String(share.customerLabel || '').slice(0, 80);
+  const fallbackContact = share.publishedPresetId ? '' : String(share.customerContact || '').slice(0, 80);
 
   return {
     shareId: share.id,
     shareShortCode: String(share.shortCode || '').slice(0, 32),
     shareTitle: String(share.title || '').slice(0, 120),
     customerId: share.customerId || null,
-    customerLabel: share.publishedPresetId ? '' : String(share.customerLabel || '').slice(0, 80),
-    customerContact: share.publishedPresetId ? '' : String(share.customerContact || '').slice(0, 80),
+    customerLabel: buyerName || fallbackLabel,
+    customerContact: buyerContact || fallbackContact,
     waCode,
     orderMode,
     destination,

@@ -64,10 +64,14 @@ export async function GET(request, context) {
       );
     }
 
-    const { products, settings, registry, currencyPlan } = await resolveShareProducts(share);
+    const { products: resolvedProducts, settings, registry, currencyPlan } = await resolveShareProducts(share);
+    const factoryCategoryKeys = new Set((registry?.categories || []).map(c => c.key));
+    const products = resolvedProducts.filter(
+      p => p.businessLine !== 'clearance' && factoryCategoryKeys.has(p.category),
+    );
     if (!products.length) {
       return Response.json(
-        { error: 'No available products in this catalog.' },
+        { error: 'This catalog only contains clearance / online-only styles and is viewed directly in the interactive showroom.' },
         { status: 422, headers: { 'Cache-Control': 'no-store' } }
       );
     }

@@ -110,6 +110,7 @@ export default function FactoryProductEditor({ draft, creatingProduct, settings,
         <div className="f-editor-classification">
           <Select label="产品品类" value={draft.category} onChange={v => change('category', v)} disabled={draft.numbered === true} options={FACTORY_CATEGORIES} />
           <Select label="材质" value={draft.material} onChange={v => change('material', v)} options={MATERIALS} /><Select label="款式适用" value={factoryGender(draft)} onChange={v => change('gender', v)} options={FACTORY_GENDERS} />
+          <Field label="报关 HS 编码（选填，制单自动带出）" value={draft.hsCode || ''} maxLength={24} onChange={v => change('hsCode', v)} />
         </div>
         {legacySku && <p className="f-help">旧货号 {legacySku}</p>}
         {numbering && <p className="f-help">{draft.numbered
@@ -142,6 +143,8 @@ export default function FactoryProductEditor({ draft, creatingProduct, settings,
               <Field key={key} label={label} type="number" step={step} value={v[key]} onChange={val => variant(i, key, val)} />
             )}
             <Field label="人民币单价 CNY / pc" type="number" value={v.priceCny} onChange={val => variant(i, 'priceCny', val)} />
+            <Field label="参考成本 CNY（内部核算）" type="number" step="0.01" value={v.costCny ?? ''} onChange={val => variant(i, 'costCny', val)} />
+            <Field label="默认装箱件数 pcs / 箱" type="number" step="1" value={v.pcsPerCarton ?? ''} onChange={val => variant(i, 'pcsPerCarton', val)} />
             <label className="f-field">美元单价 USD / pc
               <output className={`f-variant-quote${Number(v.priceCny) > 0 ? ' has-price' : ''}`}>{Number(v.priceCny) > 0 ? safeUsd(v.priceCny, settings?.exchangeRate) : '待填写人民币'}</output>
             </label>

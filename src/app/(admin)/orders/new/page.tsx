@@ -19,7 +19,7 @@ import { todayString } from "@/lib/csv";
 import { getCustomerById } from "@/lib/data";
 import { totals } from "@/lib/trade-documents/model";
 import { roundRmb } from "@/lib/payment";
-import { SHIPPING_METHODS, SHIPPING_STATUSES } from "@/lib/shipping";
+import { SHIPPING_METHOD_OPTIONS, SHIPPING_STATUSES } from "@/lib/shipping";
 import { orderCategory, type OrderDraft } from "@/lib/order-lines";
 import { readConvertedPiOrder, readDocument, requireUuid } from "@/lib/trade-documents/server";
 
@@ -138,18 +138,19 @@ export default async function NewOrderPage({
           prefillCustomerId = customer.id;
           prefillCustomerName = customer.name;
           prefillContact = customer.contact ?? inquiry.customerContact ?? "";
-          prefillCountry = customer.country ?? detectCountryFromContact(prefillContact) ?? "";
+          prefillCountry = customer.country ?? detectCountryFromContact(prefillContact) ?? inquiry.destination ?? "";
           prefillShippingWarehouse = customer.shipping_warehouse ?? "";
         }
       } else {
         prefillCustomerName = inquiry.customerLabel || "";
         prefillContact = inquiry.customerContact || "";
-        prefillCountry = detectCountryFromContact(prefillContact) ?? "";
+        prefillCountry = detectCountryFromContact(prefillContact) ?? inquiry.destination ?? "";
       }
 
       const options = await (await import("@/lib/catalog/sales-selection-server")).catalogSalesOptions(inquiry.items.map((it: { productId: string }) => it.productId)).catch(() => []);
       const match = inquiryMatcher(options);
       const unmatched: string[] = [];
+      const isOemInquiry = inquiry.orderMode === "oem";
 
       const colorNotes: string[] = [];
       prefillItems = (inquiry.items || []).map((it: {
@@ -167,8 +168,9 @@ export default async function NewOrderPage({
         const qty = Math.max(0, Math.round(Number(it.qty || 0)));
         const refCny = snap?.referenceCny ?? it.referenceCny ?? null;
         const estRmb = qty > 0 && refCny && refCny > 0 ? roundRmb(qty * refCny) : 0;
-        if (Array.isArray(it.colorNames) && it.colorNames.length > 0) {
-          colorNotes.push(`#${it.orderCode || snap?.orderCode || ""}: ${it.colorNames.join(", ")}`);
+        const colorText = Array.isArray(it.colorNames) && it.colorNames.length > 0 ? it.colorNames.join(", ") : "";
+        if (colorText) {
+          colorNotes.push(`#${it.orderCode || snap?.orderCode || ""}: ${colorText}`);
         }
         return {
           id: "",
@@ -178,8 +180,17 @@ export default async function NewOrderPage({
           quantity: qty,
           sales_amount_rmb: estRmb,
           catalog_snapshot: snap,
+          ...(colorText ? { color_breakdown: colorText } : {}),
+          ...(isOemInquiry ? { supply_mode: "in_house" as const } : {}),
         };
       });
+
+      if (isOemInquiry) {
+        delivery = {
+          fulfillment_mode: "production",
+          customization_notes: ["OEM 定制 Logo", ...colorNotes].filter(Boolean).join(" · ").slice(0, 1000),
+        };
+      }
 
       const remarkParts = [`来源展厅询盘：#${inquiry.shortCode}`];
       remarkParts.push(inquiry.orderMode === "oem" ? "类型：定制 Logo (OEM)" : "类型：现货批发");
@@ -290,7 +301,7 @@ export default async function NewOrderPage({
           <OrderWarehouseHint />
           <div className="business-field-grid">
             <SelectField label="发货状态" name="shipping_status" defaultValue="未发货" options={SHIPPING_STATUSES.filter(s => s !== "部分发货")} />
-            <SelectField label="物流方式" name="shipping_method" options={SHIPPING_METHODS} emptyLabel="未填写" />
+            <SelectField label="物流方式" name="shipping_method" options={SHIPPING_METHOD_OPTIONS} emptyLabel="未填写" />
             <FormField label="物流/快运公司" name="shipping_company" />
             <FormField label="物流单号/货运单号" name="tracking_no" />
             <FormField label="发货日期" name="shipping_date" type="date" />
