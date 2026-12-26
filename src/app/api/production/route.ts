@@ -15,7 +15,7 @@ export async function POST(request: Request) {
       p_data: taskPayload(form),
     });
     if (error) throw Error(error.message);
-    invalidateDataTags("orders");
+    invalidateDataTags("production", "orders");
     revalidatePath("/production");
     return Response.json({ id: data });
   } catch (error) {

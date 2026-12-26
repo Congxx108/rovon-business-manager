@@ -1,4 +1,4 @@
-import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
+import { requireAuthorizedUser, authErrorResponse, invalidateCatalogCache } from '@/lib/catalog/auth';
 import { getCatalogPreset } from '@/lib/catalog/catalogPresetRepository';
 import { publishPresetCatalog, setPresetPublicationPaused } from '@/lib/catalog/catalogShareRepository';
 import { resolveShareProducts } from '@/lib/catalog/catalogShareResolver';
@@ -51,6 +51,7 @@ export async function POST(request, context) {
       throw Object.assign(new Error('这个预设没有可展示的上架产品。'), { status: 422 });
     }
     const publication = await publishPresetCatalog(preset, title, settings, user.id, getCatalogPreset);
+    invalidateCatalogCache();
     return { publication, matchedCount: products.length };
   });
 }
@@ -61,6 +62,8 @@ export async function PATCH(request, context) {
     if (typeof body?.paused !== 'boolean') {
       throw Object.assign(new Error('发布状态无效。'), { status: 400 });
     }
-    return { publication: await setPresetPublicationPaused(preset.id, body.paused) };
+    const publication = await setPresetPublicationPaused(preset.id, body.paused);
+    invalidateCatalogCache();
+    return { publication };
   });
 }

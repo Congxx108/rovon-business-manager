@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Factory } from "lucide-react";
-import { FilterForm, LinkProgress } from "@/components/list-feedback";
+import { FilterForm } from "@/components/list-feedback";
 import { OrderAttachmentsPanel } from "@/components/order-attachments-panel";
 import { PageHeader } from "@/components/page-header";
 import { ProductionEditor, SheetActions } from "@/components/production-editor";
+import { StatusTabs } from "@/components/status-tabs";
 import {
   Badge,
   Button,
@@ -17,12 +18,16 @@ import { requireUser } from "@/lib/auth";
 import { hongKongToday } from "@/lib/followups";
 import { deliveryLabel } from "@/lib/fulfillment";
 import { stages, type Task } from "@/lib/production/model";
+import {
+  readProductionBoard,
+  readProductionTabCounts,
+  type BoardLine,
+  type ProductionView,
+} from "@/lib/production-server";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/admin";
 import type { OrderItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-type ProductionView = "all" | "unscheduled" | "active" | "blocked" | "urgent" | "done";
 
 type Filters = {
   order?: string;
@@ -35,8 +40,6 @@ type Filters = {
   view?: string;
   page?: string;
 };
-
-type BoardLine = { code: string; allocated: number; passed: number; repair: number; colors: string };
 
 const missing = (
   <div className="space-y-4">
@@ -87,31 +90,6 @@ function productionHref(
   if (page && page > 0) params.set("page", String(page));
   const qs = params.toString();
   return qs ? `/production?${qs}` : "/production";
-}
-
-function createProductionQuery(view: ProductionView, soonDate: string, headOnly: boolean) {
-  const db = getSupabaseAdminClient();
-  let query = headOnly
-    ? db.from("production_board").select("order_id", { count: "exact", head: true })
-    : db.from("production_board").select("*", { count: "exact" });
-  switch (view) {
-    case "unscheduled":
-      query = query.eq("stage", "待排产");
-      break;
-    case "active":
-      query = query.in("stage", ["备料/产前样", "生产中", "验货/返工"]);
-      break;
-    case "blocked":
-      query = query.eq("blocked", true);
-      break;
-    case "urgent":
-      query = query.lte("promised_delivery_date", soonDate).neq("stage", "已完工");
-      break;
-    case "done":
-      query = query.eq("stage", "已完工");
-      break;
-  }
-  return query;
 }
 
 async function Schedule({ id, selected }: { id: string; selected?: string }) {
@@ -279,26 +257,22 @@ export default async function Production({ searchParams }: { searchParams: Promi
   const page = Math.max(0, Math.floor(Number(f.page) || 0));
   const today = hongKongToday();
   const soonDate = new Date(Date.parse(today) + 3 * 86400000).toISOString().slice(0, 10);
-  let query = createProductionQuery(activeView, soonDate, false)
-    .order("promised_delivery_date", { nullsFirst: false })
-    .order("order_id")
-    .order("task_no")
-    .range(page * 40, page * 40 + 39);
 
-  if (f.factory?.trim()) query = query.ilike("factory_name", "%" + f.factory.trim() + "%");
-  if (f.owner?.trim()) query = query.ilike("owner_email", "%" + f.owner.trim() + "%");
-  if (f.type) query = query.eq("factory_type", f.type);
-  if (f.stage) query = query.eq("stage", f.stage);
-
-  const viewKeys: ProductionView[] = ["all", "unscheduled", "active", "blocked", "urgent", "done"];
-  const [boardRes, ...countResults] = await Promise.all([
-    query,
-    ...viewKeys.map((v) => createProductionQuery(v, soonDate, true)),
+  const [boardRes, tabCounts] = await Promise.all([
+    readProductionBoard({
+      view: activeView,
+      soonDate,
+      factory: f.factory,
+      owner: f.owner,
+      type: f.type,
+      stage: f.stage,
+      page,
+    }),
+    readProductionTabCounts(soonDate),
   ]);
 
-  const { data, error, count } = boardRes;
-  if (error) {
-    return error.code === "PGRST205" ? (
+  if (boardRes.errorCode) {
+    return boardRes.errorCode === "PGRST205" ? (
       missing
     ) : (
       <div className="space-y-4">
@@ -308,9 +282,8 @@ export default async function Production({ searchParams }: { searchParams: Promi
     );
   }
 
-  const tabCounts = Object.fromEntries(
-    viewKeys.map((v, i) => [v, countResults[i]?.error ? undefined : (countResults[i]?.count ?? 0)]),
-  ) as Record<ProductionView, number | undefined>;
+  const data = boardRes.rows;
+  const totalCount = boardRes.count;
 
   const quickTabs: Array<{
     key: ProductionView;
@@ -326,7 +299,6 @@ export default async function Production({ searchParams }: { searchParams: Promi
   ];
 
   const hasFilters = Boolean(activeView !== "all" || f.type || f.factory?.trim() || f.owner?.trim() || f.stage);
-  const totalCount = count ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / 40));
 
   return (
@@ -341,50 +313,17 @@ export default async function Production({ searchParams }: { searchParams: Promi
         }
       />
 
-      <div className="order-status-links flex flex-wrap items-center gap-2" role="navigation" aria-label="生产状态视图">
-        {quickTabs.map((tab) => {
-          const isActive = activeView === tab.key;
-          const tabCount = tabCounts[tab.key];
-          const activeLook =
-            tab.tone === "danger"
-              ? "border-rose-700 bg-rose-700 text-white shadow-sm"
-              : tab.tone === "warning"
-                ? "border-amber-700 bg-amber-700 text-white shadow-sm"
-                : tab.tone === "success"
-                  ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
-                  : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
-          const countPill = isActive
-            ? "bg-white/20 text-white"
-            : tab.tone === "danger" && (tabCount ?? 0) > 0
-              ? "bg-rose-100 text-rose-700"
-              : tab.tone === "warning" && (tabCount ?? 0) > 0
-                ? "bg-amber-100 text-amber-800"
-                : tab.tone === "success" && (tabCount ?? 0) > 0
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-slate-100 text-slate-600";
-
-          return (
-            <Link
-              key={tab.key}
-              href={productionHref(tab.key, f)}
-              aria-current={isActive ? "page" : undefined}
-              className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                isActive
-                  ? activeLook
-                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <LinkProgress />
-              <span>{tab.label}</span>
-              {typeof tabCount === "number" ? (
-                <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${countPill}`}>
-                  {tabCount}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
-      </div>
+      <StatusTabs
+        label="生产状态视图"
+        activeKey={activeView}
+        items={quickTabs.map((tab) => ({
+          key: tab.key,
+          label: tab.label,
+          href: productionHref(tab.key, f),
+          count: tabCounts?.[tab.key],
+          tone: tab.tone,
+        }))}
+      />
 
       <FilterBar className="list-filter-panel !mb-0">
         <FilterForm

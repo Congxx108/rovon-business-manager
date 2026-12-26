@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       default:
         throw new Error("操作无效");
     }
-    invalidateDataTags("customers", "orders");
+    invalidateDataTags("samples", "customers", "orders");
     for (const path of ["/dashboard", "/samples", "/customers", "/orders"]) revalidatePath(path);
     return Response.json({ id });
   } catch (e) {

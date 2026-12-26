@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { requireApiUser, unauthorizedApiResponse } from "@/lib/auth";
+import { invalidateDataTags } from "@/lib/cache-tags";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readFactoryImageVariant } from "@/lib/catalog/factoryRepository";
 import { productionPdf, type Sheet } from "@/lib/production/pdf";
@@ -46,6 +47,7 @@ async function serve(request: Request, issue: boolean) {
         p_actor: user.email || user.id,
       });
       if (result.error) return new Response(result.error.message, { status: 409 });
+      invalidateDataTags("production");
     }
     const name = sheet.task + "-" + (preview ? "preview" : "V" + sheet.version) + ".pdf";
     const stream = new ReadableStream({

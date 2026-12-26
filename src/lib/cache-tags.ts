@@ -1,6 +1,6 @@
 import * as nextCache from "next/cache";
 
-export type DataCacheTag = "orders" | "customers";
+export type DataCacheTag = "orders" | "customers" | "samples" | "production" | "catalog";
 
 export function invalidateDataTags(...tags: DataCacheTag[]) {
   const revalidateTag = (nextCache as { revalidateTag?: (tag: string, profile: { expire: number }) => void }).revalidateTag;

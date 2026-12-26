@@ -1,10 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { PackageCheck } from "lucide-react";
-import { FilterForm, LinkProgress } from "@/components/list-feedback";
+import { FilterForm } from "@/components/list-feedback";
 import { PageHeader } from "@/components/page-header";
 import { SampleCreateTrigger } from "@/components/sample-create-trigger";
 import { SamplePanel } from "@/components/sample-panel";
+import { StatusTabs } from "@/components/status-tabs";
 import {
   Badge,
   Button,
@@ -158,51 +159,17 @@ export default async function Samples({
         actions={<SampleCreateTrigger />}
       />
 
-      <div className="order-status-links flex flex-wrap items-center gap-2" role="navigation" aria-label="样品状态视图">
-        {SAMPLE_TABS.map((t) => {
-          const isActive = t === tab;
-          const tone = TAB_TONES[t];
-          const count = tabCounts?.[t];
-          const activeLook =
-            tone === "danger"
-              ? "border-rose-700 bg-rose-700 text-white shadow-sm"
-              : tone === "warning"
-                ? "border-amber-700 bg-amber-700 text-white shadow-sm"
-                : tone === "success"
-                  ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
-                  : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
-          const countPill = isActive
-            ? "bg-white/20 text-white"
-            : tone === "danger" && (count ?? 0) > 0
-              ? "bg-rose-100 text-rose-700"
-              : tone === "warning" && (count ?? 0) > 0
-                ? "bg-amber-100 text-amber-800"
-                : tone === "success" && (count ?? 0) > 0
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-slate-100 text-slate-600";
-
-          return (
-            <Link
-              key={t}
-              href={sampleListHref(t, q)}
-              aria-current={isActive ? "page" : undefined}
-              className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                isActive
-                  ? activeLook
-                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <LinkProgress />
-              <span>{t}</span>
-              {typeof count === "number" ? (
-                <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${countPill}`}>
-                  {count}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
-      </div>
+      <StatusTabs
+        label="样品状态视图"
+        activeKey={tab}
+        items={SAMPLE_TABS.map((t) => ({
+          key: t,
+          label: t,
+          href: sampleListHref(t, q),
+          count: tabCounts?.[t],
+          tone: TAB_TONES[t],
+        }))}
+      />
 
       <FilterBar className="list-filter-panel !mb-0">
         <FilterForm

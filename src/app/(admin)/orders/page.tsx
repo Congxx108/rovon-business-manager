@@ -1,6 +1,7 @@
 import { deliveryLabel } from "@/lib/fulfillment";
-import { FilterForm, LinkProgress } from "@/components/list-feedback";
+import { FilterForm } from "@/components/list-feedback";
 import { ListPosition } from "@/components/list-position";
+import { StatusTabs } from "@/components/status-tabs";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { OrderActionNotice } from "@/components/order-action-notice";
@@ -107,47 +108,18 @@ export default async function OrdersPage({
         </div>
       ) : null}
 
-      <div className="order-status-links mb-3 flex flex-wrap items-center gap-2" role="navigation" aria-label="订单状态视图">
-        {quickTabs.map((tab) => {
-          const isActive = activeView === tab.key;
-          const activeLook =
-            tab.tone === "danger"
-              ? "border-rose-700 bg-rose-700 text-white shadow-sm"
-              : tab.tone === "warning"
-                ? "border-amber-700 bg-amber-700 text-white shadow-sm"
-                : tab.tone === "success"
-                  ? "border-emerald-700 bg-emerald-700 text-white shadow-sm"
-                  : "border-[#0f274a] bg-[#0f274a] text-white shadow-sm";
-          const countPill = isActive
-            ? "bg-white/20 text-white"
-            : tab.tone === "danger" && (tab.count ?? 0) > 0
-              ? "bg-rose-100 text-rose-700"
-              : tab.tone === "warning" && (tab.count ?? 0) > 0
-                ? "bg-amber-100 text-amber-800"
-                : "bg-slate-100 text-slate-600";
-
-          return (
-            <Link
-              key={tab.key}
-              href={orderListHref(tab.key, filters)}
-              aria-current={isActive ? "page" : undefined}
-              className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                isActive
-                  ? activeLook
-                  : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-              }`}
-            >
-              <LinkProgress />
-              <span>{tab.label}</span>
-              {typeof tab.count === "number" ? (
-                <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${countPill}`}>
-                  {tab.count}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
-      </div>
+      <StatusTabs
+        label="订单状态视图"
+        activeKey={activeView}
+        className="mb-3"
+        items={quickTabs.map((tab) => ({
+          key: tab.key,
+          label: tab.label,
+          href: orderListHref(tab.key, filters),
+          count: tab.count,
+          tone: tab.tone,
+        }))}
+      />
 
       <FilterBar className="list-filter-panel">
         <FilterForm key={returnTo} className="list-filter-form order-filter-form" action="/orders">

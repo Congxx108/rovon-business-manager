@@ -120,7 +120,7 @@ export function CustomersWorkspace({
   const secondaryFilterCount = [pipelineStage, tag, leadSource, waChannel].filter(Boolean).length;
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(secondaryFilterCount > 0);
   const [quickCustomer, setQuickCustomer] = useState<{ id: string; name: string } | null>(null);
-  const { navigate, pending } = useListNavigation();
+  const { navigate, prefetch, pending } = useListNavigation();
   const visibleCustomers = allCustomers;
   const hasFilters = Boolean(
     search.trim() ||
@@ -193,34 +193,38 @@ export function CustomersWorkspace({
     return params.size ? "/customers?" + params.toString() : "/customers";
   }
 
+  function quickTabHref(nextStage: string, nextDueOnly: boolean, nextRiskOnly = "") {
+    return filterUrl(
+      currentFilterState({
+        stage: nextStage,
+        dueOnly: nextDueOnly,
+        riskOnly: nextRiskOnly,
+        view: "list",
+        sort: nextRiskOnly ? "unpaid_desc" : sort,
+      }),
+    );
+  }
+
+  function viewHref(nextView: "list" | "board") {
+    return filterUrl(
+      currentFilterState({
+        view: nextView,
+        stage: nextView === "board" ? "" : stage,
+        dueOnly: nextView === "board" ? false : dueOnly,
+        riskOnly: nextView === "board" ? "" : riskOnly,
+      }),
+    );
+  }
+
   function selectQuickTab(nextStage: string, nextDueOnly: boolean, nextRiskOnly = "") {
     setStage(nextStage);
     setDueOnly(nextDueOnly);
     setRiskOnly(nextRiskOnly);
-    navigate(
-      filterUrl(
-        currentFilterState({
-          stage: nextStage,
-          dueOnly: nextDueOnly,
-          riskOnly: nextRiskOnly,
-          view: "list",
-          sort: nextRiskOnly ? "unpaid_desc" : sort,
-        }),
-      ),
-    );
+    navigate(quickTabHref(nextStage, nextDueOnly, nextRiskOnly));
   }
 
   function switchView(nextView: "list" | "board") {
-    navigate(
-      filterUrl(
-        currentFilterState({
-          view: nextView,
-          stage: nextView === "board" ? "" : stage,
-          dueOnly: nextView === "board" ? false : dueOnly,
-          riskOnly: nextView === "board" ? "" : riskOnly,
-        }),
-      ),
-    );
+    navigate(viewHref(nextView));
   }
 
   function resetFilters() {
@@ -276,16 +280,18 @@ export function CustomersWorkspace({
     key: string;
     label: string;
     count: number;
+    href: string;
     tone?: "neutral" | "warning" | "danger";
     onClick: () => void;
   }> = [
-    { key: "all", label: "全部客户", count: counts.all, onClick: () => selectQuickTab("", false) },
-    { key: "ordered", label: "已成单", count: counts.ordered, onClick: () => selectQuickTab("ordered", false) },
-    { key: "prospect", label: "意向未成单", count: counts.prospect, onClick: () => selectQuickTab("prospect", false) },
+    { key: "all", label: "全部客户", count: counts.all, href: quickTabHref("", false), onClick: () => selectQuickTab("", false) },
+    { key: "ordered", label: "已成单", count: counts.ordered, href: quickTabHref("ordered", false), onClick: () => selectQuickTab("ordered", false) },
+    { key: "prospect", label: "意向未成单", count: counts.prospect, href: quickTabHref("prospect", false), onClick: () => selectQuickTab("prospect", false) },
     {
       key: "due",
       label: initialFilters.dueOnly === "today" ? "今日及逾期" : "7 天内及逾期",
       count: initialFilters.dueOnly === "today" ? total : counts.due,
+      href: quickTabHref("", true),
       tone: "warning",
       onClick: () => selectQuickTab("", true),
     },
@@ -295,6 +301,7 @@ export function CustomersWorkspace({
             key: "unpaid",
             label: counts.shippedUnpaid > 0 ? `有未结尾款（已发未结 ${counts.shippedUnpaid}）` : "有未结尾款",
             count: counts.unpaid,
+            href: quickTabHref("", false, "unpaid"),
             tone: (counts.shippedUnpaid > 0 ? "danger" : "warning") as "danger" | "warning",
             onClick: () => selectQuickTab("", false, "unpaid"),
           },
@@ -333,6 +340,8 @@ export function CustomersWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                onMouseEnter={() => prefetch(tab.href)}
+                onFocus={() => prefetch(tab.href)}
                 onClick={tab.onClick}
                 className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition ${
                   isActive
@@ -352,6 +361,7 @@ export function CustomersWorkspace({
         <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
           <button
             type="button"
+            onMouseEnter={() => prefetch(viewHref("list"))}
             onClick={() => switchView("list")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
               viewMode === "list"
@@ -364,6 +374,7 @@ export function CustomersWorkspace({
           </button>
           <button
             type="button"
+            onMouseEnter={() => prefetch(viewHref("board"))}
             onClick={() => switchView("board")}
             className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 font-semibold transition ${
               viewMode === "board"

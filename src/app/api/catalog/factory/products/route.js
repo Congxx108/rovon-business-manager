@@ -1,4 +1,4 @@
-import { requireAuthorizedUser, authErrorResponse } from '@/lib/catalog/auth';
+import { requireAuthorizedUser, authErrorResponse, invalidateCatalogCache } from '@/lib/catalog/auth';
 import { readFactoryProducts, readProductCategories, saveClearanceBatch, saveFactoryProduct, deleteFactoryProducts, batchUpdateProductTags } from '@/lib/catalog/factoryRepository';
 import { readTaxonomySettings } from '@/lib/catalog/factoryTaxonomyRepository';
 import { factoryFiltersFromQuery, filterFactoryProducts } from '@/lib/catalog/factoryCatalog';
@@ -26,6 +26,7 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const saved = body.clearanceBatch ? await saveClearanceBatch(body.clearanceBatch) : await saveFactoryProduct(body);
+    invalidateCatalogCache();
     return Response.json(saved, { status: 201 });
   }
   catch (e) { return Response.json({ error: /23505|duplicate key/.test(e.message) ? '货号重复，请核对原款。' : e.message }, { status: e.status || 400 }); }
@@ -36,6 +37,7 @@ export async function PATCH(request) {
     const body = await request.json();
     if (body?.action === 'tags') {
       const result = await batchUpdateProductTags(body.ids, { addTags: body.addTags, removeTags: body.removeTags });
+      invalidateCatalogCache();
       return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
     }
     return Response.json({ error: '不支持的批量操作。' }, { status: 400 });
@@ -45,6 +47,10 @@ export async function PATCH(request) {
 }
 export async function DELETE(request) {
   try { await requireAuthorizedUser(request); } catch (e) { return authErrorResponse(e); }
-  try { return Response.json(await deleteFactoryProducts((await request.json()).items)); }
+  try {
+    const res = await deleteFactoryProducts((await request.json()).items);
+    invalidateCatalogCache();
+    return Response.json(res);
+  }
   catch (e) { return Response.json({ error: e.message }, { status: e.status || 500 }); }
 }

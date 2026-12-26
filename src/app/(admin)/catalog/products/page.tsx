@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
-import { readFactoryProducts, readFactorySettings } from "@/lib/catalog/factoryRepository";
-import { readAnalyticsSettings } from "@/lib/catalog/factoryAnalyticsRepository";
-import { readTaxonomySettings } from "@/lib/catalog/factoryTaxonomyRepository";
-import { readFactoryOrder } from "@/lib/catalog/factoryOrderRepository";
+import {
+  cachedAnalyticsSettings,
+  cachedFactoryOrder,
+  cachedFactoryProducts,
+  cachedFactorySettings,
+  cachedTaxonomySettings,
+} from "@/lib/catalog/cached-reads";
 import { FactoryProductsClient } from "./FactoryProductsClient";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +20,11 @@ export default async function CatalogProductsPage({
   const [user, query, products, rawSettings, taxonomy, order, analytics] = await Promise.all([
     requireUser(),
     searchParams,
-    readFactoryProducts(),
-    readFactorySettings().catch(() => null),
-    readTaxonomySettings().catch(() => null),
-    readFactoryOrder().catch(() => null),
-    readAnalyticsSettings().catch(() => null),
+    cachedFactoryProducts(),
+    cachedFactorySettings(),
+    cachedTaxonomySettings(),
+    cachedFactoryOrder(),
+    cachedAnalyticsSettings(),
   ]);
 
   return (

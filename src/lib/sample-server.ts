@@ -1,7 +1,11 @@
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import "server-only";
 import { getSupabaseAdminClient, isSupabaseConfigured } from "./supabase/admin";
 import type { Sample } from "./samples";
+
+export const SAMPLE_TABS = ["全部", "进行中", "待寄出", "寄出待反馈", "需修改", "待收样费", "可抵扣余额"] as const;
+export type SampleTab = (typeof SAMPLE_TABS)[number];
 
 export const fulfillmentEnabled = cache(async () => {
   if (!isSupabaseConfigured()) return false;
@@ -12,17 +16,12 @@ export const fulfillmentEnabled = cache(async () => {
   return !error;
 });
 
-export const SAMPLE_TABS = ["全部", "进行中", "待寄出", "寄出待反馈", "需修改", "待收样费", "可抵扣余额"] as const;
-export type SampleTab = (typeof SAMPLE_TABS)[number];
-
 function escapeLike(value: string) {
   return value.replace(/[%_\\]/g, (m) => `\\${m}`);
 }
 
-function createSampleQuery(tab: string, headOnly: boolean) {
-  let query = headOnly
-    ? getSupabaseAdminClient().from("sample_workspace").select("id", { count: "exact", head: true })
-    : getSupabaseAdminClient().from("sample_workspace").select("*", { count: "exact" });
+function createSampleQuery(tab: string) {
+  let query = getSupabaseAdminClient().from("sample_workspace").select("*", { count: "exact" });
   switch (tab) {
     case "进行中":
       query = query.in("status", ["准备中", "已寄出", "客户已收", "需修改"]);
@@ -46,8 +45,8 @@ function createSampleQuery(tab: string, headOnly: boolean) {
   return query;
 }
 
-export async function readSamples(customer?: string, id?: string, page = 0, tab = "全部", search = "") {
-  let query = createSampleQuery(tab, false);
+async function fetchSamplesLive(customer?: string, id?: string, page = 0, tab = "全部", search = "") {
+  let query = createSampleQuery(tab);
   if (customer) query = query.eq("customer_id", customer);
   if (id) query = query.eq("id", id);
   const trimmed = search.trim();
@@ -68,15 +67,93 @@ export async function readSamples(customer?: string, id?: string, page = 0, tab 
   return { rows: result.data as Sample[], total: result.count ?? 0 };
 }
 
+const getCachedSampleListPage = unstable_cache(
+  async (tab: string, page: number) => fetchSamplesLive(undefined, undefined, page, tab, ""),
+  ["sample-list-page"],
+  { revalidate: 30, tags: ["samples", "customers", "orders"] },
+);
+
+export async function readSamples(customer?: string, id?: string, page = 0, tab = "全部", search = "") {
+  if (!customer && !id && !search.trim()) {
+    return getCachedSampleListPage(tab, page).catch(() => fetchSamplesLive(undefined, undefined, page, tab, ""));
+  }
+  return fetchSamplesLive(customer, id, page, tab, search);
+}
+
+type SampleCountRow = {
+  status: string | null;
+  fee_status: string | null;
+  available: number | null;
+  revisions: Array<{ completed_date?: string | null; customer_feedback?: string | null }> | null;
+};
+
+const getCachedSampleTabCounts = unstable_cache(
+  async (): Promise<Record<SampleTab, number> | null> => {
+    const { data, error } = await getSupabaseAdminClient()
+      .from("sample_workspace")
+      .select("status,fee_status,available,revisions")
+      .limit(2000);
+    if (error) {
+      if (["PGRST205", "42P01"].includes(error.code ?? "")) return null;
+      return null;
+    }
+    const counts: Record<SampleTab, number> = {
+      全部: 0,
+      进行中: 0,
+      待寄出: 0,
+      寄出待反馈: 0,
+      需修改: 0,
+      待收样费: 0,
+      可抵扣余额: 0,
+    };
+    for (const row of (data ?? []) as SampleCountRow[]) {
+      const latest = Array.isArray(row.revisions) ? row.revisions[0] : null;
+      counts.全部 += 1;
+      if (row.status && ["准备中", "已寄出", "客户已收", "需修改"].includes(row.status)) {
+        counts.进行中 += 1;
+      }
+      if (row.status === "准备中" && latest?.completed_date) {
+        counts.待寄出 += 1;
+      }
+      if ((row.status === "已寄出" || row.status === "客户已收") && !latest?.customer_feedback) {
+        counts.寄出待反馈 += 1;
+      }
+      if (row.status === "需修改") {
+        counts.需修改 += 1;
+      }
+      if (row.fee_status === "待收样费") {
+        counts.待收样费 += 1;
+      }
+      if (Number(row.available ?? 0) > 0) {
+        counts.可抵扣余额 += 1;
+      }
+    }
+    return counts;
+  },
+  ["sample-tab-counts"],
+  { revalidate: 30, tags: ["samples", "customers", "orders"] },
+);
+
 export async function readSampleTabCounts(): Promise<Record<SampleTab, number> | null> {
   if (!isSupabaseConfigured()) return null;
-  const results = await Promise.all(SAMPLE_TABS.map((tab) => createSampleQuery(tab, true)));
-  if (results.some((r) => r.error)) {
-    if (results.some((r) => ["PGRST205", "42P01"].includes(r.error?.code ?? ""))) return null;
-    return null;
-  }
-  return Object.fromEntries(SAMPLE_TABS.map((tab, i) => [tab, results[i].count ?? 0])) as Record<SampleTab, number>;
+  return getCachedSampleTabCounts().catch(() => null);
 }
+
+const getCachedFulfillmentNavBadges = unstable_cache(
+  async (): Promise<{ samplePendingCount: number | null; productionBlockedCount: number | null }> => {
+    const db = getSupabaseAdminClient();
+    const [samplesRes, productionRes] = await Promise.all([
+      db.from("sample_workspace").select("id", { count: "exact", head: true }).in("status", ["准备中", "需修改"]),
+      db.from("production_board").select("order_id", { count: "exact", head: true }).eq("blocked", true),
+    ]);
+    return {
+      samplePendingCount: samplesRes.error ? null : (samplesRes.count ?? 0),
+      productionBlockedCount: productionRes.error ? null : (productionRes.count ?? 0),
+    };
+  },
+  ["fulfillment-nav-badges"],
+  { revalidate: 30, tags: ["samples", "production", "orders"] },
+);
 
 export async function getFulfillmentNavBadges(): Promise<{
   samplePendingCount: number | null;
@@ -85,21 +162,10 @@ export async function getFulfillmentNavBadges(): Promise<{
   if (!isSupabaseConfigured()) {
     return { samplePendingCount: null, productionBlockedCount: null };
   }
-  const db = getSupabaseAdminClient();
-  const [samplesRes, productionRes] = await Promise.all([
-    db
-      .from("sample_workspace")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["准备中", "需修改"]),
-    db
-      .from("production_board")
-      .select("order_id", { count: "exact", head: true })
-      .eq("blocked", true),
-  ]);
-  return {
-    samplePendingCount: samplesRes.error ? null : (samplesRes.count ?? 0),
-    productionBlockedCount: productionRes.error ? null : (productionRes.count ?? 0),
-  };
+  return getCachedFulfillmentNavBadges().catch(() => ({
+    samplePendingCount: null,
+    productionBlockedCount: null,
+  }));
 }
 
 export async function confirmedSample(id: string, customer: string | undefined) {

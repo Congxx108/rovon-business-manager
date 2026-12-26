@@ -1,5 +1,16 @@
+import * as nextCache from 'next/cache';
 import { getCurrentUser } from '@/lib/auth';
 import { catalogEnabled } from './dataSource.js';
+
+export function invalidateCatalogCache() {
+  const revalidateTag = nextCache?.revalidateTag;
+  if (typeof revalidateTag !== 'function') return;
+  try {
+    revalidateTag('catalog', { expire: 0 });
+  } catch {
+    // Outside Next.js request context (e.g. isolated unit tests).
+  }
+}
 
 function failure(status, message) {
   return Object.assign(new Error(message), { status });
@@ -55,6 +66,9 @@ export function withCatalogAuth(handler, { defaultStatus = 400, fallbackError = 
     }
     try {
       const result = await handler(request, context, user);
+      if (!['GET', 'HEAD'].includes(request.method)) {
+        invalidateCatalogCache();
+      }
       if (result instanceof Response) return result;
       return Response.json(result, noStore ? { headers: { 'Cache-Control': 'no-store' } } : undefined);
     } catch (e) {
